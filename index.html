@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e1f">
+<title>Wiggle Loop</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #0a0e1f; overflow: hidden; }
+  canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+'use strict';
+
+// ===== MODULE 1: CORE BOARD =====
+// Grid render, tile types + edge model, tap-rotate (hold = reverse),
+// joint glow, BFS solve check. One hardcoded 4x4 Zen level (plan ch 1).
+
+// ----- Config & constants -----
+const DESIGN_W = 1080, DESIGN_H = 1920;   // portrait design space, scale-to-fit
+const BOARD_PX = 960;                     // board span in design px
+const ROT_MS = 120;                       // rotation snap (plan section 8)
+const LONGPRESS_MS = 400;                 // hold for counter-clockwise
+const STEP = 1000 / 60;                   // fixed logic step
+
+// Directions: N=0 E=1 S=2 W=3 (clockwise). Opposite = (d+2)%4.
+const DX = [0, 1, 0, -1];
+const DY = [-1, 0, 1, 0];
+
+// ----- Tile edge model -----
+// Base open edges [N,E,S,W] at rot 0. One model powers rotation, glow,
+// BFS solve check and (module 2) snake pathing.
+const BASE_EDGES = {
+  corner:   [1, 1, 0, 0],   // quarter-arc N-E
+  straight: [1, 0, 1, 0],   // N-S
+  tee:      [1, 1, 1, 0],   // N-E-S (chapter 2+)
+  cross:    [1, 1, 1, 1],   // (chapter 5+)
+  den:      [0, 1, 0, 0],   // snake start, one open edge (E at rot 0)
+  exit:     [0, 0, 0, 1],   // board-edge goal, opens into board (W at rot 0)
+  rock:     [0, 0, 0, 0],   // solid blocker
+};
+const ROTATABLE = { corner: true, straight: true, tee: true, cross: true };
+
+function rotOf(tile) { return ((tile.turns % 4) + 4) % 4; }
+
+function edgesOf(tile) {
+  const base = BASE_EDGES[tile.type];
+  const rot = rotOf(tile);
+  const e = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) e[(i + rot) % 4] = base[i];
+  return e;
+}
+
+// ----- Level data: hardcoded 4x4 Zen level (chapter 1: corners + straights) -----
+// Solution: den(0,0) E > (1,0) > (2,0) > (2,1) > (2,2) > (1,2) > (1,3) > (2,3) > exit(3,3).
+// t = type, s = scrambled start rot, r = solved rot (null for decoys), f = fixed.
+const LEVEL_1 = {
+  chapter: 1, level: 1, mode: 'zen', grid: 4,
+  den: { x: 0, y: 0 }, exit: { x: 3, y: 3 },
+  rows: [
+    [ { t: 'den', f: 1 },          { t: 'straight', s: 0, r: 1 }, { t: 'corner', s: 1, r: 2 },   { t: 'rock', f: 1 } ],
+    [ { t: 'corner', s: 0 },       { t: 'straight', s: 0 },       { t: 'straight', s: 1, r: 0 }, { t: 'corner', s: 3 } ],
+    [ { t: 'rock', f: 1 },         { t: 'corner', s: 3, r: 1 },   { t: 'corner', s: 1, r: 3 },   { t: 'straight', s: 0 } ],
+    [ { t: 'corner', s: 2 },       { t: 'corner', s: 2, r: 0 },   { t: 'straight', s: 0, r: 1 }, { t: 'exit', f: 1 } ],
+  ],
+};
+
+// ----- Board state & solve check (BFS from den) -----
+let level = null;
+let tiles = [];            // tiles[y][x]
+let connected = new Set(); // tiles reachable from the den via matched edges
+let joints = new Map();    // 'x,y,dir' -> birth time, for every matched joint
+let solved = false;
+let solvedAt = 0;
+
+let TILE = BOARD_PX / 4;
+const BOARD_X = (DESIGN_W - BOARD_PX) / 2;
+const BOARD_Y = 560;
+
+function loadLevel(def) {
+  level = def;
+  TILE = BOARD_PX / def.grid;
+  tiles = def.rows.map((row, y) => row.map((c, x) => ({
+    type: c.t,
+    turns: c.s || 0,          // integer turn counter (can go negative)
+    from: c.s || 0,           // render tween origin
+    animStart: -1e9,
+    shakeAt: -1e9,
+    fixed: !!c.f,
+    solvedRot: (c.r === undefined ? null : c.r),
+    x, y,
+  })));
+  joints = new Map();
+  solved = false;
+  recompute();
+}
+
+function recompute() {
+  const g = level.grid;
+  connected = new Set();
+  const start = tiles[level.den.y][level.den.x];
+  const queue = [start];
+  connected.add(start);
+  while (queue.length) {
+    const t = queue.pop();
+    const e = edgesOf(t);
+    for (let d = 0; d < 4; d++) {
+      if (!e[d]) continue;
+      const nx = t.x + DX[d], ny = t.y + DY[d];
+      if (nx < 0 || ny < 0 || nx >= g || ny >= g) continue;
+      const nb = tiles[ny][nx];
+      if (!connected.has(nb) && edgesOf(nb)[(d + 2) % 4]) {
+        connected.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  const wasSolved = solved;
+  solved = connected.has(tiles[level.exit.y][level.exit.x]);
+  if (solved && !wasSolved) solvedAt = renderTime;
+
+  // Every matched joint glows (plan section 2). Keep birth time for the pop.
+  const next = new Map();
+  for (let y = 0; y < g; y++) for (let x = 0; x < g; x++) {
+    const e = edgesOf(tiles[y][x]);
+    for (const d of [1, 2]) { // E and S only, so each joint is counted once
+      if (!e[d]) continue;
+      const nx = x + DX[d], ny = y + DY[d];
+      if (nx >= g || ny >= g) continue;
+      if (edgesOf(tiles[ny][nx])[(d + 2) % 4]) {
+        const key = x + ',' + y + ',' + d;
+        next.set(key, joints.has(key) ? joints.get(key) : renderTime);
+      }
+    }
+  }
+  joints = next;
+}
+
+function rotateTile(t, dirSign) {
+  if (solved) return;
+  if (!ROTATABLE[t.type] || t.fixed) { t.shakeAt = renderTime; return; }
+  t.from = renderTurns(t);
+  t.turns += dirSign;
+  t.animStart = renderTime;
+  recompute();
+}
+
+function resetLevel() { loadLevel(LEVEL_1); }
+
+// ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+let press = null;
+
+function toDesign(e) {
+  const r = cvs.getBoundingClientRect();
+  const px = (e.clientX - r.left) * (cvs.width / r.width);
+  const py = (e.clientY - r.top) * (cvs.height / r.height);
+  return { x: (px - viewOX) / viewScale, y: (py - viewOY) / viewScale };
+}
+
+function cellAt(p) {
+  const cx = Math.floor((p.x - BOARD_X) / TILE);
+  const cy = Math.floor((p.y - BOARD_Y) / TILE);
+  if (cx < 0 || cy < 0 || cx >= level.grid || cy >= level.grid) return null;
+  return tiles[cy][cx];
+}
+
+cvs.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (solved) {
+    if (renderTime > solvedAt + 600) resetLevel();
+    return;
+  }
+  const p = toDesign(e);
+  const t = cellAt(p);
+  if (!t) return;
+  press = {
+    tile: t, x: p.x, y: p.y, consumed: false,
+    timer: setTimeout(() => {
+      if (press && press.tile === t) { press.consumed = true; rotateTile(t, -1); }
+    }, LONGPRESS_MS),
+  };
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!press) return;
+  const p = toDesign(e);
+  if (Math.hypot(p.x - press.x, p.y - press.y) > 40) { // dragged off: cancel
+    clearTimeout(press.timer);
+    press = null;
+  }
+});
+
+function endPress(e, fire) {
+  if (!press) return;
+  clearTimeout(press.timer);
+  const t = press.tile, consumed = press.consumed;
+  press = null;
+  if (fire && !consumed) {
+    const p = toDesign(e);
+    if (cellAt(p) === t) rotateTile(t, +1);
+  }
+}
+window.addEventListener('pointerup', (e) => endPress(e, true));
+window.addEventListener('pointercancel', (e) => endPress(e, false));
+
+// ----- Rendering -----
+const C = {
+  bgTop: '#131a3a', bgBot: '#0a0e1f',
+  panel: '#141b3c', tile: '#1e2749', tileFixed: '#171f3e', tileEdge: '#2c3768',
+  path: '#5b6b9d', pathOn: '#45e0c0', glow: '#a5f6e4',
+  rock: '#464d61', rockHi: '#5d6579',
+  den: '#7ee787', denDark: '#0d1730', eye: '#0a0e1f',
+  exit: '#ffd166',
+  text: '#e9edff', sub: '#8b96c9',
+};
+
+let viewScale = 1, viewOX = 0, viewOY = 0;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  cvs.width = Math.round(window.innerWidth * dpr);
+  cvs.height = Math.round(window.innerHeight * dpr);
+  cvs.style.width = window.innerWidth + 'px';
+  cvs.style.height = window.innerHeight + 'px';
+  viewScale = Math.min(cvs.width / DESIGN_W, cvs.height / DESIGN_H);
+  viewOX = (cvs.width - DESIGN_W * viewScale) / 2;
+  viewOY = (cvs.height - DESIGN_H * viewScale) / 2;
+}
+window.addEventListener('resize', resize);
+
+function easeOutCubic(p) { return 1 - Math.pow(1 - p, 3); }
+
+function renderTurns(t) {
+  const p = (renderTime - t.animStart) / ROT_MS;
+  if (p >= 1) return t.turns;
+  return t.from + (t.turns - t.from) * easeOutCubic(Math.max(0, p));
+}
+
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawTileBase(t) {
+  const px = BOARD_X + t.x * TILE, py = BOARD_Y + t.y * TILE;
+  rr(px + 7, py + 7, TILE - 14, TILE - 14, 22);
+  ctx.fillStyle = t.fixed ? C.tileFixed : C.tile;
+  ctx.fill();
+  ctx.strokeStyle = C.tileEdge;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  if (t.type === 'rock') {
+    const cx = px + TILE / 2, cy = py + TILE / 2, s = TILE * 0.30;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy + s * 0.7);
+    ctx.lineTo(cx - s * 0.8, cy - s * 0.4);
+    ctx.lineTo(cx - s * 0.2, cy - s);
+    ctx.lineTo(cx + s * 0.7, cy - s * 0.7);
+    ctx.lineTo(cx + s, cy + s * 0.3);
+    ctx.lineTo(cx + s * 0.5, cy + s * 0.8);
+    ctx.closePath();
+    ctx.fillStyle = C.rock;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.5, cy - s * 0.3);
+    ctx.lineTo(cx - s * 0.1, cy - s * 0.7);
+    ctx.lineTo(cx + s * 0.3, cy - s * 0.5);
+    ctx.strokeStyle = C.rockHi;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+function drawTilePath(t) {
+  if (t.type === 'rock') return;
+  const h = TILE / 2;
+  const on = connected.has(t);
+  let shakeX = 0;
+  const sp = (renderTime - t.shakeAt) / 250;
+  if (sp < 1) shakeX = Math.sin(sp * Math.PI * 5) * 8 * (1 - sp);
+
+  ctx.save();
+  ctx.translate(BOARD_X + t.x * TILE + h + shakeX, BOARD_Y + t.y * TILE + h);
+  ctx.rotate(renderTurns(t) * Math.PI / 2);
+  ctx.lineWidth = TILE * 0.19;
+  ctx.lineCap = 'round';
+  if (on) {
+    ctx.strokeStyle = C.pathOn;
+    ctx.fillStyle = C.pathOn;
+    ctx.shadowColor = C.pathOn;
+    ctx.shadowBlur = solved ? 30 + 12 * Math.sin(renderTime / 150) : 18;
+  } else {
+    ctx.strokeStyle = C.path;
+    ctx.fillStyle = C.path;
+  }
+
+  ctx.beginPath();
+  switch (t.type) {
+    case 'straight':
+      ctx.moveTo(0, -h); ctx.lineTo(0, h);
+      break;
+    case 'corner': // quarter-arc N-E around the tile's top-right corner
+      ctx.arc(h, -h, h, Math.PI / 2, Math.PI);
+      break;
+    case 'tee':
+      ctx.moveTo(0, -h); ctx.lineTo(0, h);
+      ctx.moveTo(0, 0); ctx.lineTo(h, 0);
+      break;
+    case 'cross':
+      ctx.moveTo(0, -h); ctx.lineTo(0, h);
+      ctx.moveTo(-h, 0); ctx.lineTo(h, 0);
+      break;
+    case 'den':
+      ctx.moveTo(0, 0); ctx.lineTo(h, 0);
+      break;
+    case 'exit':
+      ctx.moveTo(-h, 0); ctx.lineTo(0, 0);
+      break;
+  }
+  ctx.stroke();
+
+  if (t.type === 'den') {
+    // burrow + peeking snake head (full snake arrives in module 2)
+    ctx.beginPath(); ctx.arc(-TILE * 0.06, 0, TILE * 0.27, 0, Math.PI * 2);
+    ctx.fillStyle = C.denDark; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(0, 0, TILE * 0.16, 0, Math.PI * 2);
+    ctx.fillStyle = C.den; ctx.fill();
+    ctx.fillStyle = C.eye;
+    ctx.beginPath(); ctx.arc(TILE * 0.06, -TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(TILE * 0.06, TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
+  } else if (t.type === 'exit') {
+    ctx.fillStyle = C.exit;
+    ctx.shadowColor = C.exit;
+    ctx.shadowBlur = on ? 24 : 10;
+    ctx.beginPath();
+    ctx.moveTo(h * 0.10, -h * 0.38);
+    ctx.lineTo(h * 0.66, 0);
+    ctx.lineTo(h * 0.10, h * 0.38);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawJoints() {
+  for (const [key, born] of joints) {
+    const [x, y, d] = key.split(',').map(Number);
+    const h = TILE / 2;
+    const jx = BOARD_X + x * TILE + (d === 1 ? TILE : h);
+    const jy = BOARD_Y + y * TILE + (d === 2 ? TILE : h);
+    const pop = Math.min(1, (renderTime - born) / 200);
+    const r = TILE * 0.085 * (1 + 0.5 * (1 - easeOutCubic(pop))) * (1 + 0.07 * Math.sin(renderTime / 280 + x * 2 + y * 3));
+    ctx.save();
+    ctx.shadowColor = C.glow;
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = C.glow;
+    ctx.beginPath(); ctx.arc(jx, jy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(jx, jy, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function render() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = C.bgBot;
+  ctx.fillRect(0, 0, cvs.width, cvs.height);
+  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, DESIGN_H);
+  grad.addColorStop(0, C.bgTop);
+  grad.addColorStop(1, C.bgBot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+
+  // header
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 84px system-ui, sans-serif';
+  ctx.fillText('WIGGLE LOOP', DESIGN_W / 2, 190);
+  ctx.fillStyle = C.sub;
+  ctx.font = '600 40px system-ui, sans-serif';
+  ctx.fillText('CHAPTER 1  ·  LEVEL 1  ·  ZEN', DESIGN_W / 2, 270);
+
+  // board panel
+  rr(BOARD_X - 16, BOARD_Y - 16, BOARD_PX + 32, BOARD_PX + 32, 34);
+  ctx.fillStyle = C.panel;
+  ctx.fill();
+
+  for (const row of tiles) for (const t of row) drawTileBase(t);
+  for (const row of tiles) for (const t of row) drawTilePath(t);
+  drawJoints();
+
+  // hint
+  ctx.fillStyle = C.sub;
+  ctx.font = '500 42px system-ui, sans-serif';
+  ctx.fillText('Tap = rotate ⟳      Hold = rotate ⟲', DESIGN_W / 2, 1640);
+  ctx.fillText('Close the route from the den to the exit', DESIGN_W / 2, 1710);
+
+  // solved banner
+  if (solved && renderTime > solvedAt + 300) {
+    rr(DESIGN_W / 2 - 390, 880, 780, 220, 36);
+    ctx.fillStyle = 'rgba(14,20,44,0.93)';
+    ctx.fill();
+    ctx.strokeStyle = C.pathOn;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = C.pathOn;
+    ctx.font = '800 72px system-ui, sans-serif';
+    ctx.fillText('ROUTE CLOSED!', DESIGN_W / 2, 965);
+    ctx.fillStyle = C.sub;
+    ctx.font = '500 40px system-ui, sans-serif';
+    ctx.fillText('tap to replay', DESIGN_W / 2, 1040);
+  }
+}
+
+// ----- Main loop: fixed-step logic, interpolated rendering -----
+let simTime = 0, acc = 0, renderTime = 0;
+let last = performance.now();
+
+function update(step) {
+  simTime += step; // modules 2-3 plug snake logic in here
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = now - last;
+  last = now;
+  if (dt > 250) dt = 250; // clamp after tab-away
+  acc += dt;
+  while (acc >= STEP) { update(STEP); acc -= STEP; }
+  renderTime = simTime + acc;
+  render();
+}
+
+// ----- Boot -----
+resize();
+loadLevel(LEVEL_1);
+requestAnimationFrame(frame);
+
+// Dev/debug handle (no gameplay effect)
+window.WIGGLE = {
+  tiles: () => tiles,
+  level: () => level,
+  isSolved: () => solved,
+  connectedCount: () => connected.size,
+  rotateTile, recompute,
+  reset: resetLevel,
+  setTurns(x, y, n) { const t = tiles[y][x]; t.turns = n; t.from = n; recompute(); },
+};
+</script>
+</body>
+</html>

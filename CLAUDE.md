@@ -34,7 +34,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
   - Every generated level is provably solvable (backwards generation + scramble validator).
 
 ## Module roadmap (plan §12)
-- [ ] 1 Core board — grid render, tile edge model, tap-rotate, joint glow, BFS solve check → one hardcoded 4×4 Zen level, playable
+- [x] 1 Core board — grid render, tile edge model, tap-rotate, joint glow, BFS solve check → one hardcoded 4×4 Zen level, playable
 - [ ] 2 Snake run — spline movement along solved path, trail painting, escape + ignition
 - [ ] 3 Live mode — advance-on-connection, occupied lock, grace bump, fail/retry
 - [ ] 4 Level system — seeded backwards generator, 60-level table, star detours, chapter gating
