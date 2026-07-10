@@ -3,6 +3,18 @@
 Single-file HTML5 puzzle game (rotate-the-track + live snake) for Google Play via Capacitor.
 Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the current module before coding.
 
+## Design facts to remember (from the plan — never contradict these)
+- Controls: tap = rotate 90° clockwise, long-press = counter-clockwise. Rotation snaps in ~120 ms ease-out with a haptic tick. Every new edge match glows + clicks.
+- Tile data model: `{type, rot: 0–3, flags: {fixed, star, keyId, gateId, oneWayDir}}`. One edge-model function (type + rot → open edges `[N,E,S,W]`) powers rotation, glow feedback, BFS solve check, and snake pathing — keep it single-source.
+- Rotatable pieces: corner, straight, T-junction, cross (Ch 5+). Fixed pieces: den, exit, rock, pre-locked path tiles.
+- Modes: **Zen** (Ch 1–2) — snake waits in den until the full route is closed, then runs it. **Live** (Ch 3+) — snake leaves the den as soon as its first edge connects; you build ahead of it.
+- Chapter ladder (5 ch × 12 levels = 60): 1: 4×4 Zen (corners+straights, Heart) · 2: 5×5 Zen (T-junctions+stars, Fish) · 3: 5×5 Live 1.2 s/tile (fixed tiles, Mountain) · 4: 6×6 Live 0.9 s (keys+gates, Wave) · 5: 6×6 Live 0.7 s (one-ways+cross, Spiral moon). One new mechanic per chapter.
+- Stars: exactly 3 per level, on optional detours from Ch 2 on (Ch 1 puts them on the main path to teach). Stars earned = pickups the snake actually crosses.
+- The reveal: snake paints its trail onto crossed tiles; on escape the route ignites as a fragment of the chapter painting (gallery assembles level-by-level). Snake skins change trail colour, so cosmetics change the paintings.
+- Levels are deterministic from seed (backwards generation, plan §7); finale levels are hand-authored picture paths.
+- Monetization rules: rewarded video = hint / slow-mo (50 % speed, 10 s) / rescue at grace bump / skip after 3 fails. Interstitials only after every 3rd win, ≥90 s apart, never after a fail. IAP: Remove Ads $2.99, skin packs $0.99–1.99, hint bundles.
+- Colour-blind safe: connection state communicated by glow and shape, never hue alone.
+
 ## Hard constraints
 - ONE file: `index.html`. Zero dependencies, no build step.
 - Canvas 2D. requestAnimationFrame with fixed-step logic, interpolated rendering.
