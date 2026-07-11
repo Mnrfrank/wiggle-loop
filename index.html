@@ -397,6 +397,15 @@ let uiButtons = [];        // hit regions registered while drawing menus
 let completionRecorded = false;
 let resetArmedAt = -1e9;   // settings: double-tap to confirm progress reset
 
+// juice + monetization hooks (module 6)
+let paused = false;
+let particles = [];
+let slowmoUntil = -1e9;    // rewarded slow-mo: snake at 50% until this time
+let failsThisLevel = 0;
+let failTrackIndex = -1;
+let totalWins = 0;
+let lastInterstitialAt = 0;
+
 let TILE = BOARD_PX / 4;
 const BOARD_X = (DESIGN_W - BOARD_PX) / 2;
 const BOARD_Y = 560;
@@ -432,10 +441,14 @@ function loadLevel(def) {
   starsCollected = 0;
   keysCollected = new Set();
   completionRecorded = false;
+  paused = false;
+  particles = [];
+  slowmoUntil = -1e9;
+  if (levelIndex !== failTrackIndex) { failsThisLevel = 0; failTrackIndex = levelIndex; } // survive retries only
   recompute();
 }
 
-function recompute() {
+function recompute(feedback) {
   const g = level.grid;
   connected = new Set();
   const start = tiles[level.den.y][level.den.x];
@@ -457,7 +470,10 @@ function recompute() {
   }
   const wasSolved = solved;
   solved = connected.has(tiles[level.exit.y][level.exit.x]);
-  if (solved && !wasSolved) solvedAt = renderTime;
+  if (solved && !wasSolved) {
+    solvedAt = renderTime;
+    if (feedback && level.mode === 'zen') Sfx.solve();
+  }
 
   // Every matched joint glows (plan section 2). Keep birth time for the pop.
   const next = new Map();
@@ -473,6 +489,21 @@ function recompute() {
       }
     }
   }
+  if (feedback) {
+    let fresh = 0;
+    for (const [key] of next) {
+      if (joints.has(key)) continue;
+      fresh++;
+      if (fresh <= 3) { // spark at each newly matched joint
+        const [jx, jy, jd] = key.split(',').map(Number);
+        spawnBurst(
+          BOARD_X + jx * TILE + (jd === 1 ? TILE : TILE / 2),
+          BOARD_Y + jy * TILE + (jd === 2 ? TILE : TILE / 2),
+          [C.glow, '#ffffff'], 6, 3.5);
+      }
+    }
+    if (fresh) Sfx.click(); // every new edge match clicks (plan section 2)
+  }
   joints = next;
 }
 
@@ -484,7 +515,9 @@ function rotateTile(t, dirSign) {
   t.from = renderTurns(t);
   t.turns += dirSign;
   t.animStart = renderTime;
-  recompute();
+  Sfx.tick();
+  haptic(10);
+  recompute(true);
 }
 
 function resetLevel() { loadLevel(getLevel(levelIndex)); }
@@ -831,8 +864,12 @@ function drawSettings() {
     });
   });
 
+  // store actions route to the flag-gated IAP stub until module 7
+  drawTextButton('removeads', 'REMOVE ADS  ·  $2.99', DESIGN_W / 2, 960, 620, 110, () => IAP.purchase('remove_ads'));
+  drawTextButton('restorepurchases', 'RESTORE PURCHASES', DESIGN_W / 2, 1110, 620, 110, () => IAP.restore());
+
   const armed = renderTime < resetArmedAt + 3000;
-  drawTextButton('reset', armed ? 'TAP AGAIN TO RESET' : 'RESET PROGRESS', DESIGN_W / 2, 960, 620, 110, () => {
+  drawTextButton('reset', armed ? 'TAP AGAIN TO RESET' : 'RESET PROGRESS', DESIGN_W / 2, 1300, 620, 110, () => {
     if (renderTime < resetArmedAt + 3000) {
       progress = freshProgress();
       Save.save(progress);
@@ -841,10 +878,6 @@ function drawSettings() {
       resetArmedAt = renderTime;
     }
   }, armed);
-  ctx.fillStyle = C.sub;
-  ctx.font = '400 34px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Sound & haptics arrive with the juice pass (module 6)', DESIGN_W / 2, 1120);
 }
 
 function drawMenus() {
@@ -853,6 +886,180 @@ function drawMenus() {
   else if (screen === 'gallery') drawGallery();
   else if (screen === 'levels') drawLevelSelect();
   else if (screen === 'settings') drawSettings();
+}
+
+// ===== MODULE 6: STUBS + JUICE =====
+// WebAudio-synthesized sound (no asset files), haptics, particles, and the
+// flag-gated Ads / IAP stub objects. Real SDKs land in module 7.
+
+const Ads = {
+  enabled: false, // flips true at the Capacitor stage with real AdMob ids
+  showRewarded(type, onReward) {
+    console.log('[Ads stub] rewarded video requested:', type);
+    onReward(); // the stub always rewards immediately
+  },
+  showInterstitial() {
+    console.log('[Ads stub] interstitial shown');
+  },
+};
+
+const IAP = {
+  enabled: false,
+  purchase(sku) { console.log('[IAP stub] purchase requested:', sku); },
+  restore() { console.log('[IAP stub] restore purchases'); },
+};
+
+const Sfx = (() => {
+  let ac = null;
+  function ctxa() {
+    if (!progress.settings.sound) return null;
+    if (!ac) {
+      try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function tone(freq, dur, { type = 'sine', vol = 0.14, slide = 1, delay = 0 } = {}) {
+    const a = ctxa();
+    if (!a) return;
+    const t0 = a.currentTime + delay;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    if (slide !== 1) o.frequency.exponentialRampToValueAtTime(freq * slide, t0 + dur);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g).connect(a.destination);
+    o.start(t0);
+    o.stop(t0 + dur + 0.02);
+  }
+  function noise(dur, { vol = 0.1, freq = 1200, delay = 0 } = {}) {
+    const a = ctxa();
+    if (!a) return;
+    const t0 = a.currentTime + delay;
+    const len = Math.max(1, Math.floor(a.sampleRate * dur));
+    const buf = a.createBuffer(1, len, a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const f = a.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = freq;
+    const g = a.createGain();
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f).connect(g).connect(a.destination);
+    src.start(t0);
+  }
+  return {
+    tick() { tone(320, 0.05, { type: 'triangle', vol: 0.1 }); },
+    click() { tone(740, 0.07, { slide: 1.3 }); },
+    solve() { tone(660, 0.1); tone(990, 0.14, { delay: 0.08 }); },
+    star() { tone(880, 0.12); tone(1318, 0.14, { delay: 0.07, vol: 0.12 }); },
+    key() { tone(620, 0.1); tone(930, 0.12, { delay: 0.08 }); },
+    bump() { tone(120, 0.18, { type: 'square', vol: 0.12, slide: 0.6 }); noise(0.25, { freq: 2400, vol: 0.05 }); },
+    fail() { tone(330, 0.25, { slide: 0.5 }); tone(165, 0.4, { delay: 0.18, slide: 0.6 }); },
+    whoosh() { noise(0.5, { freq: 900, vol: 0.15 }); },
+    win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.16, { delay: i * 0.09, vol: 0.12 })); },
+    ui() { tone(500, 0.05, { type: 'triangle', vol: 0.07 }); },
+  };
+})();
+
+function haptic(ms) {
+  if (progress.settings.haptics && navigator.vibrate) navigator.vibrate(ms);
+}
+
+function spawnBurst(x, y, colors, n, speed) {
+  for (let i = 0; i < n && particles.length < 400; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = speed * (0.3 + Math.random() * 0.7);
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3,
+      life: 1, decay: 0.012 + Math.random() * 0.02,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      size: 5 + Math.random() * 9, spin: Math.random() * Math.PI,
+    });
+  }
+}
+
+function updateParticles(step) {
+  const k = step / 16.7;
+  for (const p of particles) {
+    p.x += p.vx * k;
+    p.y += p.vy * k;
+    p.vy += 0.22 * k;
+    p.vx *= 0.985;
+    p.life -= p.decay * k;
+    p.spin += 0.08 * k;
+  }
+  particles = particles.filter((p) => p.life > 0);
+}
+
+function drawParticles() {
+  ctx.save();
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.spin);
+    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+    ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+  }
+  ctx.restore();
+}
+
+function escapeJuice() {
+  Sfx.whoosh();
+  Sfx.win();
+  haptic(25);
+  spawnBurst(route.endX, route.endY, [C.den, C.exit, '#ffffff', C.pathOn], 70, 9); // confetti in trail colour (plan section 8)
+  for (const f of [0.25, 0.5, 0.75]) {
+    const p = routePoint(route.total * f);
+    spawnBurst(p.x, p.y, [C.den, C.exit], 14, 5);
+  }
+}
+
+// --- rewarded hooks (plan section 10) ---
+function applyHint() {
+  for (const row of tiles) for (const t of row) {
+    if (t.solvedRot === null || t.fixed || occupied.has(t)) continue;
+    if (edgeSig(t.type, rotOf(t)) === edgeSig(t.type, t.solvedRot)) continue;
+    for (const k of [1, -1, 2, -2, 3, -3]) { // shortest spin that restores the solved edges
+      if (edgeSig(t.type, ((rotOf(t) + k) % 4 + 4) % 4) === edgeSig(t.type, t.solvedRot)) {
+        t.from = renderTurns(t);
+        t.turns += k;
+        t.animStart = renderTime;
+        t.hintAt = renderTime;
+        recompute(true);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function rescueAtBump() {
+  phase = 'run';
+  bumped = true;
+  bumpElapsed = 0; // revive exactly at the grace-bump moment with a fresh window
+}
+
+function skipLevel() {
+  onLevelComplete(); // records whatever stars were collected + unlocks the next level
+  if ((levelIndex + 1) % LEVELS_PER_CHAPTER === 0) {
+    galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER);
+    screen = 'gallery';
+  } else nextLevel();
+}
+
+function maybeInterstitial() {
+  // only after every 3rd win, at least 90 s apart, never after a fail
+  if (totalWins > 0 && totalWins % 3 === 0 && Date.now() - lastInterstitialAt >= 90000) {
+    Ads.showInterstitial();
+    lastInterstitialAt = Date.now();
+  }
 }
 
 // ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
@@ -879,11 +1086,13 @@ cvs.addEventListener('pointerdown', (e) => {
   const p = toDesign(e);
   // menu screens + in-game HUD buttons share the registry filled at draw time
   for (const b of uiButtons) {
-    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.fn(); return; }
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { Sfx.ui(); b.fn(); return; }
   }
   if (screen !== 'game') return;
+  if (paused) { paused = false; Sfx.ui(); return; }
   if (phase === 'escaped') {
     if (renderTime > escapedAt + 800) {
+      maybeInterstitial(); // win-side only: never shown after a fail
       // chapter finale returns to the gallery for the painting reveal
       if ((levelIndex + 1) % LEVELS_PER_CHAPTER === 0) { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'gallery'; }
       else nextLevel();
@@ -1072,6 +1281,18 @@ function drawTilePath(t) {
   ctx.restore();
   drawOverlays(t);
 
+  // rewarded hint: pulse a ring on the auto-rotated tile
+  if (t.hintAt && renderTime - t.hintAt < 900) {
+    const p = (renderTime - t.hintAt) / 900;
+    ctx.save();
+    ctx.globalAlpha = 1 - p;
+    rr(BOARD_X + t.x * TILE + 4, BOARD_Y + t.y * TILE + 4, TILE - 8, TILE - 8, 24);
+    ctx.strokeStyle = C.pathOn;
+    ctx.lineWidth = 6 + 6 * Math.sin(p * Math.PI * 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // occupied lock (live): tiles under the snake's body are dimmed
   if (occupied.has(t)) {
     rr(BOARD_X + t.x * TILE + 7, BOARD_Y + t.y * TILE + 7, TILE - 14, TILE - 14, 22);
@@ -1244,7 +1465,8 @@ function routePoint(d) {
 }
 
 function renderDist() {
-  let d = (phase === 'run' && !bumped) ? snakeDist + speedPx * acc / 1000 : snakeDist;
+  const f = (level.mode === 'live' && renderTime < slowmoUntil) ? 0.5 : 1;
+  let d = (phase === 'run' && !bumped && !paused) ? snakeDist + speedPx * f * acc / 1000 : snakeDist;
   const last = route.segs[route.segs.length - 1];
   if (last && last.t.type !== 'exit' && d > route.total) d = route.total; // mid-route: never overshoot uncommitted track
   return d;
@@ -1417,7 +1639,7 @@ function initLiveRun() {
 }
 
 function advanceLive(step) {
-  snakeDist += speedPx * step / 1000;
+  snakeDist += speedPx * (renderTime < slowmoUntil ? 0.5 : 1) * step / 1000; // rewarded slow-mo: 50% for 10 s
   while (snakeDist >= route.total) {
     const last = route.segs[route.segs.length - 1];
     if (last.t.type === 'exit') { // heading off the board
@@ -1436,9 +1658,21 @@ function advanceLive(step) {
       bumpElapsed = 0;
     } else {
       snakeDist = route.total; // grace bump: park at the dead edge, never die instantly
-      if (!bumped) { bumped = true; bumpElapsed = 0; }
+      if (!bumped) {
+        bumped = true;
+        bumpElapsed = 0;
+        Sfx.bump();
+        haptic(30);
+        spawnBurst(route.endX, route.endY, ['#ffffff', C.sub], 8, 3);
+      }
       bumpElapsed += step;
-      if (bumpElapsed >= GRACE_MS) { phase = 'failed'; failedAt = renderTime; }
+      if (bumpElapsed >= GRACE_MS) {
+        phase = 'failed';
+        failedAt = renderTime;
+        failsThisLevel++;
+        Sfx.fail();
+        haptic(40);
+      }
       return;
     }
   }
@@ -1447,8 +1681,17 @@ function advanceLive(step) {
 function collectPickups() {
   for (const s of route.segs) {
     if (s.cumStart > snakeDist) break;
-    if (s.t.star && !s.t.starCollected) { s.t.starCollected = true; starsCollected++; }
-    if (s.t.keyId) keysCollected.add(s.t.keyId);
+    if (s.t.star && !s.t.starCollected) {
+      s.t.starCollected = true;
+      starsCollected++;
+      Sfx.star();
+      spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.exit, '#ffffff'], 16, 5);
+    }
+    if (s.t.keyId && !keysCollected.has(s.t.keyId)) {
+      keysCollected.add(s.t.keyId);
+      Sfx.key();
+      spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.exit], 12, 4); // gate opens now
+    }
   }
 }
 
@@ -1499,6 +1742,16 @@ function drawEndUI() {
   ctx.fillStyle = C.sub;
   ctx.font = '500 40px system-ui, sans-serif';
   ctx.fillText(sub, DESIGN_W / 2, won ? 1115 : 1020);
+  if (phase === 'failed') {
+    // rewarded rescue revives at the grace bump; skip offered after 3 fails
+    const twoButtons = failsThisLevel >= 3;
+    drawTextButton('rescue', 'RESCUE (AD)', DESIGN_W / 2 - (twoButtons ? 215 : 0), 1200, 400, 100,
+      () => Ads.showRewarded('rescue', rescueAtBump), true);
+    if (twoButtons) {
+      drawTextButton('skip', 'SKIP (AD)', DESIGN_W / 2 + 215, 1200, 400, 100,
+        () => Ads.showRewarded('skip', skipLevel));
+    }
+  }
 }
 
 function drawJoints() {
@@ -1537,6 +1790,28 @@ function render() {
   uiButtons = [];
   drawIconButton('back', '‹', 90, 200, () => { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'levels'; });
   drawIconButton('restart', '↻', DESIGN_W - 90, 200, resetLevel);
+  drawIconButton('pause', paused ? '▸' : 'II', 90, 360, () => { paused = !paused; });
+  if (phase === 'build' || phase === 'run') {
+    drawIconButton('hint', '?', DESIGN_W - 90, 360, () => Ads.showRewarded('hint', applyHint));
+  }
+  if (level.mode === 'live' && phase === 'run' && renderTime >= slowmoUntil) {
+    drawTextButton('slowmo', 'SLOW-MO (AD)', DESIGN_W / 2, 1560, 420, 100, () => {
+      Ads.showRewarded('slowmo', () => { slowmoUntil = renderTime + 10000; });
+    });
+  } else if (renderTime < slowmoUntil) {
+    // remaining-time bar, shape-based
+    rr(DESIGN_W / 2 - 210, 1535, 420, 50, 25);
+    ctx.fillStyle = '#222c55';
+    ctx.fill();
+    rr(DESIGN_W / 2 - 210, 1535, 420 * Math.max(0, (slowmoUntil - renderTime) / 10000), 50, 25);
+    ctx.fillStyle = C.pathOn;
+    ctx.fill();
+    ctx.fillStyle = '#08301f';
+    ctx.font = '700 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SLOW-MO', DESIGN_W / 2, 1561);
+  }
 
   // header
   ctx.textAlign = 'center';
@@ -1575,6 +1850,7 @@ function render() {
   drawJoints();
   drawTrail();
   drawSnake();
+  drawParticles();
 
   // hint
   ctx.fillStyle = C.sub;
@@ -1582,6 +1858,20 @@ function render() {
   ctx.fillText(level.hints[0], DESIGN_W / 2, 1640);
   ctx.fillText(level.hints[1], DESIGN_W / 2, 1710);
 
+  if (paused) {
+    ctx.fillStyle = 'rgba(10,14,31,0.75)';
+    ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+    ctx.fillStyle = C.text;
+    ctx.font = '800 84px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PAUSED', DESIGN_W / 2, 920);
+    ctx.fillStyle = C.sub;
+    ctx.font = '500 42px system-ui, sans-serif';
+    ctx.fillText('tap to resume', DESIGN_W / 2, 1010);
+    drawIconButton('pause', '▸', 90, 360, () => { paused = false; });
+    return;
+  }
   drawEndUI();
 }
 
@@ -1591,10 +1881,13 @@ let last = performance.now();
 
 function update(step) {
   simTime += step;
-  if (screen !== 'game') return;
+  if (screen !== 'game' || paused) return;
+  updateParticles(step);
   if (phase === 'escaped' && !completionRecorded) {
     completionRecorded = true;
+    totalWins++;
     onLevelComplete();
+    escapeJuice();
   }
   if (phase === 'build') {
     if (level.mode === 'zen') {
@@ -1654,6 +1947,12 @@ window.WIGGLE = {
   setScreen(s) { screen = s; },
   progress: () => progress,
   clearSave() { progress = freshProgress(); Save.save(progress); },
+  particleCount: () => particles.length,
+  slowmoActive: () => renderTime < slowmoUntil,
+  fails: () => failsThisLevel,
+  wins: () => totalWins,
+  isPaused: () => paused,
+  applyHint,
   buttons: () => uiButtons.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 })),
   stars: () => starsCollected,
   keys: () => Array.from(keysCollected),
