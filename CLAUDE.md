@@ -39,5 +39,5 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - [x] 3 Live mode — advance-on-connection, occupied lock, grace bump, fail/retry
 - [x] 4 Level system — seeded backwards generator, 60-level table, star detours, chapter gating
 - [x] 5 Meta — menus, chapter gallery, save, settings
-- [ ] 6 Stubs + juice — audio, haptics, particles, Ads/IAP hooks
+- [x] 6 Stubs + juice — audio, haptics, particles, Ads/IAP hooks
 - [ ] 7 Capacitor wrap — icons, splash, AdMob IDs, Play checklist
