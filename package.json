@@ -1,0 +1,19 @@
+{
+  "name": "wiggle-loop",
+  "version": "1.0.0",
+  "description": "Rotate the track. Race the snake. Reveal the picture.",
+  "private": true,
+  "scripts": {
+    "copy": "mkdir -p www && cp index.html www/index.html",
+    "sync": "npm run copy && npx cap sync android",
+    "open": "npx cap open android",
+    "assets": "npx @capacitor/assets generate --android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  }
+}

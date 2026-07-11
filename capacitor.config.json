@@ -1,0 +1,12 @@
+{
+  "appId": "com.wiggle.loop",
+  "appName": "Wiggle Loop",
+  "webDir": "www",
+  "backgroundColor": "#0a0e1f",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
