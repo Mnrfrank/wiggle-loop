@@ -26,7 +26,8 @@ await page.goto('file:///home/user/wiggle-loop/index.html');
 
 ## Driving the game
 
-- The game exposes `window.WIGGLE` (debug handle): `tiles()`, `level()`, `isSolved()`, `connectedCount()`, `reset()`, `setTurns(x,y,n)`.
+- The game exposes `window.WIGGLE` (debug handle): `tiles()`, `level()`, `isSolved()`, `connectedCount()`, `phase()`, `snake()`, `reset()`, `setTurns(x,y,n)`.
+- Game phases (module 2+): `build` → (solve + 400 ms) → `run` (snake travels ~3 tiles/s, route total ≈1830 px for level 1, so ~3.5 s to escape) → `escaped`.
 - Board geometry in the 1080×1920 design space: `BOARD_X=60`, `BOARD_Y=560`, `TILE=960/grid`. Convert design→client coords through the canvas rect + `min(w/1080, h/1920)` letterbox transform before `page.mouse.click`.
 - Tap = rotate CW; hold ≥400 ms = CCW (use `mouse.down`/`waitForTimeout(600)`/`mouse.up`).
 - Real-input solve: tap each path tile until its rot matches the level data's `r` (solved rot); `isSolved()` must flip true.
@@ -35,7 +36,7 @@ await page.goto('file:///home/user/wiggle-loop/index.html');
 
 1. Load → zero console errors/pageerrors, board scrambled (`isSolved() === false`).
 2. Tap rotates (+1 turn), hold reverses (−1), fixed tiles (den/exit/rock) don't rotate.
-3. Full solve via real clicks → banner; tap after ~600 ms resets to scrambled.
+3. Full solve via real clicks → snake runs after 400 ms, escapes, route ignites gold, ESCAPED! banner; a tap ≥800 ms after escape resets to scrambled. Taps during run/escape must not rotate tiles.
 4. Rapid-fire taps, off-board clicks, drag-off-tile cancel.
 5. Resize mid-game (small portrait + landscape) → letterboxed, no crash.
 6. Screenshot initial + solved states and inspect them visually.
@@ -43,5 +44,5 @@ await page.goto('file:///home/user/wiggle-loop/index.html');
 ## Gotchas
 
 - Headless shell path includes the version dir (`chromium_headless_shell-1194`); `ls /opt/pw-browsers` if it changed.
-- A tap within ~600 ms after solving is intentionally ignored (banner guard) — not a bug.
+- Taps are intentionally ignored during `run` and for ~800 ms after escape (banner guard) — not a bug.
 - `straight` tiles are edge-identical at rot 0 and 2; compare edges/solvedness, not raw rot, when asserting.
