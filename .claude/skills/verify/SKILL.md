@@ -7,6 +7,8 @@ description: Build/launch/drive recipe for verifying Wiggle Loop (single-file Ca
 
 No build step — the game is `index.html` at the repo root, opened directly via `file://`.
 
+Capacitor wrap (module 7): `npm run copy` mirrors `index.html` into `www/`; `npx cap copy android` mirrors it into `android/app/src/main/assets/public/` (both gitignored — regenerate, don't edit). After changing `index.html`, verify against the root file as usual; the pipeline is byte-identical copies. The Android/Gradle build itself needs a machine with the Android SDK (see `docs/play-store-checklist.md`) and cannot run here.
+
 ## Launch (headless Chromium via Playwright)
 
 Playwright browsers are pre-installed at `/opt/pw-browsers`. Install only the driver package in the scratchpad (not the repo):

@@ -893,7 +893,11 @@ function drawMenus() {
 // flag-gated Ads / IAP stub objects. Real SDKs land in module 7.
 
 const Ads = {
-  enabled: false, // flips true at the Capacitor stage with real AdMob ids
+  enabled: false, // flip true once the AdMob plugin is wired (module 7 checklist)
+  ids: { // Google's official TEST unit ids — replace with real ones at release
+    rewarded: 'ca-app-pub-3940256099942544/5224354917',
+    interstitial: 'ca-app-pub-3940256099942544/1033173712',
+  },
   showRewarded(type, onReward) {
     console.log('[Ads stub] rewarded video requested:', type);
     onReward(); // the stub always rewards immediately
