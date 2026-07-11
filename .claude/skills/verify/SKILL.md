@@ -26,8 +26,9 @@ await page.goto('file:///home/user/wiggle-loop/index.html');
 
 ## Driving the game
 
-- The game exposes `window.WIGGLE` (debug handle): `tiles()`, `level()`, `isSolved()`, `connectedCount()`, `phase()`, `snake()`, `reset()`, `setTurns(x,y,n)`.
-- Game phases (module 2+): `build` → (solve + 400 ms) → `run` (snake travels ~3 tiles/s, route total ≈1830 px for level 1, so ~3.5 s to escape) → `escaped`.
+- The game exposes `window.WIGGLE` (debug handle): `tiles()`, `level()`, `isSolved()`, `connectedCount()`, `phase()`, `snake()`, `bumpInfo()`, `occupied()`, `gotoLevel(i)`, `setSpeed(pxPerS)`, `reset()`, `setTurns(x,y,n)`.
+- Game phases (module 2+): `build` → (solve + 400 ms) → `run` (snake travels ~3 tiles/s, route total ≈1830 px for level 1, so ~3.5 s to escape) → `escaped`. Live mode (module 3) adds `failed` after a 1.5 s grace bump at a dead edge.
+- Levels: index 0 = 4×4 Zen, index 1 = 5×5 Live preview (`gotoLevel(1)`; grid 5 → TILE 192). In live, `setSpeed(700)` shortens waits; the den connects when (1,2) reaches rot 3.
 - Board geometry in the 1080×1920 design space: `BOARD_X=60`, `BOARD_Y=560`, `TILE=960/grid`. Convert design→client coords through the canvas rect + `min(w/1080, h/1920)` letterbox transform before `page.mouse.click`.
 - Tap = rotate CW; hold ≥400 ms = CCW (use `mouse.down`/`waitForTimeout(600)`/`mouse.up`).
 - Real-input solve: tap each path tile until its rot matches the level data's `r` (solved rot); `isSolved()` must flip true.

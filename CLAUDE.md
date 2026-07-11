@@ -36,7 +36,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 ## Module roadmap (plan §12)
 - [x] 1 Core board — grid render, tile edge model, tap-rotate, joint glow, BFS solve check → one hardcoded 4×4 Zen level, playable
 - [x] 2 Snake run — spline movement along solved path, trail painting, escape + ignition
-- [ ] 3 Live mode — advance-on-connection, occupied lock, grace bump, fail/retry
+- [x] 3 Live mode — advance-on-connection, occupied lock, grace bump, fail/retry
 - [ ] 4 Level system — seeded backwards generator, 60-level table, star detours, chapter gating
 - [ ] 5 Meta — menus, chapter gallery, save, settings
 - [ ] 6 Stubs + juice — audio, haptics, particles, Ads/IAP hooks
