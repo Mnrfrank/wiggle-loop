@@ -390,6 +390,13 @@ let occupied = new Set();  // tiles under the snake's body (rotation-locked)
 let starsCollected = 0;
 let keysCollected = new Set();
 
+// screens (module 5)
+let screen = 'title';      // 'title' | 'gallery' | 'levels' | 'game' | 'settings'
+let galleryChapter = 0;    // chapter shown in level select
+let uiButtons = [];        // hit regions registered while drawing menus
+let completionRecorded = false;
+let resetArmedAt = -1e9;   // settings: double-tap to confirm progress reset
+
 let TILE = BOARD_PX / 4;
 const BOARD_X = (DESIGN_W - BOARD_PX) / 2;
 const BOARD_Y = 560;
@@ -424,6 +431,7 @@ function loadLevel(def) {
   occupied = new Set();
   starsCollected = 0;
   keysCollected = new Set();
+  completionRecorded = false;
   recompute();
 }
 
@@ -482,6 +490,371 @@ function rotateTile(t, dirSign) {
 function resetLevel() { loadLevel(getLevel(levelIndex)); }
 function nextLevel() { levelIndex = (levelIndex + 1) % LEVEL_COUNT; loadLevel(getLevel(levelIndex)); } // linear chapter gating until module 5 menus
 
+// ===== MODULE 5: META =====
+// Title, chapter gallery (paintings assemble level-by-level), level select,
+// settings, and persistent save (localStorage with in-memory fallback).
+
+const Save = (() => {
+  const KEY = 'wiggle-loop-save-v1';
+  let mem = null;
+  let usable = false;
+  try {
+    localStorage.setItem(KEY + ':t', '1');
+    localStorage.removeItem(KEY + ':t');
+    usable = true;
+  } catch (e) { /* sandboxed webview: fall back to memory */ }
+  return {
+    load() {
+      if (usable) {
+        try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
+      }
+      return mem;
+    },
+    save(data) {
+      mem = data;
+      if (usable) {
+        try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* keep memory copy */ }
+      }
+    },
+  };
+})();
+
+const freshProgress = () => ({ stars: {}, unlocked: 1, settings: { sound: true, haptics: true } });
+let progress = Save.load() || freshProgress();
+
+function onLevelComplete() {
+  const best = progress.stars[levelIndex];
+  if (best === undefined || starsCollected > best) progress.stars[levelIndex] = starsCollected;
+  progress.unlocked = Math.min(LEVEL_COUNT, Math.max(progress.unlocked, levelIndex + 2));
+  Save.save(progress);
+}
+
+const chapterDone = (c) => {
+  let n = 0;
+  for (let i = 0; i < LEVELS_PER_CHAPTER; i++) if (progress.stars[c * LEVELS_PER_CHAPTER + i] !== undefined) n++;
+  return n;
+};
+const chapterStars = (c) => {
+  let n = 0;
+  for (let i = 0; i < LEVELS_PER_CHAPTER; i++) n += progress.stars[c * LEVELS_PER_CHAPTER + i] || 0;
+  return n;
+};
+const chapterUnlocked = (c) => progress.unlocked > c * LEVELS_PER_CHAPTER;
+
+function startLevel(index) {
+  levelIndex = index;
+  loadLevel(getLevel(index));
+  screen = 'game';
+}
+
+// --- chapter paintings: glowing line drawings revealed level-by-level ---
+const PAINTING_PTS = {};
+(function buildPaintings() {
+  const heart = [];
+  for (let t = 0; t <= Math.PI * 2 + 0.001; t += 0.08) {
+    heart.push([16 * Math.pow(Math.sin(t), 3) / 34,
+      -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 34]);
+  }
+  PAINTING_PTS['Heart'] = heart;
+
+  const fish = [];
+  for (let t = 0.5; t <= Math.PI * 2 - 0.5 + 0.001; t += 0.12) fish.push([-0.40 * Math.cos(t), 0.26 * Math.sin(t)]);
+  fish.push([0.5, -0.24], [0.5, 0.24], fish[0].slice());
+  PAINTING_PTS['Fish'] = fish;
+
+  PAINTING_PTS['Mountain'] = [[0, 0.75], [0.18, 0.32], [0.32, 0.55], [0.52, 0.1], [0.68, 0.5], [0.84, 0.3], [1, 0.75]]
+    .map(([x, y]) => [x - 0.5, y - 0.42]);
+
+  const wave = [];
+  for (let t = 0; t <= 1.001; t += 0.02) wave.push([t - 0.5, -0.14 * Math.sin(t * Math.PI * 3) * (0.4 + 0.6 * t)]);
+  PAINTING_PTS['Wave'] = wave;
+
+  const spiral = [];
+  for (let th = 0; th <= 4.4 * Math.PI + 0.001; th += 0.15) {
+    const r = 0.46 * th / (4.4 * Math.PI);
+    spiral.push([r * Math.cos(th), r * Math.sin(th)]);
+  }
+  PAINTING_PTS['Spiral moon'] = spiral;
+})();
+
+function drawPainting(name, cx, cy, size, fraction, ignite) {
+  const pts = PAINTING_PTS[name];
+  if (!pts) return;
+  const P = (p) => [cx + p[0] * size, cy + p[1] * size];
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // faint full track underneath
+  ctx.beginPath();
+  ctx.moveTo(...P(pts[0]));
+  for (const p of pts) ctx.lineTo(...P(p));
+  ctx.strokeStyle = 'rgba(139,150,201,0.22)';
+  ctx.lineWidth = size * 0.05;
+  ctx.stroke();
+  if (fraction > 0) {
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    let budget = total * Math.min(1, fraction);
+    ctx.beginPath();
+    ctx.moveTo(...P(pts[0]));
+    for (let i = 1; i < pts.length && budget > 0; i++) {
+      const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (seg <= budget) { ctx.lineTo(...P(pts[i])); budget -= seg; }
+      else {
+        const f = budget / seg;
+        ctx.lineTo(...P([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]));
+        budget = 0;
+      }
+    }
+    ctx.strokeStyle = ignite ? C.exit : C.den;
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = ignite ? 22 + 8 * Math.sin(renderTime / 220) : 12;
+    ctx.lineWidth = size * 0.06;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// --- immediate-mode menu buttons ---
+function button(id, x, y, w, h, fn) { uiButtons.push({ id, x, y, w, h, fn }); }
+
+function drawTextButton(id, label, cx, cy, w, h, fn, accent) {
+  rr(cx - w / 2, cy - h / 2, w, h, 28);
+  ctx.fillStyle = accent ? C.pathOn : '#222c55';
+  ctx.fill();
+  ctx.strokeStyle = accent ? '#8ff2dd' : C.tileEdge;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = accent ? '#08301f' : C.text;
+  ctx.font = '700 48px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, cy + 2);
+  button(id, cx - w / 2, cy - h / 2, w, h, fn);
+}
+
+function drawIconButton(id, glyph, cx, cy, fn) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+  ctx.fillStyle = '#222c55';
+  ctx.fill();
+  ctx.strokeStyle = C.tileEdge;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = C.text;
+  ctx.font = '700 52px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(glyph, cx, cy + 2);
+  button(id, cx - 60, cy - 60, 120, 120, fn);
+}
+
+function drawLockGlyph(cx, cy, s) {
+  ctx.strokeStyle = C.sub;
+  ctx.lineWidth = s * 0.16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy - s * 0.25, s * 0.32, Math.PI, 0);
+  ctx.stroke();
+  rr(cx - s * 0.5, cy - s * 0.25, s, s * 0.75, s * 0.15);
+  ctx.fillStyle = C.sub;
+  ctx.fill();
+}
+
+function drawStarPip(cx, cy, r, filled) {
+  starPath(cx, cy, r);
+  if (filled) {
+    ctx.fillStyle = C.exit;
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = C.sub;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+// --- screens ---
+function drawTitle() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 120px system-ui, sans-serif';
+  ctx.fillText('WIGGLE', DESIGN_W / 2, 420);
+  ctx.fillText('LOOP', DESIGN_W / 2, 545);
+  ctx.fillStyle = C.sub;
+  ctx.font = '500 36px system-ui, sans-serif';
+  ctx.fillText('rotate the track · race the snake · reveal the picture', DESIGN_W / 2, 660);
+
+  // little snake chasing its loop
+  const rc = 210, cx = DESIGN_W / 2, cy = 1000;
+  ctx.strokeStyle = '#26305c';
+  ctx.lineWidth = 40;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rc, 0, Math.PI * 2);
+  ctx.stroke();
+  const a0 = renderTime * 0.0016;
+  for (let i = 16; i >= 0; i--) {
+    const a = a0 - i * 0.09;
+    const r = 20 - i * 0.8;
+    ctx.fillStyle = i === 0 ? '#9ff2a5' : C.den;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * rc, cy + Math.sin(a) * rc, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const hx = cx + Math.cos(a0) * rc, hy = cy + Math.sin(a0) * rc;
+  ctx.fillStyle = C.eye;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(hx + Math.cos(a0 + Math.PI / 2) * 8 * s - Math.sin(a0) * 6, hy + Math.sin(a0 + Math.PI / 2) * 8 * s + Math.cos(a0) * 6, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawTextButton('play', 'PLAY', DESIGN_W / 2, 1400, 460, 140, () => { screen = 'gallery'; }, true);
+  drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1580, 460, 120, () => { screen = 'settings'; });
+}
+
+function drawGallery() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 72px system-ui, sans-serif';
+  ctx.fillText('CHAPTERS', DESIGN_W / 2, 200);
+  drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
+
+  for (let c = 0; c < CHAPTERS.length; c++) {
+    const y = 320 + c * 296;
+    const unlocked = chapterUnlocked(c);
+    const done = chapterDone(c);
+    rr(70, y, 940, 264, 30);
+    ctx.fillStyle = unlocked ? '#1a2348' : '#141b39';
+    ctx.fill();
+    ctx.strokeStyle = done === LEVELS_PER_CHAPTER ? C.exit : C.tileEdge;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (unlocked) {
+      drawPainting(CHAPTERS[c].painting, 210, y + 132, 190, done / LEVELS_PER_CHAPTER, done === LEVELS_PER_CHAPTER);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = C.text;
+      ctx.font = '700 52px system-ui, sans-serif';
+      ctx.fillText('Chapter ' + (c + 1), 380, y + 78);
+      ctx.fillStyle = C.sub;
+      ctx.font = '500 40px system-ui, sans-serif';
+      ctx.fillText(CHAPTERS[c].painting + '  ·  ' + (CHAPTERS[c].mode === 'zen' ? 'Zen' : 'Live'), 380, y + 138);
+      ctx.fillText(done + '/12 painted', 380, y + 196);
+      drawStarPip(890, y + 78, 22, true);
+      ctx.textAlign = 'right';
+      ctx.fillText(chapterStars(c) + '/36', 860, y + 78);
+      ctx.textAlign = 'center';
+      button('chapter' + c, 70, y, 940, 264, () => { galleryChapter = c; screen = 'levels'; });
+    } else {
+      drawLockGlyph(210, y + 132, 70);
+      ctx.fillStyle = C.sub;
+      ctx.font = '700 52px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Chapter ' + (c + 1), 380, y + 110);
+      ctx.font = '500 40px system-ui, sans-serif';
+      ctx.fillText('Finish the chapter before it', 380, y + 170);
+      ctx.textAlign = 'center';
+    }
+  }
+}
+
+function drawLevelSelect() {
+  const c = galleryChapter;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 72px system-ui, sans-serif';
+  ctx.fillText('CHAPTER ' + (c + 1), DESIGN_W / 2, 200);
+  ctx.fillStyle = C.sub;
+  ctx.font = '500 44px system-ui, sans-serif';
+  ctx.fillText(CHAPTERS[c].painting + '  ·  ' + (CHAPTERS[c].mode === 'zen' ? 'Zen' : 'Live'), DESIGN_W / 2, 280);
+  drawIconButton('back', '‹', 90, 200, () => { screen = 'gallery'; });
+
+  for (let i = 0; i < LEVELS_PER_CHAPTER; i++) {
+    const gx = i % 4, gy = Math.floor(i / 4);
+    const x = 90 + gx * 235, y = 430 + gy * 300;
+    const idx = c * LEVELS_PER_CHAPTER + i;
+    const unlocked = idx < progress.unlocked;
+    const best = progress.stars[idx];
+    rr(x, y, 205, 250, 26);
+    ctx.fillStyle = unlocked ? '#1e2749' : '#141b39';
+    ctx.fill();
+    ctx.strokeStyle = best !== undefined ? C.pathOn : C.tileEdge;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (unlocked) {
+      ctx.fillStyle = C.text;
+      ctx.font = '800 76px system-ui, sans-serif';
+      ctx.fillText(String(i + 1), x + 102, y + 105);
+      for (let s = 0; s < 3; s++) drawStarPip(x + 58 + s * 45, y + 192, 17, best !== undefined && s < best);
+      button('level' + idx, x, y, 205, 250, () => startLevel(idx));
+    } else {
+      drawLockGlyph(x + 102, y + 125, 46);
+    }
+  }
+}
+
+function drawSettings() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 72px system-ui, sans-serif';
+  ctx.fillText('SETTINGS', DESIGN_W / 2, 200);
+  drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
+
+  const rows = [
+    ['sound', 'Sound', progress.settings.sound],
+    ['haptics', 'Haptics', progress.settings.haptics],
+  ];
+  rows.forEach(([id, label, on], i) => {
+    const y = 460 + i * 190;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = C.text;
+    ctx.font = '600 52px system-ui, sans-serif';
+    ctx.fillText(label, 130, y);
+    // pill toggle: knob position + label, not colour alone
+    rr(760, y - 44, 190, 88, 44);
+    ctx.fillStyle = on ? C.pathOn : '#222c55';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(on ? 906 : 804, y, 34, 0, Math.PI * 2);
+    ctx.fillStyle = '#e9edff';
+    ctx.fill();
+    ctx.fillStyle = on ? '#08301f' : C.sub;
+    ctx.font = '700 34px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(on ? 'ON' : 'OFF', on ? 824 : 886, y + 1);
+    button(id, 760, y - 44, 190, 88, () => {
+      progress.settings[id] = !progress.settings[id];
+      Save.save(progress);
+    });
+  });
+
+  const armed = renderTime < resetArmedAt + 3000;
+  drawTextButton('reset', armed ? 'TAP AGAIN TO RESET' : 'RESET PROGRESS', DESIGN_W / 2, 960, 620, 110, () => {
+    if (renderTime < resetArmedAt + 3000) {
+      progress = freshProgress();
+      Save.save(progress);
+      resetArmedAt = -1e9;
+    } else {
+      resetArmedAt = renderTime;
+    }
+  }, armed);
+  ctx.fillStyle = C.sub;
+  ctx.font = '400 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Sound & haptics arrive with the juice pass (module 6)', DESIGN_W / 2, 1120);
+}
+
+function drawMenus() {
+  uiButtons = [];
+  if (screen === 'title') drawTitle();
+  else if (screen === 'gallery') drawGallery();
+  else if (screen === 'levels') drawLevelSelect();
+  else if (screen === 'settings') drawSettings();
+}
+
 // ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
 const cvs = document.getElementById('game');
 const ctx = cvs.getContext('2d');
@@ -503,10 +876,22 @@ function cellAt(p) {
 
 cvs.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (phase === 'escaped') { if (renderTime > escapedAt + 800) nextLevel(); return; }
+  const p = toDesign(e);
+  // menu screens + in-game HUD buttons share the registry filled at draw time
+  for (const b of uiButtons) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { b.fn(); return; }
+  }
+  if (screen !== 'game') return;
+  if (phase === 'escaped') {
+    if (renderTime > escapedAt + 800) {
+      // chapter finale returns to the gallery for the painting reveal
+      if ((levelIndex + 1) % LEVELS_PER_CHAPTER === 0) { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'gallery'; }
+      else nextLevel();
+    }
+    return;
+  }
   if (phase === 'failed') { if (renderTime > failedAt + 500) resetLevel(); return; }
   if (level.mode === 'zen' && (phase !== 'build' || solved)) return; // live: keep building ahead of the snake
-  const p = toDesign(e);
   const t = cellAt(p);
   if (!t) return;
   press = {
@@ -1077,7 +1462,8 @@ function updateOccupied() {
 function drawEndUI() {
   let title, color, sub;
   if (phase === 'escaped' && renderTime > escapedAt + 600) {
-    title = 'ESCAPED!'; color = C.exit; sub = 'tap for next level';
+    title = 'ESCAPED!'; color = C.exit;
+    sub = (levelIndex + 1) % LEVELS_PER_CHAPTER === 0 ? 'tap to see the painting' : 'tap for next level';
   } else if (phase === 'failed' && renderTime > failedAt + 400) {
     title = 'TRAPPED!'; color = '#ff7b7b'; sub = 'tap to retry';
   } else return;
@@ -1147,6 +1533,11 @@ function render() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
 
+  if (screen !== 'game') { drawMenus(); return; }
+  uiButtons = [];
+  drawIconButton('back', '‹', 90, 200, () => { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'levels'; });
+  drawIconButton('restart', '↻', DESIGN_W - 90, 200, resetLevel);
+
   // header
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1200,6 +1591,11 @@ let last = performance.now();
 
 function update(step) {
   simTime += step;
+  if (screen !== 'game') return;
+  if (phase === 'escaped' && !completionRecorded) {
+    completionRecorded = true;
+    onLevelComplete();
+  }
   if (phase === 'build') {
     if (level.mode === 'zen') {
       // zen rule: snake waits in its den until the whole route is closed
@@ -1252,8 +1648,13 @@ window.WIGGLE = {
   snake: () => ({ dist: snakeDist, total: route ? route.total : 0 }),
   bumpInfo: () => ({ bumped, bumpElapsed }),
   occupied: () => Array.from(occupied, (t) => [t.x, t.y]),
-  gotoLevel(i) { levelIndex = i; loadLevel(getLevel(i)); },
+  gotoLevel(i) { levelIndex = i; loadLevel(getLevel(i)); screen = 'game'; },
   setSpeed(px) { speedPx = px; },
+  screen: () => screen,
+  setScreen(s) { screen = s; },
+  progress: () => progress,
+  clearSave() { progress = freshProgress(); Save.save(progress); },
+  buttons: () => uiButtons.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 })),
   stars: () => starsCollected,
   keys: () => Array.from(keysCollected),
   levelIndex: () => levelIndex,
