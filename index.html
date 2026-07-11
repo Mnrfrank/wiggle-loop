@@ -58,41 +58,310 @@ function edgesOf(tile) {
   return e;
 }
 
-// ----- Level data: hardcoded 4x4 Zen level (chapter 1: corners + straights) -----
-// Solution: den(0,0) E > (1,0) > (2,0) > (2,1) > (2,2) > (1,2) > (1,3) > (2,3) > exit(3,3).
-// t = type, s = scrambled start rot, r = solved rot (null for decoys), f = fixed.
-const LEVEL_1 = {
-  chapter: 1, level: 1, mode: 'zen', grid: 4,
-  title: 'CHAPTER 1  ·  LEVEL 1  ·  ZEN',
-  hints: ['Tap = rotate ⟳      Hold = rotate ⟲', 'Close the route from the den to the exit'],
-  den: { x: 0, y: 0 }, exit: { x: 3, y: 3 },
-  rows: [
-    [ { t: 'den', f: 1 },          { t: 'straight', s: 0, r: 1 }, { t: 'corner', s: 1, r: 2 },   { t: 'rock', f: 1 } ],
-    [ { t: 'corner', s: 0 },       { t: 'straight', s: 0 },       { t: 'straight', s: 1, r: 0 }, { t: 'corner', s: 3 } ],
-    [ { t: 'rock', f: 1 },         { t: 'corner', s: 3, r: 1 },   { t: 'corner', s: 1, r: 3 },   { t: 'straight', s: 0 } ],
-    [ { t: 'corner', s: 2 },       { t: 'corner', s: 2, r: 0 },   { t: 'straight', s: 0, r: 1 }, { t: 'exit', f: 1 } ],
-  ],
-};
+// ===== MODULE 4: LEVEL SYSTEM =====
+// Seeded backwards generation (plan section 7): author a valid route first,
+// branch star detours, decompose to tiles, scramble with a validator, fill
+// decoys. Deterministic from the level index. 5 chapters x 12 levels = 60.
+// Finale picture paths will be hand-authored with the gallery in module 5.
 
-// Hardcoded 5x5 Live preview level (chapter 3 style: 1.2 s/tile, one
-// pre-locked path tile). The real 60-level table arrives in module 4.
-// Solution: den(0,2) E > (1,2) up > (1,1) > (2,1) > (3,1) down > (3,2) >
-// (3,3) > (2,3) down > (2,4) > (3,4) > exit(4,4).
-const LEVEL_LIVE = {
-  chapter: 3, level: 1, mode: 'live', grid: 5, speed: 1.2,
-  title: 'CHAPTER 3  ·  PREVIEW  ·  LIVE',
-  hints: ['The snake leaves as soon as its track connects!', 'Build ahead — dead ends fail after a pause'],
-  den: { x: 0, y: 2 }, exit: { x: 4, y: 4 },
-  rows: [
-    [ { t: 'corner', s: 2 },   { t: 'rock', f: 1 },         { t: 'straight', s: 0 },       { t: 'corner', s: 1 },       { t: 'rock', f: 1 } ],
-    [ { t: 'straight', s: 1 }, { t: 'corner', s: 3, r: 1 }, { t: 'straight', s: 1, r: 1, f: 1 }, { t: 'corner', s: 0, r: 2 }, { t: 'corner', s: 0 } ],
-    [ { t: 'den', f: 1 },      { t: 'corner', s: 1, r: 3 }, { t: 'corner', s: 3 },         { t: 'straight', s: 1, r: 0 }, { t: 'straight', s: 1 } ],
-    [ { t: 'rock', f: 1 },     { t: 'corner', s: 0 },       { t: 'corner', s: 0, r: 1 },   { t: 'corner', s: 2, r: 3 },  { t: 'straight', s: 0 } ],
-    [ { t: 'straight', s: 1 }, { t: 'corner', s: 3 },       { t: 'corner', s: 2, r: 0 },   { t: 'straight', s: 0, r: 1 }, { t: 'exit', f: 1 } ],
-  ],
-};
+const LEVEL_COUNT = 60;
+const LEVELS_PER_CHAPTER = 12;
 
-const LEVELS = [LEVEL_1, LEVEL_LIVE];
+const CHAPTERS = [
+  { grid: 4, mode: 'zen', pool: ['corner', 'straight'], starsOnPath: true, painting: 'Heart',
+    hints: ['Tap = rotate ⟳      Hold = rotate ⟲', 'Close the route from the den to the exit'] },
+  { grid: 5, mode: 'zen', pool: ['corner', 'straight', 'tee'], detours: true, painting: 'Fish',
+    hints: ['New: T-junctions and star detours', 'Only tiles the snake crosses count'] },
+  { grid: 5, mode: 'live', speed: 1.2, pool: ['corner', 'straight', 'tee'], detours: true, prelock: 2, painting: 'Mountain',
+    hints: ['The snake leaves as soon as its track connects!', 'Build ahead — dead ends fail after a pause'] },
+  { grid: 6, mode: 'live', speed: 0.9, pool: ['corner', 'straight', 'tee'], detours: true, prelock: 1, keys: true, painting: 'Wave',
+    hints: ['New: keys and gates', 'Cross the key before its gate opens'] },
+  { grid: 6, mode: 'live', speed: 0.7, pool: ['corner', 'straight', 'tee', 'cross'], detours: true, prelock: 1, oneways: true, painting: 'Spiral moon',
+    hints: ['New: one-way tracks and cross tiles', 'Follow the chevrons — no going back'] },
+];
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const randInt = (rnd, n) => Math.floor(rnd() * n);
+function shuffled(rnd, arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = randInt(rnd, i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+const edgeSig = (type, rot) => edgesOf({ type, turns: rot }).join('');
+
+// edge set (Set of dirs) -> {type, rot}
+function typeFromEdges(dirs) {
+  const want = [0, 0, 0, 0];
+  for (const d of dirs) want[d] = 1;
+  const sig = want.join('');
+  for (const type of ['corner', 'straight', 'tee', 'cross']) {
+    for (let rot = 0; rot < 4; rot++) if (edgeSig(type, rot) === sig) return { type, rot };
+  }
+  return null;
+}
+
+// min taps to restore a tile's solved edge set (straights repeat every 2)
+function rotDistance(type, from, to) {
+  let best = 4;
+  for (let m = 0; m < 4; m++) {
+    if (edgeSig(type, (from + m) % 4) === edgeSig(type, to % 4)) best = Math.min(best, m, 4 - m);
+  }
+  return best;
+}
+
+// randomized self-avoiding DFS walk from A to B; blocked cells excluded
+function findWalk(g, from, to, minLen, blocked, rnd) {
+  const seen = new Set([from[0] + ',' + from[1]]);
+  const path = [from];
+  let expansions = 0;
+  function dfs(cell) {
+    if (++expansions > 4000) return false;
+    if (cell[0] === to[0] && cell[1] === to[1]) return path.length >= minLen;
+    for (const d of shuffled(rnd, [0, 1, 2, 3])) {
+      const nx = cell[0] + DX[d], ny = cell[1] + DY[d];
+      const k = nx + ',' + ny;
+      if (nx < 0 || ny < 0 || nx >= g || ny >= g || seen.has(k) || blocked.has(k)) continue;
+      seen.add(k); path.push([nx, ny]);
+      if (dfs([nx, ny])) return true;
+      seen.delete(k); path.pop();
+    }
+    return false;
+  }
+  return dfs(from) ? path : null;
+}
+
+// solve/den checks that run on a def (not on live game state)
+function defTiles(def, useStart) {
+  return def.rows.map((row) => row.map((c) => ({
+    type: c.t,
+    turns: useStart ? (c.s || 0) : (c.r != null ? c.r : (c.s || 0)),
+  })));
+}
+function defReachesExit(def, useStart) {
+  const g = def.grid, t = defTiles(def, useStart);
+  const seen = new Set([def.den.x + ',' + def.den.y]);
+  const q = [[def.den.x, def.den.y]];
+  while (q.length) {
+    const [x, y] = q.pop();
+    const e = edgesOf(t[y][x]);
+    for (let d = 0; d < 4; d++) {
+      if (!e[d]) continue;
+      const nx = x + DX[d], ny = y + DY[d], k = nx + ',' + ny;
+      if (nx < 0 || ny < 0 || nx >= g || ny >= g || seen.has(k)) continue;
+      if (edgesOf(t[ny][nx])[(d + 2) % 4]) { seen.add(k); q.push([nx, ny]); }
+    }
+  }
+  return seen.has(def.exit.x + ',' + def.exit.y);
+}
+function defDenConnected(def) {
+  const g = def.grid, t = defTiles(def, true);
+  const e = edgesOf(t[def.den.y][def.den.x]);
+  for (let d = 0; d < 4; d++) {
+    if (!e[d]) continue;
+    const nx = def.den.x + DX[d], ny = def.den.y + DY[d];
+    if (nx >= 0 && ny >= 0 && nx < g && ny < g && edgesOf(t[ny][nx])[(d + 2) % 4]) return true;
+  }
+  return false;
+}
+
+function tryGenerate(chapter, li, rnd) {
+  const spec = CHAPTERS[chapter];
+  const g = spec.grid;
+  const key = (c) => c[0] + ',' + c[1];
+
+  // 1. exit on the border (arrow out), den far away
+  const border = [];
+  for (let i = 0; i < g; i++) border.push([i, 0, 0], [g - 1, i, 1], [i, g - 1, 2], [0, i, 3]);
+  const [ex, ey, outDir] = border[randInt(rnd, border.length)];
+  let den = null;
+  for (let i = 0; i < 30 && !den; i++) {
+    const c = [randInt(rnd, g), randInt(rnd, g)];
+    if (Math.abs(c[0] - ex) + Math.abs(c[1] - ey) >= g - 1) den = c;
+  }
+  if (!den) return null;
+
+  // 2. self-avoiding main path, length ramps within the chapter
+  const minLen = Math.max(2 * g - 2, Math.round(g * g * (0.32 + 0.22 * li / (LEVELS_PER_CHAPTER - 1))));
+  const path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd);
+  if (!path) return null;
+  const onPath = new Set(path.map(key));
+
+  // 3. edge map from consecutive path cells
+  const edges = new Map(path.map((c) => [key(c), new Set()]));
+  for (let i = 1; i < path.length; i++) {
+    const d = dirBetween(path[i - 1], path[i]);
+    edges.get(key(path[i - 1])).add(d);
+    edges.get(key(path[i])).add((d + 2) % 4);
+  }
+
+  // 4. star detours branch off and rejoin the main path (plan section 5)
+  const detours = [];
+  const used = new Set(onPath);
+  if (spec.detours) {
+    const wanted = 1 + (li >= 6 ? 1 : 0);
+    for (let n = 0; n < wanted && detours.length < 2; n++) {
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const bi = 1 + randInt(rnd, path.length - 4);
+        const ri = bi + 2 + randInt(rnd, 2); // skippable span of 1-2 tiles
+        if (ri >= path.length - 1) continue;
+        if (detours.some((dt) => bi <= dt.ri && dt.bi <= ri)) continue; // no overlap
+        if (edges.get(key(path[bi])).size > 2 || edges.get(key(path[ri])).size > 2) continue;
+        const blocked = new Set(used);
+        blocked.delete(key(path[ri]));
+        const walk = findWalk(g, path[bi], path[ri], 4, blocked, rnd);
+        if (!walk || walk.length > 6) continue;
+        for (let i = 1; i < walk.length; i++) {
+          const d = dirBetween(walk[i - 1], walk[i]);
+          if (!edges.has(key(walk[i]))) edges.set(key(walk[i]), new Set());
+          edges.get(key(walk[i - 1])).add(d);
+          edges.get(key(walk[i])).add((d + 2) % 4);
+        }
+        for (const c of walk) used.add(key(c));
+        detours.push({ bi, ri, cells: walk.slice(1, -1) });
+        break;
+      }
+    }
+  }
+
+  // 5. exactly 3 stars: on detours (ch 2+) or on the main path (ch 1 teaches)
+  const starCells = [];
+  if (spec.starsOnPath) {
+    for (const i of shuffled(rnd, path.slice(1, -1).map((_, j) => j + 1)).slice(0, 3)) starCells.push(path[i]);
+  } else {
+    const interiors = detours.flatMap((d) => d.cells);
+    if (interiors.length < 3) return null;
+    starCells.push(...shuffled(rnd, interiors).slice(0, 3));
+  }
+  if (starCells.length !== 3) return null;
+
+  // 6. overlays on non-bypassable, non-branch main-path cells
+  const bypassable = new Set();
+  for (const dt of detours) for (let i = dt.bi + 1; i < dt.ri; i++) bypassable.add(i);
+  const eligible = [];
+  for (let i = 1; i < path.length - 1; i++) {
+    if (!bypassable.has(i) && edges.get(key(path[i])).size === 2) eligible.push(i);
+  }
+  const taken = new Set();
+  let keyCell = null, gateCell = null;
+  if (spec.keys) {
+    const half = Math.floor(path.length / 2);
+    const early = eligible.filter((i) => i < half), late = eligible.filter((i) => i > half);
+    if (!early.length || !late.length) return null;
+    const ki = early[randInt(rnd, early.length)], gi = late[randInt(rnd, late.length)];
+    keyCell = path[ki]; gateCell = path[gi];
+    taken.add(ki).add(gi);
+  }
+  const onewayCells = [];
+  if (spec.oneways) {
+    const straights = eligible.filter((i) => {
+      if (taken.has(i)) return false;
+      const e = [...edges.get(key(path[i]))];
+      return (e[0] + 2) % 4 === e[1] || (e[1] + 2) % 4 === e[0];
+    });
+    for (const i of shuffled(rnd, straights).slice(0, 1 + (li >= 6 ? 1 : 0))) {
+      onewayCells.push({ cell: path[i], dir: dirBetween(path[i - 1], path[i]) });
+      taken.add(i);
+    }
+    if (!onewayCells.length) return null;
+  }
+  const prelockCells = [];
+  if (spec.prelock) {
+    const free = eligible.filter((i) => !taken.has(i));
+    for (const i of shuffled(rnd, free).slice(0, spec.prelock)) { prelockCells.push(path[i]); taken.add(i); }
+  }
+
+  // 7. assemble rows: typed route tiles, rocks + decoys elsewhere
+  const rows = [];
+  for (let y = 0; y < g; y++) {
+    const row = [];
+    for (let x = 0; x < g; x++) {
+      const k = x + ',' + y;
+      if (x === den[0] && y === den[1]) {
+        row.push({ t: 'den', f: 1, s: (dirBetween(den, path[1]) - 1 + 4) % 4 });
+      } else if (x === ex && y === ey) {
+        row.push({ t: 'exit', f: 1, s: (((outDir + 2) % 4) - 3 + 4) % 4 });
+      } else if (edges.has(k)) {
+        const tf = typeFromEdges(edges.get(k));
+        if (!tf) return null;
+        row.push({ t: tf.type, r: tf.rot, s: tf.rot });
+      } else {
+        row.push(null); // filled below
+      }
+    }
+    rows.push(row);
+  }
+  const freeCells = [];
+  for (let y = 0; y < g; y++) for (let x = 0; x < g; x++) if (!rows[y][x]) freeCells.push([x, y]);
+  const rockCount = Math.round(freeCells.length * 0.22);
+  const shuffledFree = shuffled(rnd, freeCells);
+  shuffledFree.slice(0, rockCount).forEach(([x, y]) => { rows[y][x] = { t: 'rock', f: 1 }; });
+  shuffledFree.slice(rockCount).forEach(([x, y]) => {
+    rows[y][x] = { t: spec.pool[randInt(rnd, spec.pool.length)], s: randInt(rnd, 4) };
+  });
+
+  // 8. overlay flags
+  const at = (c) => rows[c[1]][c[0]];
+  for (const c of starCells) at(c).star = 1;
+  if (keyCell) { at(keyCell).keyId = 1; at(gateCell).gateId = 1; }
+  for (const o of onewayCells) { const c = at(o.cell); c.f = 1; c.ow = o.dir; }
+  for (const c of prelockCells) at(c).f = 1;
+
+  const def = {
+    chapter: chapter + 1, level: li + 1, mode: spec.mode, grid: g, speed: spec.speed,
+    title: `CHAPTER ${chapter + 1}  ·  LEVEL ${li + 1}  ·  ${spec.mode.toUpperCase()}`,
+    hints: spec.hints, painting: spec.painting,
+    den: { x: den[0], y: den[1] }, exit: { x: ex, y: ey },
+    rows, meta: { path, detours },
+  };
+
+  // 9. scramble + validator (plan section 7 step 4)
+  const routeTiles = [];
+  for (let y = 0; y < g; y++) for (let x = 0; x < g; x++) {
+    const c = rows[y][x];
+    if (c && c.r != null && !c.f && ROTATABLE[c.t]) routeTiles.push(c);
+  }
+  for (let attempt = 0; attempt < 25; attempt++) {
+    for (const c of routeTiles) {
+      c.s = c.t === 'straight' ? (c.r + 1) % 4 : (c.r + 1 + randInt(rnd, 3)) % 4;
+      if (c.t === 'cross') c.s = c.r; // rotation-symmetric
+    }
+    let par = 0;
+    for (const c of routeTiles) par += rotDistance(c.t, c.s, c.r);
+    const parOk = par >= Math.max(3, Math.ceil(routeTiles.length * 0.4)) || attempt > 15;
+    if (parOk && !defReachesExit(def, true) && (spec.mode !== 'live' || !defDenConnected(def))) {
+      def.par = par;
+      return defReachesExit(def, false) ? def : null; // canonical config must solve
+    }
+  }
+  return null;
+}
+
+function dirBetween(a, b) {
+  if (b[0] - a[0] === 1) return 1;
+  if (b[0] - a[0] === -1) return 3;
+  if (b[1] - a[1] === 1) return 2;
+  return 0;
+}
+
+const levelCache = [];
+function getLevel(index) {
+  if (levelCache[index]) return levelCache[index];
+  const chapter = Math.floor(index / LEVELS_PER_CHAPTER), li = index % LEVELS_PER_CHAPTER;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729));
+    if (def) { levelCache[index] = def; return def; }
+  }
+  throw new Error('level generation failed for index ' + index);
+}
 let levelIndex = 0;
 
 // ----- Board state & solve check (BFS from den) -----
@@ -117,6 +386,10 @@ let bumpElapsed = 0;
 let failedAt = 0;
 let occupied = new Set();  // tiles under the snake's body (rotation-locked)
 
+// pickups (module 4)
+let starsCollected = 0;
+let keysCollected = new Set();
+
 let TILE = BOARD_PX / 4;
 const BOARD_X = (DESIGN_W - BOARD_PX) / 2;
 const BOARD_Y = 560;
@@ -132,6 +405,11 @@ function loadLevel(def) {
     shakeAt: -1e9,
     fixed: !!c.f,
     solvedRot: (c.r === undefined ? null : c.r),
+    star: !!c.star,
+    starCollected: false,
+    keyId: c.keyId || 0,
+    gateId: c.gateId || 0,
+    oneWayDir: (c.ow === undefined ? null : c.ow),
     x, y,
   })));
   joints = new Map();
@@ -144,6 +422,8 @@ function loadLevel(def) {
   bumped = false;
   bumpElapsed = 0;
   occupied = new Set();
+  starsCollected = 0;
+  keysCollected = new Set();
   recompute();
 }
 
@@ -169,10 +449,7 @@ function recompute() {
   }
   const wasSolved = solved;
   solved = connected.has(tiles[level.exit.y][level.exit.x]);
-  if (solved && !wasSolved) {
-    solvedAt = renderTime;
-    if (phase === 'build' && level.mode === 'zen') buildRoute(); // zen: route closed -> snake runs it
-  }
+  if (solved && !wasSolved) solvedAt = renderTime;
 
   // Every matched joint glows (plan section 2). Keep birth time for the pop.
   const next = new Map();
@@ -202,8 +479,8 @@ function rotateTile(t, dirSign) {
   recompute();
 }
 
-function resetLevel() { loadLevel(LEVELS[levelIndex]); }
-function nextLevel() { levelIndex = (levelIndex + 1) % LEVELS.length; loadLevel(LEVELS[levelIndex]); }
+function resetLevel() { loadLevel(getLevel(levelIndex)); }
+function nextLevel() { levelIndex = (levelIndex + 1) % LEVEL_COUNT; loadLevel(getLevel(levelIndex)); } // linear chapter gating until module 5 menus
 
 // ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
 const cvs = document.getElementById('game');
@@ -408,6 +685,7 @@ function drawTilePath(t) {
     ctx.fill();
   }
   ctx.restore();
+  drawOverlays(t);
 
   // occupied lock (live): tiles under the snake's body are dimmed
   if (occupied.has(t)) {
@@ -415,6 +693,83 @@ function drawTilePath(t) {
     ctx.fillStyle = 'rgba(8,11,24,0.45)';
     ctx.fill();
   }
+}
+
+function starPath(cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const rad = i % 2 ? r * 0.45 : r;
+    ctx[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+  }
+  ctx.closePath();
+}
+
+// star / key / gate / one-way markers sit on tiles but never rotate with them
+function drawOverlays(t) {
+  const cx = BOARD_X + t.x * TILE + TILE / 2, cy = BOARD_Y + t.y * TILE + TILE / 2;
+  ctx.save();
+  if (t.star && !t.starCollected) {
+    starPath(cx, cy, TILE * 0.15);
+    ctx.fillStyle = C.exit;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.shadowColor = C.exit;
+    ctx.shadowBlur = 16;
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (t.keyId && !keysCollected.has(t.keyId)) {
+    ctx.strokeStyle = C.exit;
+    ctx.lineWidth = TILE * 0.05;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = C.exit;
+    ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(cx - TILE * 0.06, cy, TILE * 0.10, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + TILE * 0.04, cy); ctx.lineTo(cx + TILE * 0.20, cy);
+    ctx.moveTo(cx + TILE * 0.14, cy); ctx.lineTo(cx + TILE * 0.14, cy + TILE * 0.08);
+    ctx.stroke();
+  }
+  if (t.gateId) {
+    const open = keysCollected.has(t.gateId);
+    ctx.strokeStyle = open ? C.pathOn : '#ffffff';
+    ctx.lineWidth = TILE * 0.045;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = open ? 0.5 : 1;
+    if (open) { // unlocked: corner ticks only
+      ctx.beginPath();
+      ctx.moveTo(cx - TILE * 0.16, cy - TILE * 0.10); ctx.lineTo(cx - TILE * 0.16, cy - TILE * 0.20);
+      ctx.moveTo(cx + TILE * 0.16, cy - TILE * 0.10); ctx.lineTo(cx + TILE * 0.16, cy - TILE * 0.20);
+      ctx.stroke();
+    } else { // locked: portcullis bars across the tile
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      for (const o of [-0.14, 0, 0.14]) {
+        ctx.moveTo(cx + TILE * o, cy - TILE * 0.20);
+        ctx.lineTo(cx + TILE * o, cy + TILE * 0.20);
+      }
+      ctx.stroke();
+    }
+  }
+  if (t.oneWayDir !== null) {
+    ctx.translate(cx, cy);
+    ctx.rotate(t.oneWayDir * Math.PI / 2); // base chevron points N (dir 0); rotate to the allowed direction
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = TILE * 0.045;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.95;
+    ctx.beginPath();
+    for (const o of [-0.06, 0.10]) {
+      ctx.moveTo(-TILE * 0.10, TILE * o + TILE * 0.02);
+      ctx.lineTo(0, TILE * o - TILE * 0.08);
+      ctx.lineTo(TILE * 0.10, TILE * o + TILE * 0.02);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // ===== MODULE 2: SNAKE RUN =====
@@ -614,16 +969,46 @@ function denConnected() {
   return false;
 }
 
+// BFS tile-distance to the exit over currently matched edges
+function exitDistances() {
+  const g = level.grid;
+  const dist = new Map();
+  const exitT = tiles[level.exit.y][level.exit.x];
+  dist.set(exitT, 0);
+  const q = [exitT];
+  while (q.length) {
+    const t = q.shift();
+    const e = edgesOf(t);
+    for (let d = 0; d < 4; d++) {
+      if (!e[d]) continue;
+      const nx = t.x + DX[d], ny = t.y + DY[d];
+      if (nx < 0 || ny < 0 || nx >= g || ny >= g) continue;
+      const nb = tiles[ny][nx];
+      if (!dist.has(nb) && edgesOf(nb)[(d + 2) % 4]) { dist.set(nb, dist.get(t) + 1); q.push(nb); }
+    }
+  }
+  return dist;
+}
+
 function chooseExit(t, entry) {
   const e = edgesOf(t);
   const cands = [];
   for (let d = 0; d < 4; d++) if (d !== entry && e[d]) cands.push(d);
   if (!cands.length) return (entry + 2) % 4; // exit tile: straight out of the board
-  for (const d of cands) { // prefer a currently matched joint (matters for tees, ch 5+)
+  if (cands.length === 1) return cands[0];
+  // at a junction, head down the matched edge closest to the exit —
+  // otherwise a connected detour + its bypass span form a cycle to loop in
+  const dist = exitDistances();
+  let best = null, bestScore = Infinity;
+  for (const d of cands) {
     const nx = t.x + DX[d], ny = t.y + DY[d];
-    if (nx >= 0 && ny >= 0 && nx < level.grid && ny < level.grid && edgesOf(tiles[ny][nx])[(d + 2) % 4]) return d;
+    if (nx < 0 || ny < 0 || nx >= level.grid || ny >= level.grid) continue;
+    const nb = tiles[ny][nx];
+    if (!edgesOf(nb)[(d + 2) % 4]) continue;
+    const score = dist.has(nb) ? dist.get(nb) : 1e9;
+    if (score < bestScore) { bestScore = score; best = d; }
   }
-  return cands[0];
+  return best !== null ? best : cands[0];
 }
 
 function appendSeg(t, entry) {
@@ -658,7 +1043,9 @@ function advanceLive(step) {
     const nx = last.t.x + DX[d], ny = last.t.y + DY[d];
     const inb = nx >= 0 && ny >= 0 && nx < level.grid && ny < level.grid;
     const nb = inb ? tiles[ny][nx] : null;
-    if (nb && edgesOf(nb)[(d + 2) % 4]) {
+    const gateOpen = !nb || !nb.gateId || keysCollected.has(nb.gateId);      // key before gate (ch 4)
+    const onewayOk = !nb || nb.oneWayDir === null || nb.oneWayDir === d;     // marked direction only (ch 5)
+    if (nb && edgesOf(nb)[(d + 2) % 4] && gateOpen && onewayOk) {
       appendSeg(nb, (d + 2) % 4);
       bumped = false;
       bumpElapsed = 0;
@@ -669,6 +1056,14 @@ function advanceLive(step) {
       if (bumpElapsed >= GRACE_MS) { phase = 'failed'; failedAt = renderTime; }
       return;
     }
+  }
+}
+
+function collectPickups() {
+  for (const s of route.segs) {
+    if (s.cumStart > snakeDist) break;
+    if (s.t.star && !s.t.starCollected) { s.t.starCollected = true; starsCollected++; }
+    if (s.t.keyId) keysCollected.add(s.t.keyId);
   }
 }
 
@@ -686,7 +1081,8 @@ function drawEndUI() {
   } else if (phase === 'failed' && renderTime > failedAt + 400) {
     title = 'TRAPPED!'; color = '#ff7b7b'; sub = 'tap to retry';
   } else return;
-  rr(DESIGN_W / 2 - 390, 880, 780, 220, 36);
+  const won = phase === 'escaped';
+  rr(DESIGN_W / 2 - 390, 860, 780, won ? 300 : 220, 36);
   ctx.fillStyle = 'rgba(14,20,44,0.93)';
   ctx.fill();
   ctx.strokeStyle = color;
@@ -696,10 +1092,27 @@ function drawEndUI() {
   ctx.font = '800 72px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, DESIGN_W / 2, 965);
+  ctx.fillText(title, DESIGN_W / 2, 945);
+  if (won) { // stars earned = pickups the snake actually crossed
+    for (let i = 0; i < 3; i++) {
+      const sx = DESIGN_W / 2 - 80 + i * 80;
+      starPath(sx, 1035, 28);
+      if (i < starsCollected) {
+        ctx.fillStyle = C.exit;
+        ctx.shadowColor = C.exit;
+        ctx.shadowBlur = 16;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      } else {
+        ctx.strokeStyle = C.sub;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+    }
+  }
   ctx.fillStyle = C.sub;
   ctx.font = '500 40px system-ui, sans-serif';
-  ctx.fillText(sub, DESIGN_W / 2, 1040);
+  ctx.fillText(sub, DESIGN_W / 2, won ? 1115 : 1020);
 }
 
 function drawJoints() {
@@ -744,6 +1157,23 @@ function render() {
   ctx.font = '600 40px system-ui, sans-serif';
   ctx.fillText(level.title, DESIGN_W / 2, 270);
 
+  // star counter (module 4): pickups the snake has actually crossed
+  for (let i = 0; i < 3; i++) {
+    const sx = DESIGN_W / 2 - 90 + i * 90;
+    starPath(sx, 360, 26);
+    if (i < starsCollected) {
+      ctx.fillStyle = C.exit;
+      ctx.shadowColor = C.exit;
+      ctx.shadowBlur = 14;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.strokeStyle = C.sub;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+
   // board panel
   rr(BOARD_X - 16, BOARD_Y - 16, BOARD_PX + 32, BOARD_PX + 32, 34);
   ctx.fillStyle = C.panel;
@@ -773,7 +1203,8 @@ function update(step) {
   if (phase === 'build') {
     if (level.mode === 'zen') {
       // zen rule: snake waits in its den until the whole route is closed
-      if (solved && route && renderTime > solvedAt + RUN_DELAY_MS) {
+      if (solved && renderTime > solvedAt + RUN_DELAY_MS) {
+        buildRoute(); // trace at run start so the route matches the final board
         phase = 'run';
         snakeDist = 0;
       }
@@ -790,6 +1221,7 @@ function update(step) {
     } else {
       advanceLive(step);
     }
+    collectPickups();
     updateOccupied();
   }
 }
@@ -807,7 +1239,7 @@ function frame(now) {
 
 // ----- Boot -----
 resize();
-loadLevel(LEVELS[levelIndex]);
+loadLevel(getLevel(levelIndex));
 requestAnimationFrame(frame);
 
 // Dev/debug handle (no gameplay effect)
@@ -820,8 +1252,11 @@ window.WIGGLE = {
   snake: () => ({ dist: snakeDist, total: route ? route.total : 0 }),
   bumpInfo: () => ({ bumped, bumpElapsed }),
   occupied: () => Array.from(occupied, (t) => [t.x, t.y]),
-  gotoLevel(i) { levelIndex = i; loadLevel(LEVELS[i]); },
+  gotoLevel(i) { levelIndex = i; loadLevel(getLevel(i)); },
   setSpeed(px) { speedPx = px; },
+  stars: () => starsCollected,
+  keys: () => Array.from(keysCollected),
+  levelIndex: () => levelIndex,
   rotateTile, recompute,
   reset: resetLevel,
   setTurns(x, y, n) { const t = tiles[y][x]; t.turns = n; t.from = n; recompute(); },
