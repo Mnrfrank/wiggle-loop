@@ -41,3 +41,14 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - [x] 5 Meta — menus, chapter gallery, save, settings
 - [x] 6 Stubs + juice — audio, haptics, particles, Ads/IAP hooks
 - [x] 7 Capacitor wrap — icons, splash, AdMob IDs, Play checklist
+
+## V2 roadmap (approved 2026-07-12 — supersedes v1 facts where they conflict)
+Decisions: 20 chapters × 25 levels = 500 total · campaign is all-Live with a per-chapter
+speed ramp (ch1 very slow) · Zen becomes a separate relaxed page reached by right-to-left
+swipe from the gallery and awards NO stars · clean save reset (new save key) at v2.
+- [x] V2-1 Snake feel — den emergence (no body left in den), exit whip, per-tile clear pop + rising pentatonic trail note, rest pads (snake coils ≤6 s on long routes, tap to resume)
+- [ ] V2-2 Star choice — 2–3 separate detours carrying 1–2 stars each so routes exist for 0/1/2/3 stars
+- [ ] V2-3 Mode split — all-Live campaign + swipeable Zen page (no stars)
+- [ ] V2-4 Scale — 500 levels, mechanic ladder (rest pads, portals, key chains, one-way networks, cross mazes, combo finales), 20 paintings, scrollable gallery
+- [ ] V2-5 Atmosphere — procedural ambient music (3 tracks + off, user-selectable), signpost/critter obstacles replacing plain rocks
+- [ ] V2-6 Verification — automated full-escape run of all 500 levels, difficulty tuning, docs + CLAUDE.md facts update
