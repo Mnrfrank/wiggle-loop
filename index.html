@@ -174,7 +174,7 @@ function defDenConnected(def) {
   return false;
 }
 
-function tryGenerate(chapter, li, rnd) {
+function tryGenerate(chapter, li, rnd, relax) {
   const spec = CHAPTERS[chapter];
   const g = spec.grid;
   const key = (c) => c[0] + ',' + c[1];
@@ -190,8 +190,11 @@ function tryGenerate(chapter, li, rnd) {
   }
   if (!den) return null;
 
-  // 2. self-avoiding main path, length ramps within the chapter
-  const minLen = Math.max(2 * g - 2, Math.round(g * g * (0.32 + 0.22 * li / (LEVELS_PER_CHAPTER - 1))));
+  // 2. self-avoiding main path, length ramps within the chapter.
+  // The path IS the full 3-star route; shortcut chords are added below,
+  // so a twistier/longer path means more choice, not less room.
+  const minLen = Math.max(2 * g - 2,
+    Math.round(g * g * (0.32 + 0.22 * li / (LEVELS_PER_CHAPTER - 1)) * (relax ? 0.8 : 1)));
   const path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd);
   if (!path) return null;
   const onPath = new Set(path.map(key));
@@ -204,43 +207,49 @@ function tryGenerate(chapter, li, rnd) {
     edges.get(key(path[i])).add((d + 2) % 4);
   }
 
-  // 4. star detours branch off and rejoin the main path (plan section 5)
+  // 4. star detours, v2-2: shortcut chords. Two path cells that are
+  // grid-adjacent but 3-6 steps apart along the route get a connecting
+  // edge (both become T-junctions). The chord is the tempting shortcut;
+  // the skipped segment is the star detour — strictly longer by design,
+  // and the player picks a route worth 0, 1, 2 or 3 stars by choosing
+  // which tees to close.
   const detours = [];
-  const used = new Set(onPath);
   if (spec.detours) {
-    const wanted = 1 + (li >= 6 ? 1 : 0);
-    for (let n = 0; n < wanted && detours.length < 2; n++) {
-      for (let attempt = 0; attempt < 25; attempt++) {
-        const bi = 1 + randInt(rnd, path.length - 4);
-        const ri = bi + 2 + randInt(rnd, 2); // skippable span of 1-2 tiles
-        if (ri >= path.length - 1) continue;
-        if (detours.some((dt) => bi <= dt.ri && dt.bi <= ri)) continue; // no overlap
-        if (edges.get(key(path[bi])).size > 2 || edges.get(key(path[ri])).size > 2) continue;
-        const blocked = new Set(used);
-        blocked.delete(key(path[ri]));
-        const walk = findWalk(g, path[bi], path[ri], 4, blocked, rnd);
-        if (!walk || walk.length > 6) continue;
-        for (let i = 1; i < walk.length; i++) {
-          const d = dirBetween(walk[i - 1], walk[i]);
-          if (!edges.has(key(walk[i]))) edges.set(key(walk[i]), new Set());
-          edges.get(key(walk[i - 1])).add(d);
-          edges.get(key(walk[i])).add((d + 2) % 4);
-        }
-        for (const c of walk) used.add(key(c));
-        detours.push({ bi, ri, cells: walk.slice(1, -1) });
-        break;
+    const wanted = (g >= 6 && li >= 8) ? 3 : 2;
+    const idxOf = new Map(path.map((c, i) => [key(c), i]));
+    const cands = [];
+    for (let i = 1; i < path.length - 1; i++) {
+      for (const d of [1, 2]) { // E and S so each pair appears once
+        const j = idxOf.get((path[i][0] + DX[d]) + ',' + (path[i][1] + DY[d]));
+        if (j === undefined || j <= i) continue;
+        if (j - i < 3 || j - i > 6 || j >= path.length - 1) continue;
+        cands.push([i, j]);
       }
     }
+    for (const [i, j] of shuffled(rnd, cands)) {
+      if (detours.length >= wanted) break;
+      if (detours.some((dt) => i <= dt.ri && dt.bi <= j)) continue; // disjoint segments
+      if (edges.get(key(path[i])).size !== 2 || edges.get(key(path[j])).size !== 2) continue;
+      const d = dirBetween(path[i], path[j]);
+      edges.get(key(path[i])).add(d);
+      edges.get(key(path[j])).add((d + 2) % 4);
+      detours.push({ bi: i, ri: j, cells: path.slice(i + 1, j), stars: 0 });
+    }
+    if (detours.length < 2) return null; // choice requires at least two shortcuts
   }
 
-  // 5. exactly 3 stars: on detours (ch 2+) or on the main path (ch 1 teaches)
+  // 5. exactly 3 stars split across detours (2+1 or 1+1+1); ch 1 teaches on the path
   const starCells = [];
   if (spec.starsOnPath) {
     for (const i of shuffled(rnd, path.slice(1, -1).map((_, j) => j + 1)).slice(0, 3)) starCells.push(path[i]);
   } else {
-    const interiors = detours.flatMap((d) => d.cells);
-    if (interiors.length < 3) return null;
-    starCells.push(...shuffled(rnd, interiors).slice(0, 3));
+    const order = detours.slice().sort((a, b) => b.cells.length - a.cells.length);
+    const split = detours.length >= 3 ? [1, 1, 1] : [2, 1];
+    for (let k = 0; k < split.length; k++) {
+      if (order[k].cells.length < split[k]) return null;
+      order[k].stars = split[k];
+      starCells.push(...shuffled(rnd, order[k].cells).slice(0, split[k]));
+    }
   }
   if (starCells.length !== 3) return null;
 
@@ -371,8 +380,8 @@ const levelCache = [];
 function getLevel(index) {
   if (levelCache[index]) return levelCache[index];
   const chapter = Math.floor(index / LEVELS_PER_CHAPTER), li = index % LEVELS_PER_CHAPTER;
-  for (let attempt = 0; attempt < 60; attempt++) {
-    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729));
+  for (let attempt = 0; attempt < 90; attempt++) {
+    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729), attempt > 30);
     if (def) { levelCache[index] = def; return def; }
   }
   throw new Error('level generation failed for index ' + index);
