@@ -29,6 +29,7 @@ const ZEN_TILES_PER_S = 3;                // zen run speed (live speeds come in 
 const RUN_DELAY_MS = 400;                 // beat between route closing and the snake going
 const IGNITE_MS = 900;                    // route ignition ramp after escape
 const GRACE_MS = 1500;                    // live mode: grace bump at a dead edge (never break)
+const REST_MS = 6000;                     // v2: snake coils on a rest pad, tap to resume early
 
 // Directions: N=0 E=1 S=2 W=3 (clockwise). Opposite = (d+2)%4.
 const DX = [0, 1, 0, -1];
@@ -278,6 +279,19 @@ function tryGenerate(chapter, li, rnd) {
     const free = eligible.filter((i) => !taken.has(i));
     for (const i of shuffled(rnd, free).slice(0, spec.prelock)) { prelockCells.push(path[i]); taken.add(i); }
   }
+  // rest pads (v2-1): long live routes get thinking room near the middle
+  const restCells = [];
+  if (spec.mode === 'live' && path.length >= 13) {
+    const wantPads = path.length >= 18 ? 2 : 1;
+    const targets = wantPads === 2 ? [0.4, 0.7] : [0.55];
+    for (const frac of targets) {
+      const goal = Math.round(path.length * frac);
+      const pick = eligible
+        .filter((i) => !taken.has(i))
+        .sort((a, b) => Math.abs(a - goal) - Math.abs(b - goal))[0];
+      if (pick !== undefined) { restCells.push(path[pick]); taken.add(pick); }
+    }
+  }
 
   // 7. assemble rows: typed route tiles, rocks + decoys elsewhere
   const rows = [];
@@ -314,6 +328,7 @@ function tryGenerate(chapter, li, rnd) {
   if (keyCell) { at(keyCell).keyId = 1; at(gateCell).gateId = 1; }
   for (const o of onewayCells) { const c = at(o.cell); c.f = 1; c.ow = o.dir; }
   for (const c of prelockCells) at(c).f = 1;
+  for (const c of restCells) at(c).rest = 1;
 
   const def = {
     chapter: chapter + 1, level: li + 1, mode: spec.mode, grid: g, speed: spec.speed,
@@ -390,6 +405,11 @@ let occupied = new Set();  // tiles under the snake's body (rotation-locked)
 let starsCollected = 0;
 let keysCollected = new Set();
 
+// snake feel (v2-1)
+let resting = false;       // coiled on a rest pad
+let restElapsed = 0;
+let clearedCount = 0;      // tiles fully crossed -> rising pentatonic trail
+
 // screens (module 5)
 let screen = 'title';      // 'title' | 'gallery' | 'levels' | 'game' | 'settings'
 let galleryChapter = 0;    // chapter shown in level select
@@ -426,6 +446,9 @@ function loadLevel(def) {
     keyId: c.keyId || 0,
     gateId: c.gateId || 0,
     oneWayDir: (c.ow === undefined ? null : c.ow),
+    rest: !!c.rest,
+    restDone: false,
+    clearedAt: 0,
     x, y,
   })));
   joints = new Map();
@@ -440,6 +463,9 @@ function loadLevel(def) {
   occupied = new Set();
   starsCollected = 0;
   keysCollected = new Set();
+  resting = false;
+  restElapsed = 0;
+  clearedCount = 0;
   completionRecorded = false;
   paused = false;
   particles = [];
@@ -967,6 +993,11 @@ const Sfx = (() => {
     whoosh() { noise(0.5, { freq: 900, vol: 0.15 }); },
     win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.16, { delay: i * 0.09, vol: 0.12 })); },
     ui() { tone(500, 0.05, { type: 'triangle', vol: 0.07 }); },
+    note(i) { // rising pentatonic trail as the snake clears tiles
+      const P = [262, 294, 330, 392, 440, 523, 587, 659, 784, 880, 1047, 1175];
+      tone(P[Math.min(i, P.length - 1)], 0.14, { vol: 0.07 });
+    },
+    rest() { tone(392, 0.2, { vol: 0.1 }); tone(330, 0.3, { delay: 0.12, slide: 0.85, vol: 0.09 }); },
   };
 })();
 
@@ -1107,6 +1138,7 @@ cvs.addEventListener('pointerdown', (e) => {
   if (level.mode === 'zen' && (phase !== 'build' || solved)) return; // live: keep building ahead of the snake
   const t = cellAt(p);
   if (!t) return;
+  if (resting && occupied.has(t)) { resting = false; Sfx.ui(); return; } // poke the coiled snake to send it early
   press = {
     tile: t, x: p.x, y: p.y, consumed: false,
     timer: setTimeout(() => {
@@ -1188,6 +1220,25 @@ function drawTileBase(t) {
   ctx.strokeStyle = C.tileEdge;
   ctx.lineWidth = 3;
   ctx.stroke();
+  if (t.rest) { // rest pad: a soft coil cushion under the track
+    const cx = px + TILE / 2, cy = py + TILE / 2;
+    ctx.save();
+    ctx.globalAlpha = t.restDone ? 0.25 : 0.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, TILE * 0.34, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(126,231,135,0.14)';
+    ctx.fill();
+    ctx.strokeStyle = C.den;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let a = 0; a < Math.PI * 4; a += 0.25) { // little coil spiral
+      const r = TILE * 0.05 + TILE * 0.055 * a / Math.PI;
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   if (t.type === 'rock') {
     const cx = px + TILE / 2, cy = py + TILE / 2, s = TILE * 0.30;
     ctx.beginPath();
@@ -1219,8 +1270,13 @@ function drawTilePath(t) {
   const sp = (renderTime - t.shakeAt) / 250;
   if (sp < 1) shakeX = Math.sin(sp * Math.PI * 5) * 8 * (1 - sp);
 
+  // clear pop: the tile bounces the moment the snake has fully crossed it (v2-1)
+  const clearP = t.clearedAt ? (renderTime - t.clearedAt) / 380 : 1;
+  const pop = clearP < 1 ? 1 + 0.13 * Math.sin(clearP * Math.PI) : 1;
+
   ctx.save();
   ctx.translate(BOARD_X + t.x * TILE + h + shakeX, BOARD_Y + t.y * TILE + h);
+  ctx.scale(pop, pop);
   ctx.rotate(renderTurns(t) * Math.PI / 2);
   ctx.lineWidth = TILE * 0.19;
   ctx.lineCap = 'round';
@@ -1228,7 +1284,7 @@ function drawTilePath(t) {
     ctx.strokeStyle = C.pathOn;
     ctx.fillStyle = C.pathOn;
     ctx.shadowColor = C.pathOn;
-    ctx.shadowBlur = solved ? 30 + 12 * Math.sin(renderTime / 150) : 18;
+    ctx.shadowBlur = (solved ? 30 + 12 * Math.sin(renderTime / 150) : 18) + (clearP < 1 ? 26 * (1 - clearP) : 0);
   } else {
     ctx.strokeStyle = C.path;
     ctx.fillStyle = C.path;
@@ -1468,9 +1524,19 @@ function routePoint(d) {
   return { x: kx + Math.cos(a) * h, y: ky + Math.sin(a) * h };
 }
 
+// one speed shaping function so logic and interpolated rendering agree:
+// slide out of the den, whip through the exit, rewarded slow-mo
+function speedFactor() {
+  let f = 1;
+  if (level.mode === 'live' && renderTime < slowmoUntil) f *= 0.5;
+  f *= Math.min(1, 0.55 + 0.45 * snakeDist / TILE); // emerge gently from the burrow
+  const last = route && route.segs[route.segs.length - 1];
+  if (last && last.t.type === 'exit' && snakeDist > route.total - TILE) f *= 1.25; // exit whip
+  return f;
+}
+
 function renderDist() {
-  const f = (level.mode === 'live' && renderTime < slowmoUntil) ? 0.5 : 1;
-  let d = (phase === 'run' && !bumped && !paused) ? snakeDist + speedPx * f * acc / 1000 : snakeDist;
+  let d = (phase === 'run' && !bumped && !paused && !resting) ? snakeDist + speedPx * speedFactor() * acc / 1000 : snakeDist;
   const last = route.segs[route.segs.length - 1];
   if (last && last.t.type !== 'exit' && d > route.total) d = route.total; // mid-route: never overshoot uncommitted track
   return d;
@@ -1521,6 +1587,7 @@ function drawSnake() {
   const n = 30;
   for (let i = n; i >= 0; i--) { // tail first, head last
     const d = head - bodyLen * i / n;
+    if (d < 0) continue; // still inside the burrow: the snake slides out, nothing lingers in the den
     const p = routePoint(d);
     // subtle wiggle, fading out near the head
     const q = routePoint(d + 4), b = routePoint(d - 4);
@@ -1546,6 +1613,21 @@ function drawSnake() {
     ctx.fill();
   }
   ctx.restore();
+
+  // rest pad countdown: teal ring, tap the snake to send it early (v2-1)
+  if (resting && phase === 'run') {
+    const frac = Math.max(0, 1 - restElapsed / REST_MS);
+    ctx.save();
+    ctx.strokeStyle = C.pathOn;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.shadowColor = C.pathOn;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(hp.x, hp.y, r * 1.9, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // grace-bump countdown: depleting ring around the head (shape, not hue —
   // colour-blind safe). Drawn outside the board clip so edge bumps show fully.
@@ -1643,7 +1725,25 @@ function initLiveRun() {
 }
 
 function advanceLive(step) {
-  snakeDist += speedPx * (renderTime < slowmoUntil ? 0.5 : 1) * step / 1000; // rewarded slow-mo: 50% for 10 s
+  if (resting) { // coiled on a rest pad: player builds ahead while the snake waits
+    restElapsed += step;
+    if (restElapsed >= REST_MS) resting = false;
+    return;
+  }
+  snakeDist += speedPx * speedFactor() * step / 1000;
+  // rest pads: pause at the pad's center, once each
+  for (const s of route.segs) {
+    if (!s.t.rest || s.t.restDone) continue;
+    const center = s.cumStart + s.len / 2;
+    if (snakeDist >= center) {
+      snakeDist = center;
+      s.t.restDone = true;
+      resting = true;
+      restElapsed = 0;
+      Sfx.rest();
+      return;
+    }
+  }
   while (snakeDist >= route.total) {
     const last = route.segs[route.segs.length - 1];
     if (last.t.type === 'exit') { // heading off the board
@@ -1695,6 +1795,19 @@ function collectPickups() {
       keysCollected.add(s.t.keyId);
       Sfx.key();
       spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.exit], 12, 4); // gate opens now
+    }
+  }
+}
+
+// v2-1: every tile the snake fully crosses pops and plays a rising trail note
+function markCleared() {
+  if (!route) return;
+  for (const s of route.segs) {
+    if (s.cumStart + s.len > snakeDist) break;
+    if (!s.t.clearedAt) {
+      s.t.clearedAt = renderTime;
+      Sfx.note(clearedCount++);
+      spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.den, '#ffffff'], 5, 3);
     }
   }
 }
@@ -1906,7 +2019,7 @@ function update(step) {
     }
   } else if (phase === 'run') {
     if (level.mode === 'zen') {
-      snakeDist += speedPx * step / 1000;
+      snakeDist += speedPx * speedFactor() * step / 1000;
       if (snakeDist >= route.total + bodyLen + TILE * 0.3) { // tail fully off the board
         phase = 'escaped';
         escapedAt = renderTime;
@@ -1915,6 +2028,7 @@ function update(step) {
       advanceLive(step);
     }
     collectPickups();
+    markCleared();
     updateOccupied();
   }
 }
@@ -1953,6 +2067,8 @@ window.WIGGLE = {
   clearSave() { progress = freshProgress(); Save.save(progress); },
   particleCount: () => particles.length,
   slowmoActive: () => renderTime < slowmoUntil,
+  resting: () => resting,
+  cleared: () => clearedCount,
   fails: () => failsThisLevel,
   wins: () => totalWins,
   isPaused: () => paused,
