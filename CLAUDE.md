@@ -8,7 +8,8 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - Tile data model: `{type, rot: 0–3, flags: {fixed, star, keyId, gateId, oneWayDir}}`. One edge-model function (type + rot → open edges `[N,E,S,W]`) powers rotation, glow feedback, BFS solve check, and snake pathing — keep it single-source.
 - Rotatable pieces: corner, straight, T-junction, cross (Ch 5+). Fixed pieces: den, exit, rock, pre-locked path tiles.
 - Modes (v2): the campaign is **all Live** — the snake leaves the den as soon as its first edge connects; pressure ramps via snake speed per chapter (1.8 → 0.7 s/tile). **Zen** is a separate practice page (right-to-left swipe from the gallery): same levels, snake waits for the closed route, awards no stars and no unlocks.
-- Chapter ladder (currently 5 ch × 12; scaling to 20 × 25 in V2-4): 1: 4×4 1.8 s (corners+straights, Heart) · 2: 5×5 1.5 s (T-junctions+star shortcuts, Fish) · 3: 5×5 1.2 s (pre-locked tiles, Mountain) · 4: 6×6 0.9 s (keys+gates, Wave) · 5: 6×6 0.7 s (one-ways+cross, Spiral moon). One new mechanic per chapter.
+- Chapter ladder (v2 final: 20 ch × 25 = 500): grids 4×4→8×8, speeds 1.8→0.7 s/tile, a new idea every ~2 chapters: tees+shortcuts (2) · pre-locks (3) · keys/gates (4) · one-ways (5) · crosses (6) · portals (7) · double keys (8) · 7×7 (9) · combos (10-14) · 8×8 (15) · stacked finales (16-20, Crown = everything). Key/gate pairs are ordered along the route (keyId/gateId 1..3); portals split the route into two walks joined by a wormhole. Chord tees of different shortcuts are never grid-adjacent and their 4th edges never face route cells (star-fairness guards).
+- Verified difficulty model (V2-6): pressure = par·0.65 s ÷ (route·speed + pads·6 s + grace); measured medians ramp 0.30 (ch1) → 0.60 (ch20), max 0.70 — never retune speeds without re-running the 500-escape battery.
 - Stars: exactly 3 per level, on optional detours from Ch 2 on (Ch 1 puts them on the main path to teach). Stars earned = pickups the snake actually crosses.
 - The reveal: snake paints its trail onto crossed tiles; on escape the route ignites as a fragment of the chapter painting (gallery assembles level-by-level). Snake skins change trail colour, so cosmetics change the paintings.
 - Levels are deterministic from seed (backwards generation, plan §7); finale levels are hand-authored picture paths.
@@ -51,4 +52,4 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] V2-3 Mode split — all-Live campaign + swipeable Zen page (no stars)
 - [x] V2-4 Scale — 500 levels, mechanic ladder (rest pads, portals, key chains, one-way networks, cross mazes, combo finales), 20 paintings, scrollable gallery
 - [x] V2-5 Atmosphere — procedural ambient music (3 tracks + off, user-selectable), signpost/critter obstacles replacing plain rocks
-- [ ] V2-6 Verification — automated full-escape run of all 500 levels, difficulty tuning, docs + CLAUDE.md facts update
+- [x] V2-6 Verification — automated full-escape run of all 500 levels (500/500 escaped, 3★ routes proven), difficulty curve measured (healthy ramp, no retune needed), docs + facts updated
