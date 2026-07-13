@@ -45,6 +45,7 @@ const BASE_EDGES = {
   cross:    [1, 1, 1, 1],   // (chapter 5+)
   den:      [0, 1, 0, 0],   // snake start, one open edge (E at rot 0)
   exit:     [0, 0, 0, 1],   // board-edge goal, opens into board (W at rot 0)
+  portal:   [0, 1, 0, 0],   // wormhole mouth (v2-4): one open edge, linked to its twin
   rock:     [0, 0, 0, 0],   // solid blocker
 };
 const ROTATABLE = { corner: true, straight: true, tee: true, cross: true };
@@ -65,23 +66,58 @@ function edgesOf(tile) {
 // decoys. Deterministic from the level index. 5 chapters x 12 levels = 60.
 // Finale picture paths will be hand-authored with the gallery in module 5.
 
-const LEVEL_COUNT = 60;
-const LEVELS_PER_CHAPTER = 12;
+const LEVEL_COUNT = 500;   // v2-4: 20 chapters x 25 levels
+const LEVELS_PER_CHAPTER = 25;
 
 // v2-3: the whole campaign is Live — the pressure ramps via snake speed
 // (s/tile). Zen survives as a relaxed replay page (swipe from the gallery).
+// v2-4 mechanic ladder: keys/oneways are pair/track counts; portals split the
+// route through a wormhole; a new idea lands roughly every other chapter.
+const T3 = ['corner', 'straight', 'tee'];
+const T4 = ['corner', 'straight', 'tee', 'cross'];
 const CHAPTERS = [
-  { grid: 4, mode: 'live', speed: 1.8, pool: ['corner', 'straight'], starsOnPath: true, painting: 'Heart',
+  { grid: 4, speed: 1.8, pool: ['corner', 'straight'], starsOnPath: true, painting: 'Heart',
     hints: ['Tap = rotate ⟳      Hold = rotate ⟲', 'Connect the den — the snake sets off!'] },
-  { grid: 5, mode: 'live', speed: 1.5, pool: ['corner', 'straight', 'tee'], detours: true, painting: 'Fish',
+  { grid: 5, speed: 1.6, pool: T3, detours: true, painting: 'Fish',
     hints: ['New: T-junctions and star shortcuts', 'Shortcuts skip stars — close them to earn ★'] },
-  { grid: 5, mode: 'live', speed: 1.2, pool: ['corner', 'straight', 'tee'], detours: true, prelock: 2, painting: 'Mountain',
-    hints: ['Faster now — build ahead of the snake', 'Dead ends fail after a grace pause'] },
-  { grid: 6, mode: 'live', speed: 0.9, pool: ['corner', 'straight', 'tee'], detours: true, prelock: 1, keys: true, painting: 'Wave',
+  { grid: 5, speed: 1.5, pool: T3, detours: true, prelock: 2, painting: 'Mountain',
+    hints: ['New: pre-locked tiles are already correct', 'Build ahead of the snake'] },
+  { grid: 5, speed: 1.4, pool: T3, detours: true, keys: 1, painting: 'Wave',
     hints: ['New: keys and gates', 'Cross the key before its gate opens'] },
-  { grid: 6, mode: 'live', speed: 0.7, pool: ['corner', 'straight', 'tee', 'cross'], detours: true, prelock: 1, oneways: true, painting: 'Spiral moon',
-    hints: ['New: one-way tracks and cross tiles', 'Follow the chevrons — no going back'] },
+  { grid: 6, speed: 1.3, pool: T3, detours: true, prelock: 1, oneways: 1, painting: 'Spiral moon',
+    hints: ['New: one-way tracks', 'Follow the chevrons — no going back'] },
+  { grid: 6, speed: 1.25, pool: T4, detours: true, prelock: 1, painting: 'Sun',
+    hints: ['New: cross tiles in the mix', 'Decoys get sneakier from here'] },
+  { grid: 6, speed: 1.2, pool: T3, detours: true, portals: true, painting: 'Star',
+    hints: ['New: portals!', 'The snake dives in one and out the other'] },
+  { grid: 6, speed: 1.1, pool: T3, detours: true, keys: 2, painting: 'Leaf',
+    hints: ['Two key rings now', 'Each gate needs its own key first'] },
+  { grid: 7, speed: 1.05, pool: T3, detours: true, prelock: 2, painting: 'Tree',
+    hints: ['Bigger woods — plan longer routes', 'Rest pads give you a breather'] },
+  { grid: 7, speed: 1.0, pool: T3, detours: true, portals: true, keys: 1, painting: 'Butterfly',
+    hints: ['Portals and gates together', 'Keys still come before gates'] },
+  { grid: 7, speed: 1.0, pool: T3, detours: true, oneways: 2, painting: 'Sailboat',
+    hints: ['One-way networks', 'Chart the flow before you build'] },
+  { grid: 7, speed: 0.95, pool: T3, detours: true, keys: 3, painting: 'Lantern',
+    hints: ['Key chains: three locks', 'Order matters along the route'] },
+  { grid: 7, speed: 0.95, pool: T3, detours: true, portals: true, oneways: 1, painting: 'Comet',
+    hints: ['Portals meet one-ways', 'Mind where you come out'] },
+  { grid: 7, speed: 0.9, pool: T4, detours: true, prelock: 1, painting: 'Snowflake',
+    hints: ['Cross mazes', 'Almost everything almost fits'] },
+  { grid: 8, speed: 0.9, pool: T3, detours: true, prelock: 3, painting: 'Twin peaks',
+    hints: ['The big boards begin', 'Pre-locked anchors show the way'] },
+  { grid: 8, speed: 0.85, pool: T3, detours: true, portals: true, painting: 'Galaxy',
+    hints: ['Far-flung portals', 'Half the route hides across the board'] },
+  { grid: 8, speed: 0.85, pool: T3, detours: true, keys: 2, oneways: 1, painting: 'Anchor',
+    hints: ['Locks and flows combined', 'Read the whole board first'] },
+  { grid: 8, speed: 0.8, pool: T4, detours: true, oneways: 3, painting: 'Bolt',
+    hints: ['One-way storm', 'Three currents to respect'] },
+  { grid: 8, speed: 0.75, pool: T3, detours: true, portals: true, keys: 2, painting: 'Infinity',
+    hints: ['Nearly everything at once', 'Trust the rest pads'] },
+  { grid: 8, speed: 0.7, pool: T4, detours: true, portals: true, keys: 2, oneways: 2, prelock: 1, painting: 'Crown',
+    hints: ['The crown: every mechanic, full speed', 'Paint the finale'] },
 ];
+for (const c of CHAPTERS) c.mode = 'live';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -151,6 +187,8 @@ function defTiles(def, useStart) {
 }
 function defReachesExit(def, useStart) {
   const g = def.grid, t = defTiles(def, useStart);
+  const portals = [];
+  def.rows.forEach((row, y) => row.forEach((c, x) => { if (c && c.portal) portals.push(x + ',' + y); }));
   const seen = new Set([def.den.x + ',' + def.den.y]);
   const q = [[def.den.x, def.den.y]];
   while (q.length) {
@@ -161,6 +199,10 @@ function defReachesExit(def, useStart) {
       const nx = x + DX[d], ny = y + DY[d], k = nx + ',' + ny;
       if (nx < 0 || ny < 0 || nx >= g || ny >= g || seen.has(k)) continue;
       if (edgesOf(t[ny][nx])[(d + 2) % 4]) { seen.add(k); q.push([nx, ny]); }
+    }
+    if (portals.includes(x + ',' + y)) { // wormhole link
+      const tw = portals.find((k) => k !== x + ',' + y);
+      if (tw && !seen.has(tw)) { seen.add(tw); q.push(tw.split(',').map(Number)); }
     }
   }
   return seen.has(def.exit.x + ',' + def.exit.y);
@@ -195,42 +237,71 @@ function tryGenerate(chapter, li, rnd, relax) {
   // 2. self-avoiding main path, length ramps within the chapter.
   // The path IS the full 3-star route; shortcut chords are added below,
   // so a twistier/longer path means more choice, not less room.
+  // Portal chapters split the route into two disjoint walks joined by a
+  // wormhole: path[pb] is portal A, path[pb+1] is portal B (v2-4).
+  const cap = g >= 7 ? 0.18 : 0.22; // big boards: keep walks findable
+  const relaxF = relax >= 2 ? 0.7 : relax === 1 ? 0.8 : 1;
   const minLen = Math.max(2 * g - 2,
-    Math.round(g * g * (0.32 + 0.22 * li / (LEVELS_PER_CHAPTER - 1)) * (relax ? 0.8 : 1)));
-  const path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd);
-  if (!path) return null;
+    Math.round(g * g * (0.32 + cap * li / (LEVELS_PER_CHAPTER - 1)) * relaxF));
+  let path = null, pb = -1;
+  if (spec.portals) {
+    for (let t = 0; t < 12 && !path; t++) {
+      const p1 = [randInt(rnd, g), randInt(rnd, g)];
+      const p2 = [randInt(rnd, g), randInt(rnd, g)];
+      if (Math.abs(p1[0] - p2[0]) + Math.abs(p1[1] - p2[1]) < g - 1) continue;
+      if ((p1[0] === ex && p1[1] === ey) || (p2[0] === ex && p2[1] === ey)) continue;
+      if ((p1[0] === den[0] && p1[1] === den[1]) || (p2[0] === den[0] && p2[1] === den[1])) continue;
+      const half = Math.max(g - 1, Math.round(minLen / 2));
+      const w1 = findWalk(g, den, p1, half, new Set([ex + ',' + ey, key(p2)]), rnd);
+      if (!w1) continue;
+      const w2 = findWalk(g, p2, [ex, ey], half, new Set(w1.map(key)), rnd);
+      if (!w2) continue;
+      path = w1.concat(w2);
+      pb = w1.length - 1;
+    }
+    if (!path) return null;
+  } else {
+    path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd);
+    if (!path) return null;
+  }
   const onPath = new Set(path.map(key));
 
-  // 3. edge map from consecutive path cells
+  // 3. edge map from consecutive path cells (no edge across the wormhole)
   const edges = new Map(path.map((c) => [key(c), new Set()]));
   for (let i = 1; i < path.length; i++) {
+    if (i - 1 === pb) continue; // portal A -> portal B is the wormhole, not an edge
     const d = dirBetween(path[i - 1], path[i]);
     edges.get(key(path[i - 1])).add(d);
     edges.get(key(path[i])).add((d + 2) % 4);
   }
 
   // 4. star detours, v2-2: shortcut chords. Two path cells that are
-  // grid-adjacent but 3-6 steps apart along the route get a connecting
+  // grid-adjacent but 3-7 steps apart along the route get a connecting
   // edge (both become T-junctions). The chord is the tempting shortcut;
   // the skipped segment is the star detour — strictly longer by design,
   // and the player picks a route worth 0, 1, 2 or 3 stars by choosing
-  // which tees to close.
+  // which tees to close. Mechanics-heavy chapters prefer SHORT segments
+  // so plenty of mandatory route remains for keys/gates/one-ways.
+  const taken = new Set();
   const detours = [];
   if (spec.detours) {
-    const wanted = (g >= 6 && li >= 8) ? 3 : 2;
+    const wanted = (g >= 6 && li >= Math.floor(LEVELS_PER_CHAPTER * 0.6)) ? 3 : 2;
     const idxOf = new Map(path.map((c, i) => [key(c), i]));
-    const cands = [];
+    let cands = [];
     for (let i = 1; i < path.length - 1; i++) {
       for (const d of [1, 2]) { // E and S so each pair appears once
         const j = idxOf.get((path[i][0] + DX[d]) + ',' + (path[i][1] + DY[d]));
         if (j === undefined || j <= i) continue;
-        if (j - i < 3 || j - i > 6 || j >= path.length - 1) continue;
+        if (j - i < 3 || j - i > 7 || j >= path.length - 1) continue;
         cands.push([i, j]);
       }
     }
-    for (const [i, j] of shuffled(rnd, cands)) {
+    cands = shuffled(rnd, cands);
+    if (spec.keys || spec.oneways) cands.sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]));
+    for (const [i, j] of cands) {
       if (detours.length >= wanted) break;
       if (detours.some((dt) => i <= dt.ri && dt.bi <= j)) continue; // disjoint segments
+      if (pb >= 0 && i <= pb + 1 && j > pb) continue; // never shortcut across the wormhole
       if (edges.get(key(path[i])).size !== 2 || edges.get(key(path[j])).size !== 2) continue;
       const d = dirBetween(path[i], path[j]);
       edges.get(key(path[i])).add(d);
@@ -240,37 +311,23 @@ function tryGenerate(chapter, li, rnd, relax) {
     if (detours.length < 2) return null; // choice requires at least two shortcuts
   }
 
-  // 5. exactly 3 stars split across detours (2+1 or 1+1+1); ch 1 teaches on the path
-  const starCells = [];
-  if (spec.starsOnPath) {
-    for (const i of shuffled(rnd, path.slice(1, -1).map((_, j) => j + 1)).slice(0, 3)) starCells.push(path[i]);
-  } else {
-    const order = detours.slice().sort((a, b) => b.cells.length - a.cells.length);
-    const split = detours.length >= 3 ? [1, 1, 1] : [2, 1];
-    for (let k = 0; k < split.length; k++) {
-      if (order[k].cells.length < split[k]) return null;
-      order[k].stars = split[k];
-      starCells.push(...shuffled(rnd, order[k].cells).slice(0, split[k]));
-    }
-  }
-  if (starCells.length !== 3) return null;
-
-  // 6. overlays on non-bypassable, non-branch main-path cells
+  // 5. fairness overlays go on the MANDATORY route only (never skippable):
+  // keys/gates and one-ways must be crossed no matter which route is built.
   const bypassable = new Set();
-  for (const dt of detours) for (let i = dt.bi + 1; i < dt.ri; i++) bypassable.add(i);
+  for (const dt of detours) for (let m = dt.bi + 1; m < dt.ri; m++) bypassable.add(m);
   const eligible = [];
   for (let i = 1; i < path.length - 1; i++) {
     if (!bypassable.has(i) && edges.get(key(path[i])).size === 2) eligible.push(i);
   }
-  const taken = new Set();
-  let keyCell = null, gateCell = null;
+  const keyPairs = []; // up to 3 ordered key->gate pairs along the route
   if (spec.keys) {
-    const half = Math.floor(path.length / 2);
-    const early = eligible.filter((i) => i < half), late = eligible.filter((i) => i > half);
-    if (!early.length || !late.length) return null;
-    const ki = early[randInt(rnd, early.length)], gi = late[randInt(rnd, late.length)];
-    keyCell = path[ki]; gateCell = path[gi];
-    taken.add(ki).add(gi);
+    const picks = shuffled(rnd, eligible).slice(0, spec.keys * 2).sort((a, b) => a - b);
+    if (picks.length < spec.keys * 2) return null;
+    for (let k = 0; k < spec.keys; k++) {
+      const ki = picks[k * 2], gi = picks[k * 2 + 1];
+      keyPairs.push({ id: k + 1, keyCell: path[ki], gateCell: path[gi] });
+      taken.add(ki).add(gi);
+    }
   }
   const onewayCells = [];
   if (spec.oneways) {
@@ -279,32 +336,55 @@ function tryGenerate(chapter, li, rnd, relax) {
       const e = [...edges.get(key(path[i]))];
       return (e[0] + 2) % 4 === e[1] || (e[1] + 2) % 4 === e[0];
     });
-    for (const i of shuffled(rnd, straights).slice(0, 1 + (li >= 6 ? 1 : 0))) {
+    for (const i of shuffled(rnd, straights).slice(0, spec.oneways)) {
       onewayCells.push({ cell: path[i], dir: dirBetween(path[i - 1], path[i]) });
       taken.add(i);
     }
-    if (!onewayCells.length) return null;
+    if (onewayCells.length < (relax ? 1 : spec.oneways)) return null;
+  }
+
+  // 5b. pre-locks and rest pads may sit anywhere on the route, optional
+  // segments included (a frozen tile or a pause in a detour is harmless)
+  const eligible2 = [];
+  for (let i = 1; i < path.length - 1; i++) {
+    if (!taken.has(i) && edges.get(key(path[i])).size === 2) eligible2.push(i);
   }
   const prelockCells = [];
   if (spec.prelock) {
-    const free = eligible.filter((i) => !taken.has(i));
-    for (const i of shuffled(rnd, free).slice(0, spec.prelock)) { prelockCells.push(path[i]); taken.add(i); }
+    for (const i of shuffled(rnd, eligible2.slice()).slice(0, spec.prelock)) { prelockCells.push(path[i]); taken.add(i); }
   }
-  // rest pads (v2-1): long live routes get thinking room near the middle
   const restCells = [];
   if (spec.mode === 'live' && path.length >= 13) {
-    const wantPads = path.length >= 18 ? 2 : 1;
-    const targets = wantPads === 2 ? [0.4, 0.7] : [0.55];
+    const targets = path.length >= 26 ? [0.3, 0.55, 0.8] : path.length >= 18 ? [0.4, 0.7] : [0.55];
     for (const frac of targets) {
       const goal = Math.round(path.length * frac);
-      const pick = eligible
+      const pick = eligible2
         .filter((i) => !taken.has(i))
         .sort((a, b) => Math.abs(a - goal) - Math.abs(b - goal))[0];
       if (pick !== undefined) { restCells.push(path[pick]); taken.add(pick); }
     }
   }
 
+  // 6. exactly 3 stars split across detours (2+1 or 1+1+1); ch 1 teaches on the path
+  const starCells = [];
+  if (spec.starsOnPath) {
+    for (const i of shuffled(rnd, path.slice(1, -1).map((_, j) => j + 1)).slice(0, 3)) starCells.push(path[i]);
+  } else {
+    const order = detours.slice().sort((a, b) => b.cells.length - a.cells.length);
+    const split = detours.length >= 3 ? [1, 1, 1] : [2, 1];
+    for (let k = 0; k < split.length; k++) {
+      const free = [];
+      for (let m = order[k].bi + 1; m < order[k].ri; m++) if (!taken.has(m)) free.push(path[m]);
+      if (free.length < split[k]) return null;
+      order[k].stars = split[k];
+      starCells.push(...shuffled(rnd, free).slice(0, split[k]));
+    }
+  }
+  if (starCells.length !== 3) return null;
+
   // 7. assemble rows: typed route tiles, rocks + decoys elsewhere
+  const portalA = pb >= 0 ? key(path[pb]) : null;
+  const portalB = pb >= 0 ? key(path[pb + 1]) : null;
   const rows = [];
   for (let y = 0; y < g; y++) {
     const row = [];
@@ -314,6 +394,10 @@ function tryGenerate(chapter, li, rnd, relax) {
         row.push({ t: 'den', f: 1, s: (dirBetween(den, path[1]) - 1 + 4) % 4 });
       } else if (x === ex && y === ey) {
         row.push({ t: 'exit', f: 1, s: (((outDir + 2) % 4) - 3 + 4) % 4 });
+      } else if (k === portalA || k === portalB) {
+        // wormhole mouth: one open edge facing its route neighbour, fixed
+        const dir = [...edges.get(k)][0];
+        row.push({ t: 'portal', f: 1, s: (dir - 1 + 4) % 4, portal: 1 });
       } else if (edges.has(k)) {
         const tf = typeFromEdges(edges.get(k));
         if (!tf) return null;
@@ -336,7 +420,7 @@ function tryGenerate(chapter, li, rnd, relax) {
   // 8. overlay flags
   const at = (c) => rows[c[1]][c[0]];
   for (const c of starCells) at(c).star = 1;
-  if (keyCell) { at(keyCell).keyId = 1; at(gateCell).gateId = 1; }
+  for (const kp of keyPairs) { at(kp.keyCell).keyId = kp.id; at(kp.gateCell).gateId = kp.id; }
   for (const o of onewayCells) { const c = at(o.cell); c.f = 1; c.ow = o.dir; }
   for (const c of prelockCells) at(c).f = 1;
   for (const c of restCells) at(c).rest = 1;
@@ -346,7 +430,7 @@ function tryGenerate(chapter, li, rnd, relax) {
     title: `CHAPTER ${chapter + 1}  ·  LEVEL ${li + 1}  ·  ${spec.mode.toUpperCase()}`,
     hints: spec.hints, painting: spec.painting,
     den: { x: den[0], y: den[1] }, exit: { x: ex, y: ey },
-    rows, meta: { path, detours },
+    rows, meta: { path, detours, portalBoundary: pb },
   };
 
   // 9. scramble + validator (plan section 7 step 4)
@@ -382,8 +466,8 @@ const levelCache = [];
 function getLevel(index) {
   if (levelCache[index]) return levelCache[index];
   const chapter = Math.floor(index / LEVELS_PER_CHAPTER), li = index % LEVELS_PER_CHAPTER;
-  for (let attempt = 0; attempt < 90; attempt++) {
-    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729), attempt > 30);
+  for (let attempt = 0; attempt < 240; attempt++) {
+    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729), attempt > 90 ? 2 : attempt > 30 ? 1 : 0);
     if (def) { levelCache[index] = def; return def; }
   }
   throw new Error('level generation failed for index ' + index);
@@ -426,7 +510,9 @@ let screen = 'title';      // 'title' | 'gallery' | 'zen' | 'levels' | 'game' | 
 let galleryChapter = 0;    // chapter shown in level select
 let selectZen = false;     // level select opened from the zen page
 let zenPlay = false;       // current game is a relaxed zen replay (no stars)
-let menuPress = null;      // menu tap/swipe tracking
+let menuPress = null;      // menu tap/swipe/scroll tracking
+let menuScroll = 0;        // vertical scroll for the 20-chapter pages (v2-4)
+let lastScreen = 'title';
 let uiButtons = [];        // hit regions registered while drawing menus
 let completionRecorded = false;
 let resetArmedAt = -1e9;   // settings: double-tap to confirm progress reset
@@ -461,6 +547,7 @@ function loadLevel(def) {
     keyId: c.keyId || 0,
     gateId: c.gateId || 0,
     oneWayDir: (c.ow === undefined ? null : c.ow),
+    portalId: c.portal || 0,
     rest: !!c.rest,
     restDone: false,
     clearedAt: 0,
@@ -489,6 +576,13 @@ function loadLevel(def) {
   recompute();
 }
 
+function portalTwin(t) {
+  for (const row of tiles) for (const o of row) {
+    if (o.portalId && o.portalId === t.portalId && o !== t) return o;
+  }
+  return null;
+}
+
 function recompute(feedback) {
   const g = level.grid;
   connected = new Set();
@@ -507,6 +601,10 @@ function recompute(feedback) {
         connected.add(nb);
         queue.push(nb);
       }
+    }
+    if (t.portalId) { // the wormhole link itself is always open
+      const tw = portalTwin(t);
+      if (tw && !connected.has(tw)) { connected.add(tw); queue.push(tw); }
     }
   }
   const wasSolved = solved;
@@ -622,34 +720,106 @@ function startLevel(index, zen) {
   screen = 'game';
 }
 
-// --- chapter paintings: glowing line drawings revealed level-by-level ---
+// --- chapter paintings: glowing line drawings revealed level-by-level.
+// A null entry lifts the pen (multi-stroke) — v2-4 has 20 of these. ---
 const PAINTING_PTS = {};
 (function buildPaintings() {
-  const heart = [];
-  for (let t = 0; t <= Math.PI * 2 + 0.001; t += 0.08) {
-    heart.push([16 * Math.pow(Math.sin(t), 3) / 34,
-      -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 34]);
-  }
-  PAINTING_PTS['Heart'] = heart;
+  const P = PAINTING_PTS;
+  const param = (f, t0, t1, n) => {
+    const pts = [];
+    for (let i = 0; i <= n; i++) pts.push(f(t0 + (t1 - t0) * i / n));
+    return pts;
+  };
+  P['Heart'] = param((t) => [16 * Math.pow(Math.sin(t), 3) / 34,
+    -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 34], 0, Math.PI * 2, 80);
 
-  const fish = [];
-  for (let t = 0.5; t <= Math.PI * 2 - 0.5 + 0.001; t += 0.12) fish.push([-0.40 * Math.cos(t), 0.26 * Math.sin(t)]);
+  const fish = param((t) => [-0.40 * Math.cos(t), 0.26 * Math.sin(t)], 0.5, Math.PI * 2 - 0.5, 44);
   fish.push([0.5, -0.24], [0.5, 0.24], fish[0].slice());
-  PAINTING_PTS['Fish'] = fish;
+  P['Fish'] = fish;
 
-  PAINTING_PTS['Mountain'] = [[0, 0.75], [0.18, 0.32], [0.32, 0.55], [0.52, 0.1], [0.68, 0.5], [0.84, 0.3], [1, 0.75]]
-    .map(([x, y]) => [x - 0.5, y - 0.42]);
+  P['Mountain'] = [[-0.5, 0.33], [-0.32, -0.1], [-0.18, 0.13], [0.02, -0.32], [0.18, 0.08], [0.34, -0.12], [0.5, 0.33]];
 
-  const wave = [];
-  for (let t = 0; t <= 1.001; t += 0.02) wave.push([t - 0.5, -0.14 * Math.sin(t * Math.PI * 3) * (0.4 + 0.6 * t)]);
-  PAINTING_PTS['Wave'] = wave;
+  P['Wave'] = param((t) => [t - 0.5, -0.14 * Math.sin(t * Math.PI * 3) * (0.4 + 0.6 * t)], 0, 1, 50);
 
-  const spiral = [];
-  for (let th = 0; th <= 4.4 * Math.PI + 0.001; th += 0.15) {
+  P['Spiral moon'] = param((th) => {
     const r = 0.46 * th / (4.4 * Math.PI);
-    spiral.push([r * Math.cos(th), r * Math.sin(th)]);
+    return [r * Math.cos(th), r * Math.sin(th)];
+  }, 0, 4.4 * Math.PI, 90);
+
+  const sun = param((t) => [0.26 * Math.cos(t), 0.26 * Math.sin(t)], 0, Math.PI * 2, 40);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    sun.push(null, [0.34 * Math.cos(a), 0.34 * Math.sin(a)], [0.48 * Math.cos(a), 0.48 * Math.sin(a)]);
   }
-  PAINTING_PTS['Spiral moon'] = spiral;
+  P['Sun'] = sun;
+
+  const star = [];
+  for (let i = 0; i <= 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const r = i % 2 ? 0.22 : 0.48;
+    star.push([r * Math.cos(a), r * Math.sin(a)]);
+  }
+  P['Star'] = star;
+
+  const leaf = param((t) => [0.45 * Math.sin(t), -0.45 * Math.cos(t) * (0.55 + 0.45 * Math.abs(Math.sin(t)))], 0, Math.PI * 2, 60);
+  leaf.push(null, [0, -0.42], [0, 0.45]);
+  P['Leaf'] = leaf;
+
+  P['Tree'] = [[-0.34, 0.28], [-0.1, 0.28], [-0.28, 0.02], [-0.08, 0.02], [-0.2, -0.24], [0, -0.48],
+    [0.2, -0.24], [0.08, 0.02], [0.28, 0.02], [0.1, 0.28], [0.34, 0.28],
+    null, [-0.05, 0.28], [-0.05, 0.48], [0.05, 0.48], [0.05, 0.28]];
+
+  const butterfly = param((t) => [0.45 * Math.sin(2 * t) * Math.cos(t) * 1.4, -0.4 * Math.sin(2 * t) * Math.sin(t) * 1.3], 0, Math.PI, 70);
+  butterfly.push(null, [0, -0.3], [0, 0.3]);
+  P['Butterfly'] = butterfly;
+
+  P['Sailboat'] = [[-0.42, 0.22], [-0.28, 0.4], [0.3, 0.4], [0.44, 0.22], [-0.42, 0.22],
+    null, [0.02, 0.14], [0.02, -0.46], null, [0.02, -0.44], [0.4, 0.1], [0.02, 0.1], [0.02, -0.44],
+    null, [-0.02, -0.38], [-0.36, 0.1], [-0.02, 0.1]];
+
+  P['Lantern'] = [[-0.2, -0.28], [0.2, -0.28], [0.3, 0.1], [0.2, 0.4], [-0.2, 0.4], [-0.3, 0.1], [-0.2, -0.28],
+    null, [-0.08, -0.28], [-0.08, -0.42], [0.08, -0.42], [0.08, -0.28],
+    null, [0, -0.2], [0, 0.32]];
+
+  const comet = param((t) => [0.18 * Math.cos(t) - 0.24, 0.18 * Math.sin(t) - 0.24], 0, Math.PI * 2, 30);
+  comet.push(null, [-0.1, -0.14], [0.44, 0.28], null, [-0.06, -0.32], [0.48, 0.06], null, [-0.24, -0.04], [0.28, 0.42]);
+  P['Comet'] = comet;
+
+  const flake = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const c = Math.cos(a), s = Math.sin(a);
+    flake.push(null, [0, 0], [0.46 * c, 0.46 * s],
+      null, [0.28 * c - 0.09 * s, 0.28 * s + 0.09 * c], [0.38 * c, 0.38 * s], [0.28 * c + 0.09 * s, 0.28 * s - 0.09 * c]);
+  }
+  P['Snowflake'] = flake.slice(1);
+
+  P['Twin peaks'] = [[-0.5, 0.32], [-0.24, -0.36], [-0.06, 0.02], [0.14, -0.44], [0.5, 0.32], [-0.5, 0.32],
+    null, [-0.3, -0.2], [-0.24, -0.28], [-0.18, -0.2], null, [0.08, -0.3], [0.14, -0.38], [0.2, -0.3]];
+
+  const galaxy = [];
+  for (const off of [0, Math.PI]) {
+    if (off) galaxy.push(null);
+    for (let th = 0.6; th <= 3.4 * Math.PI / 2; th += 0.12) {
+      const r = 0.47 * th / (3.4 * Math.PI / 2);
+      galaxy.push([r * Math.cos(th + off), r * Math.sin(th + off)]);
+    }
+  }
+  P['Galaxy'] = galaxy;
+
+  const anchor = param((t) => [0.32 * Math.cos(t), 0.16 + 0.28 * Math.sin(t)], Math.PI * 0.15, Math.PI * 0.85, 24).reverse();
+  anchor.unshift([0, -0.14]);
+  anchor.push(null, [0, -0.14], [0, 0.44], null, [-0.16, -0.02], [0.16, -0.02],
+    null, [0.07, -0.32]);
+  P['Anchor'] = anchor.concat(param((t) => [0.07 * Math.cos(t), -0.39 + 0.07 * Math.sin(t)], 0, Math.PI * 2, 16));
+
+  P['Bolt'] = [[0.12, -0.48], [-0.2, 0.02], [0.0, 0.02], [-0.12, 0.48], [0.22, -0.06], [0.02, -0.06], [0.12, -0.48]];
+
+  P['Infinity'] = param((t) => [0.46 * Math.cos(t) / (1 + Math.sin(t) * Math.sin(t)),
+    0.32 * Math.sin(t) * Math.cos(t) / (1 + Math.sin(t) * Math.sin(t))], 0, Math.PI * 2, 80);
+
+  P['Crown'] = [[-0.4, 0.3], [-0.4, -0.12], [-0.2, 0.08], [0, -0.34], [0.2, 0.08], [0.4, -0.12], [0.4, 0.3], [-0.4, 0.3],
+    null, [-0.4, 0.42], [0.4, 0.42]];
 })();
 
 function drawPainting(name, cx, cy, size, fraction, ignite) {
@@ -659,20 +829,28 @@ function drawPainting(name, cx, cy, size, fraction, ignite) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // faint full track underneath
+  // faint full track underneath (null = pen lift)
   ctx.beginPath();
-  ctx.moveTo(...P(pts[0]));
-  for (const p of pts) ctx.lineTo(...P(p));
+  let pen = false;
+  for (const p of pts) {
+    if (!p) { pen = false; continue; }
+    if (pen) ctx.lineTo(...P(p)); else ctx.moveTo(...P(p));
+    pen = true;
+  }
   ctx.strokeStyle = 'rgba(139,150,201,0.22)';
   ctx.lineWidth = size * 0.05;
   ctx.stroke();
   if (fraction > 0) {
     let total = 0;
-    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i] && pts[i - 1]) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
     let budget = total * Math.min(1, fraction);
     ctx.beginPath();
-    ctx.moveTo(...P(pts[0]));
-    for (let i = 1; i < pts.length && budget > 0; i++) {
+    pen = false;
+    for (let i = 0; i < pts.length && budget > 0; i++) {
+      if (!pts[i]) { pen = false; continue; }
+      if (!pen) { ctx.moveTo(...P(pts[i])); pen = true; continue; }
       const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
       if (seg <= budget) { ctx.lineTo(...P(pts[i])); budget -= seg; }
       else {
@@ -797,21 +975,35 @@ function drawPageDots(active) {
   }
 }
 
-function drawGallery() {
+// header + footer bands drawn OVER the scrolled cards
+function menuChrome(title, dots, footer, buttons) {
+  const grad = ctx.createLinearGradient(0, 0, 0, 320);
+  grad.addColorStop(0, C.bgTop);
+  grad.addColorStop(0.82, C.bgTop);
+  grad.addColorStop(1, 'rgba(19,26,58,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, DESIGN_W, 320);
+  ctx.fillStyle = C.bgBot;
+  ctx.fillRect(0, 1730, DESIGN_W, DESIGN_H - 1730);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = C.text;
   ctx.font = '800 72px system-ui, sans-serif';
-  ctx.fillText('CHAPTERS', DESIGN_W / 2, 200);
-  drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
-  drawIconButton('tozen', '❯', DESIGN_W - 90, 200, () => { screen = 'zen'; });
+  ctx.fillText(title, DESIGN_W / 2, 200);
   ctx.fillStyle = C.sub;
   ctx.font = '500 36px system-ui, sans-serif';
-  ctx.fillText('swipe ← for zen practice', DESIGN_W / 2, 1770);
-  drawPageDots(0);
+  ctx.fillText(footer, DESIGN_W / 2, 1780);
+  drawPageDots(dots);
+  buttons();
+}
+
+function drawGallery() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
 
   for (let c = 0; c < CHAPTERS.length; c++) {
-    const y = 320 + c * 296;
+    const y = 320 + c * 296 - menuScroll;
+    if (y > DESIGN_H || y < -280) continue; // scrolled out of view
     const unlocked = chapterUnlocked(c);
     const done = chapterDone(c);
     rr(70, y, 940, 264, 30);
@@ -829,12 +1021,12 @@ function drawGallery() {
       ctx.fillStyle = C.sub;
       ctx.font = '500 40px system-ui, sans-serif';
       ctx.fillText(CHAPTERS[c].painting + '  ·  ' + (CHAPTERS[c].mode === 'zen' ? 'Zen' : 'Live'), 380, y + 138);
-      ctx.fillText(done + '/12 painted', 380, y + 196);
+      ctx.fillText(done + '/' + LEVELS_PER_CHAPTER + ' painted', 380, y + 196);
       drawStarPip(890, y + 78, 22, true);
       ctx.textAlign = 'right';
-      ctx.fillText(chapterStars(c) + '/36', 860, y + 78);
+      ctx.fillText(chapterStars(c) + '/' + LEVELS_PER_CHAPTER * 3, 860, y + 78);
       ctx.textAlign = 'center';
-      button('chapter' + c, 70, y, 940, 264, () => { galleryChapter = c; selectZen = false; screen = 'levels'; });
+      if (y > 160 && y < 1560) button('chapter' + c, 70, y, 940, 264, () => { galleryChapter = c; selectZen = false; screen = 'levels'; });
     } else {
       drawLockGlyph(210, y + 132, 70);
       ctx.fillStyle = C.sub;
@@ -846,22 +1038,19 @@ function drawGallery() {
       ctx.textAlign = 'center';
     }
   }
+  menuChrome('CHAPTERS', 0, 'swipe ← for zen practice   ·   drag to scroll', () => {
+    drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
+    drawIconButton('tozen', '❯', DESIGN_W - 90, 200, () => { screen = 'zen'; });
+  });
 }
 
 // v2-3: the relaxed replay page, one right-to-left swipe from the gallery
 function drawZen() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = C.text;
-  ctx.font = '800 72px system-ui, sans-serif';
-  ctx.fillText('ZEN PRACTICE', DESIGN_W / 2, 200);
-  drawIconButton('back', '❮', 90, 200, () => { screen = 'gallery'; });
-  ctx.fillStyle = C.sub;
-  ctx.font = '500 40px system-ui, sans-serif';
-  ctx.fillText('the snake waits for you  ·  no stars, no pressure', DESIGN_W / 2, 280);
-
   for (let c = 0; c < CHAPTERS.length; c++) {
-    const y = 360 + c * 270;
+    const y = 360 + c * 270 - menuScroll;
+    if (y > DESIGN_H || y < -260) continue; // scrolled out of view
     const unlocked = chapterUnlocked(c);
     rr(70, y, 940, 238, 30);
     ctx.fillStyle = unlocked ? '#18264a' : '#141b39';
@@ -879,7 +1068,7 @@ function drawZen() {
       ctx.font = '500 38px system-ui, sans-serif';
       ctx.fillText('replay unlocked levels calmly', 360, y + 150);
       ctx.textAlign = 'center';
-      button('zenchapter' + c, 70, y, 940, 238, () => { galleryChapter = c; selectZen = true; screen = 'levels'; });
+      if (y > 160 && y < 1560) button('zenchapter' + c, 70, y, 940, 238, () => { galleryChapter = c; selectZen = true; screen = 'levels'; });
     } else {
       drawLockGlyph(200, y + 119, 60);
       ctx.fillStyle = C.sub;
@@ -889,10 +1078,9 @@ function drawZen() {
       ctx.textAlign = 'center';
     }
   }
-  ctx.fillStyle = C.sub;
-  ctx.font = '500 36px system-ui, sans-serif';
-  ctx.fillText('swipe → for chapters', DESIGN_W / 2, 1770);
-  drawPageDots(1);
+  menuChrome('ZEN PRACTICE', 1, 'swipe → for chapters   ·   no stars, no pressure', () => {
+    drawIconButton('back', '❮', 90, 200, () => { screen = 'gallery'; });
+  });
 }
 
 function drawLevelSelect() {
@@ -907,13 +1095,13 @@ function drawLevelSelect() {
   ctx.fillText(CHAPTERS[c].painting + (selectZen ? '  ·  Zen practice' : '  ·  Live'), DESIGN_W / 2, 280);
   drawIconButton('back', '‹', 90, 200, () => { screen = selectZen ? 'zen' : 'gallery'; });
 
-  for (let i = 0; i < LEVELS_PER_CHAPTER; i++) {
-    const gx = i % 4, gy = Math.floor(i / 4);
-    const x = 90 + gx * 235, y = 430 + gy * 300;
+  for (let i = 0; i < LEVELS_PER_CHAPTER; i++) { // v2-4: 25 levels, 5x5 cards
+    const gx = i % 5, gy = Math.floor(i / 5);
+    const x = 75 + gx * 190, y = 400 + gy * 262;
     const idx = c * LEVELS_PER_CHAPTER + i;
     const unlocked = idx < progress.unlocked;
     const best = progress.stars[idx];
-    rr(x, y, 205, 250, 26);
+    rr(x, y, 170, 232, 24);
     ctx.fillStyle = unlocked ? '#1e2749' : '#141b39';
     ctx.fill();
     ctx.strokeStyle = best !== undefined ? C.pathOn : C.tileEdge;
@@ -921,12 +1109,12 @@ function drawLevelSelect() {
     ctx.stroke();
     if (unlocked) {
       ctx.fillStyle = C.text;
-      ctx.font = '800 76px system-ui, sans-serif';
-      ctx.fillText(String(i + 1), x + 102, y + 105);
-      for (let s = 0; s < 3; s++) drawStarPip(x + 58 + s * 45, y + 192, 17, best !== undefined && s < best);
-      button('level' + idx, x, y, 205, 250, () => startLevel(idx, selectZen));
+      ctx.font = '800 62px system-ui, sans-serif';
+      ctx.fillText(String(i + 1), x + 85, y + 95);
+      for (let s = 0; s < 3; s++) drawStarPip(x + 47 + s * 38, y + 178, 14, best !== undefined && s < best);
+      button('level' + idx, x, y, 170, 232, () => startLevel(idx, selectZen));
     } else {
-      drawLockGlyph(x + 102, y + 125, 46);
+      drawLockGlyph(x + 85, y + 112, 40);
     }
   }
 }
@@ -985,6 +1173,7 @@ function drawSettings() {
 
 function drawMenus() {
   uiButtons = [];
+  if (screen !== lastScreen) { menuScroll = 0; lastScreen = screen; }
   if (screen === 'title') drawTitle();
   else if (screen === 'gallery') drawGallery();
   else if (screen === 'zen') drawZen();
@@ -1198,8 +1387,8 @@ cvs.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const p = toDesign(e);
   if (screen !== 'game') {
-    // menus fire on pointer-UP so horizontal swipes (gallery <-> zen) can coexist with taps
-    menuPress = { x: p.x, y: p.y };
+    // menus fire on pointer-UP so swipes (gallery <-> zen) and scrolling can coexist with taps
+    menuPress = { x: p.x, y: p.y, scroll0: menuScroll, scrolling: false };
     return;
   }
   // in-game HUD buttons still fire immediately
@@ -1236,7 +1425,22 @@ cvs.addEventListener('pointerdown', (e) => {
   };
 });
 
+function maxMenuScroll() {
+  if (screen === 'gallery') return Math.max(0, 320 + CHAPTERS.length * 296 - 1700);
+  if (screen === 'zen') return Math.max(0, 360 + CHAPTERS.length * 270 - 1700);
+  return 0;
+}
+
 window.addEventListener('pointermove', (e) => {
+  if (menuPress && (screen === 'gallery' || screen === 'zen')) {
+    const p = toDesign(e);
+    const dy = p.y - menuPress.y;
+    if (menuPress.scrolling || (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(p.x - menuPress.x))) {
+      menuPress.scrolling = true;
+      menuScroll = Math.min(maxMenuScroll(), Math.max(0, menuPress.scroll0 - dy));
+    }
+    return;
+  }
   if (!press) return;
   const p = toDesign(e);
   if (Math.hypot(p.x - press.x, p.y - press.y) > 40) { // dragged off: cancel
@@ -1258,6 +1462,7 @@ function endPress(e, fire) {
 function handleMenuUp(e) {
   const start = menuPress;
   menuPress = null;
+  if (start.scrolling) return; // a scroll, not a tap or page swipe
   const p = toDesign(e);
   const dx = p.x - start.x, dy = p.y - start.y;
   if (Math.abs(dx) > 140 && Math.abs(dx) > Math.abs(dy) * 2) { // horizontal swipe
@@ -1412,6 +1617,7 @@ function drawTilePath(t) {
       ctx.moveTo(-h, 0); ctx.lineTo(h, 0);
       break;
     case 'den':
+    case 'portal':
       ctx.moveTo(0, 0); ctx.lineTo(h, 0);
       break;
     case 'exit':
@@ -1431,6 +1637,24 @@ function drawTilePath(t) {
       ctx.fillStyle = C.eye;
       ctx.beginPath(); ctx.arc(TILE * 0.06, -TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(TILE * 0.06, TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (t.type === 'portal') {
+    // swirling wormhole mouth (v2-4) — spinning split ring, shape-coded
+    ctx.beginPath();
+    ctx.arc(0, 0, TILE * 0.11, 0, Math.PI * 2);
+    ctx.fillStyle = C.denDark;
+    ctx.shadowBlur = 0;
+    ctx.fill();
+    ctx.strokeStyle = '#b98cff';
+    ctx.shadowColor = '#b98cff';
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = TILE * 0.055;
+    ctx.lineCap = 'round';
+    const a0 = renderTime * 0.003;
+    for (const o of [0, Math.PI]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, TILE * 0.23, a0 + o, a0 + o + Math.PI * 0.65);
+      ctx.stroke();
     }
   } else if (t.type === 'exit') {
     ctx.fillStyle = C.exit;
@@ -1571,18 +1795,26 @@ function buildRoute() {
       const nb = tiles[ny][nx];
       if (!parent.has(nb) && edgesOf(nb)[(d + 2) % 4]) { parent.set(nb, t); q.push(nb); }
     }
+    if (t.portalId) {
+      const tw = portalTwin(t);
+      if (tw && !parent.has(tw)) { parent.set(tw, t); q.push(tw); }
+    }
   }
   const cells = [];
   for (let t = goal; t; t = parent.get(t)) cells.unshift(t);
 
+  const adjacent = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
   const segs = [];
   let cum = 0;
   const arcLen = Math.PI * TILE / 4;
   for (let i = 0; i < cells.length; i++) {
     const t = cells[i];
-    const entry = i === 0 ? -1 : (dirFromTo(cells[i - 1], t) + 2) % 4;
-    const exit = i === cells.length - 1 ? (entry + 2) % 4 : dirFromTo(t, cells[i + 1]);
-    const len = entry === -1 ? TILE / 2 : (exit === (entry + 2) % 4 ? TILE : arcLen);
+    // -1 entry = rises from the tile center (den / portal exit);
+    // -2 exit = sinks into the tile center (portal entrance)
+    const entry = (i === 0 || !adjacent(cells[i - 1], t)) ? -1 : (dirFromTo(cells[i - 1], t) + 2) % 4;
+    const exit = i === cells.length - 1 ? (entry + 2) % 4
+      : (!adjacent(t, cells[i + 1]) ? -2 : dirFromTo(t, cells[i + 1]));
+    const len = (entry === -1 || exit === -2) ? TILE / 2 : (exit === (entry + 2) % 4 ? TILE : arcLen);
     segs.push({ t, entry, exit, len, cumStart: cum });
     cum += len;
   }
@@ -1609,8 +1841,12 @@ function routePoint(d) {
   for (const s of route.segs) { if (d >= s.cumStart) seg = s; else break; }
   const p = (d - seg.cumStart) / seg.len;
   const cx = BOARD_X + seg.t.x * TILE + h, cy = BOARD_Y + seg.t.y * TILE + h;
+  if (seg.exit === -2) { // into a portal mouth: entry edge -> center
+    const en = { x: cx + DX[seg.entry] * h, y: cy + DY[seg.entry] * h };
+    return { x: en.x + (cx - en.x) * p, y: en.y + (cy - en.y) * p };
+  }
   const ex = { x: cx + DX[seg.exit] * h, y: cy + DY[seg.exit] * h };
-  if (seg.entry === -1) { // out of the den: center -> exit edge
+  if (seg.entry === -1) { // out of the den or a portal: center -> exit edge
     return { x: cx + (ex.x - cx) * p, y: cy + (ex.y - cy) * p };
   }
   const en = { x: cx + DX[seg.entry] * h, y: cy + DY[seg.entry] * h };
@@ -1668,11 +1904,15 @@ function drawTrail() {
   clipBoard();
   ctx.beginPath();
   const step = TILE / 8;
-  const p0 = routePoint(0);
-  ctx.moveTo(p0.x, p0.y);
-  for (let d = step; d < head; d += step) { const p = routePoint(d); ctx.lineTo(p.x, p.y); }
-  const pe = routePoint(head);
-  ctx.lineTo(pe.x, pe.y);
+  let prev = routePoint(0);
+  ctx.moveTo(prev.x, prev.y);
+  for (let d = step; d <= head; d += step) {
+    const p = d + step > head ? routePoint(head) : routePoint(d);
+    // a jump longer than a tile is the wormhole: lift the pen
+    if (Math.hypot(p.x - prev.x, p.y - prev.y) > TILE * 1.2) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+    prev = p;
+  }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = TILE * (0.19 + 0.05 * ignite);
@@ -1784,11 +2024,22 @@ function exitDistances() {
       const nb = tiles[ny][nx];
       if (!dist.has(nb) && edgesOf(nb)[(d + 2) % 4]) { dist.set(nb, dist.get(t) + 1); q.push(nb); }
     }
+    if (t.portalId) {
+      const tw = portalTwin(t);
+      if (tw && !dist.has(tw)) { dist.set(tw, dist.get(t) + 1); q.push(tw); }
+    }
   }
   return dist;
 }
 
 function chooseExit(t, entry) {
+  if (t.type === 'portal') {
+    if (entry === -1) { // just emerged from the wormhole: leave through the mouth
+      const e = edgesOf(t);
+      for (let d = 0; d < 4; d++) if (e[d]) return d;
+    }
+    return -2; // entered through the mouth: dive into the wormhole
+  }
   const e = edgesOf(t);
   const cands = [];
   for (let d = 0; d < 4; d++) if (d !== entry && e[d]) cands.push(d);
@@ -1811,13 +2062,13 @@ function chooseExit(t, entry) {
 
 function appendSeg(t, entry) {
   const exit = chooseExit(t, entry);
-  const len = entry === -1 ? TILE / 2 : (exit === (entry + 2) % 4 ? TILE : Math.PI * TILE / 4);
+  const len = (entry === -1 || exit === -2) ? TILE / 2 : (exit === (entry + 2) % 4 ? TILE : Math.PI * TILE / 4);
   route.segs.push({ t, entry, exit, len, cumStart: route.total });
   route.total += len;
   const h = TILE / 2;
-  route.runoffDir = exit;
-  route.endX = BOARD_X + t.x * TILE + h + DX[exit] * h;
-  route.endY = BOARD_Y + t.y * TILE + h + DY[exit] * h;
+  route.runoffDir = exit >= 0 ? exit : 1; // runoff only matters after the exit tile
+  route.endX = BOARD_X + t.x * TILE + h + (exit >= 0 ? DX[exit] * h : 0);
+  route.endY = BOARD_Y + t.y * TILE + h + (exit >= 0 ? DY[exit] * h : 0);
 }
 
 function initLiveRun() {
@@ -1854,6 +2105,13 @@ function advanceLive(step) {
     if (last.t.type === 'exit') { // heading off the board
       if (snakeDist >= route.total + bodyLen + TILE * 0.3) { phase = 'escaped'; escapedAt = renderTime; }
       return;
+    }
+    if (last.exit === -2) { // wormhole: surface at the twin portal
+      const tw = portalTwin(last.t);
+      appendSeg(tw, -1);
+      bumped = false;
+      bumpElapsed = 0;
+      continue;
     }
     const d = last.exit;
     const nx = last.t.x + DX[d], ny = last.t.y + DY[d];
