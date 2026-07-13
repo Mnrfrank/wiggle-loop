@@ -49,6 +49,6 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] V2-1 Snake feel — den emergence (no body left in den), exit whip, per-tile clear pop + rising pentatonic trail note, rest pads (snake coils ≤6 s on long routes, tap to resume)
 - [x] V2-2 Star choice — 2–3 shortcut chords per level; each skippable segment carries 1–2 stars so routes exist for 0/1/2/3 stars
 - [x] V2-3 Mode split — all-Live campaign + swipeable Zen page (no stars)
-- [ ] V2-4 Scale — 500 levels, mechanic ladder (rest pads, portals, key chains, one-way networks, cross mazes, combo finales), 20 paintings, scrollable gallery
+- [x] V2-4 Scale — 500 levels, mechanic ladder (rest pads, portals, key chains, one-way networks, cross mazes, combo finales), 20 paintings, scrollable gallery
 - [ ] V2-5 Atmosphere — procedural ambient music (3 tracks + off, user-selectable), signpost/critter obstacles replacing plain rocks
 - [ ] V2-6 Verification — automated full-escape run of all 500 levels, difficulty tuning, docs + CLAUDE.md facts update
