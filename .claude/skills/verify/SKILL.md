@@ -49,6 +49,17 @@ await page.goto('file:///home/user/wiggle-loop/index.html');
 5. Resize mid-game (small portrait + landscape) → letterboxed, no crash.
 6. Screenshot initial + solved states and inspect them visually.
 
+## The 500-escape battery (v2-6)
+
+`scratchpad` script pattern (see git history for `run500.mjs`): for each level,
+close every shortcut chord (rotate the tee at `path[dt.bi]` so its closed edge
+faces `path[dt.ri]`), solve the rest, `setSpeed(4000)`, poll and call
+`WIGGLE.wake()` whenever `resting()` (else rest pads add 6 s each), and assert
+`escaped` with `stars === 3`. If stars come up short, retry once after
+"quieting": rotate any free decoy that faces a closed tee's newly-opened 4th
+edge (a player chasing 3★ would do the same). Run in chunks of 100 (~5 min
+each). Re-run the battery after ANY generator or speed change.
+
 ## Gotchas
 
 - Headless shell path includes the version dir (`chromium_headless_shell-1194`); `ls /opt/pw-browsers` if it changed.

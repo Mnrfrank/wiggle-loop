@@ -240,7 +240,7 @@ function tryGenerate(chapter, li, rnd, relax) {
   // Portal chapters split the route into two disjoint walks joined by a
   // wormhole: path[pb] is portal A, path[pb+1] is portal B (v2-4).
   const cap = g >= 7 ? 0.18 : 0.22; // big boards: keep walks findable
-  const relaxF = relax >= 2 ? 0.7 : relax === 1 ? 0.8 : 1;
+  const relaxF = relax >= 3 ? 0.6 : relax === 2 ? 0.7 : relax === 1 ? 0.8 : 1;
   const minLen = Math.max(2 * g - 2,
     Math.round(g * g * (0.32 + cap * li / (LEVELS_PER_CHAPTER - 1)) * relaxF));
   let path = null, pb = -1;
@@ -298,15 +298,37 @@ function tryGenerate(chapter, li, rnd, relax) {
     }
     cands = shuffled(rnd, cands);
     if (spec.keys || spec.oneways) cands.sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]));
+    // fairness guard: when a chord tee is closed its 4th edge opens; that
+    // direction must never face another route cell, or the accidental link
+    // creates a star-skipping shortcut the player cannot rotate away
+    const extraOk = (ti, otherI) => {
+      const cell = path[ti];
+      const chordD = dirBetween(cell, path[otherI]);
+      const prevD = dirBetween(cell, path[ti - 1]);
+      const nextD = dirBetween(cell, path[ti + 1]);
+      const extra = 6 - prevD - nextD - chordD;
+      const nx = cell[0] + DX[extra], ny = cell[1] + DY[extra];
+      if (nx < 0 || ny < 0 || nx >= g || ny >= g) return true; // board edge
+      const nk = nx + ',' + ny;
+      if (!edges.has(nk)) return true; // decoys/rocks: the player can rotate or ignore them
+      return !edges.get(nk).has((extra + 2) % 4); // route cell is fine only if it never faces back
+    };
+    const teeCells = []; // endpoints of accepted chords
+    const nearTee = (c) => teeCells.some((tc) => Math.abs(tc[0] - c[0]) + Math.abs(tc[1] - c[1]) === 1);
     for (const [i, j] of cands) {
       if (detours.length >= wanted) break;
       if (detours.some((dt) => i <= dt.ri && dt.bi <= j)) continue; // disjoint segments
       if (pb >= 0 && i <= pb + 1 && j > pb) continue; // never shortcut across the wormhole
       if (edges.get(key(path[i])).size !== 2 || edges.get(key(path[j])).size !== 2) continue;
+      if (!extraOk(i, j) || !extraOk(j, i)) continue;
+      // tees of different chords must never touch: when both are closed,
+      // their newly-opened 4th edges could link and skip a star segment
+      if (nearTee(path[i]) || nearTee(path[j])) continue;
       const d = dirBetween(path[i], path[j]);
       edges.get(key(path[i])).add(d);
       edges.get(key(path[j])).add((d + 2) % 4);
       detours.push({ bi: i, ri: j, cells: path.slice(i + 1, j), stars: 0 });
+      teeCells.push(path[i], path[j]);
     }
     if (detours.length < 2) return null; // choice requires at least two shortcuts
   }
@@ -468,8 +490,9 @@ const levelCache = [];
 function getLevel(index) {
   if (levelCache[index]) return levelCache[index];
   const chapter = Math.floor(index / LEVELS_PER_CHAPTER), li = index % LEVELS_PER_CHAPTER;
-  for (let attempt = 0; attempt < 240; attempt++) {
-    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729), attempt > 90 ? 2 : attempt > 30 ? 1 : 0);
+  for (let attempt = 0; attempt < 360; attempt++) {
+    const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729),
+      attempt > 180 ? 3 : attempt > 90 ? 2 : attempt > 30 ? 1 : 0);
     if (def) { levelCache[index] = def; return def; }
   }
   throw new Error('level generation failed for index ' + index);
@@ -2654,6 +2677,7 @@ window.WIGGLE = {
   wins: () => totalWins,
   isPaused: () => paused,
   musicState: () => Music.state(),
+  wake() { resting = false; }, // verification harness: skip rest-pad waits
   applyHint,
   buttons: () => uiButtons.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 })),
   stars: () => starsCollected,
