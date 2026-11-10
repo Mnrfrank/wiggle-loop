@@ -12,7 +12,8 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - Verified difficulty model (V2-6): pressure = par·0.65 s ÷ (route·speed + pads·6 s + grace); measured medians ramp 0.30 (ch1) → 0.60 (ch20), max 0.70 — never retune speeds without re-running the 500-escape battery.
 - Stars: exactly 3 per level, on optional detours from Ch 2 on (Ch 1 puts them on the main path to teach). Stars earned = pickups the snake actually crosses.
 - The reveal: snake paints its trail onto crossed tiles; on escape the route ignites as a fragment of the chapter painting (gallery assembles level-by-level). Snake skins change trail colour, so cosmetics change the paintings.
-- Levels are deterministic from seed (backwards generation, plan §7); finale levels are hand-authored picture paths.
+- Levels are deterministic from seed (backwards generation, plan §7). Finales (each chapter's level 25) are shape-guided picture routes: the painting is rasterized onto the grid (`pictureMapper` 'fill' then 'fit'), the route walker prefers those cells, the best of N valid candidates by coverage/precision wins, and the same mapping draws a dashed ghost under the tiles. Search budgets are attempt COUNTS, never time — levels must be identical on every device.
+- Skins: 4 unlock by total stars (0/60/180/400), 2 premium via `IAP.purchase(sku, onGrant)`; the equipped skin's trail colour paints the trail, ignition confetti and gallery paintings.
 - Monetization rules: rewarded video = hint / slow-mo (50 % speed, 10 s) / rescue at grace bump / skip after 3 fails. Interstitials only after every 3rd win, ≥90 s apart, never after a fail. IAP: Remove Ads $2.99, skin packs $0.99–1.99, hint bundles.
 - Colour-blind safe: connection state communicated by glow and shape, never hue alone.
 

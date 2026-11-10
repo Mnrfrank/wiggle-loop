@@ -158,14 +158,22 @@ function rotDistance(type, from, to) {
 }
 
 // randomized self-avoiding DFS walk from A to B; blocked cells excluded
-function findWalk(g, from, to, minLen, blocked, rnd) {
+// prefer (optional Set of 'x,y'): cells explored first, so finale routes
+// hug the chapter painting. All directions are still tried, so a
+// solvable route is never lost.
+function findWalk(g, from, to, minLen, blocked, rnd, prefer) {
   const seen = new Set([from[0] + ',' + from[1]]);
   const path = [from];
   let expansions = 0;
   function dfs(cell) {
     if (++expansions > 4000) return false;
     if (cell[0] === to[0] && cell[1] === to[1]) return path.length >= minLen;
-    for (const d of shuffled(rnd, [0, 1, 2, 3])) {
+    let dirs = shuffled(rnd, [0, 1, 2, 3]);
+    if (prefer) {
+      const inP = (d) => (prefer.has((cell[0] + DX[d]) + ',' + (cell[1] + DY[d])) ? 0 : 1);
+      dirs = dirs.sort((a, b) => inP(a) - inP(b)); // stable: random order within each group
+    }
+    for (const d of dirs) {
       const nx = cell[0] + DX[d], ny = cell[1] + DY[d];
       const k = nx + ',' + ny;
       if (nx < 0 || ny < 0 || nx >= g || ny >= g || seen.has(k) || blocked.has(k)) continue;
@@ -218,18 +226,27 @@ function defDenConnected(def) {
   return false;
 }
 
-function tryGenerate(chapter, li, rnd, relax) {
+function tryGenerate(chapter, li, rnd, relax, pic) {
   const spec = CHAPTERS[chapter];
   const g = spec.grid;
   const key = (c) => c[0] + ',' + c[1];
 
-  // 1. exit on the border (arrow out), den far away
+  // 1. exit on the border (arrow out), den far away. Picture finales put
+  // both on the painting so the route can trace it end to end.
   const border = [];
   for (let i = 0; i < g; i++) border.push([i, 0, 0], [g - 1, i, 1], [i, g - 1, 2], [0, i, 3]);
-  const [ex, ey, outDir] = border[randInt(rnd, border.length)];
+  let exPick = border[randInt(rnd, border.length)];
+  const picCells = pic ? [...pic].map((k) => k.split(',').map(Number)) : null;
+  if (pic) {
+    const distTo = (b) => Math.min(...picCells.map((c) => Math.abs(c[0] - b[0]) + Math.abs(c[1] - b[1])));
+    const best = Math.min(...border.map(distTo));
+    const near = border.filter((b) => distTo(b) === best);
+    exPick = near[randInt(rnd, near.length)];
+  }
+  const [ex, ey, outDir] = exPick;
   let den = null;
   for (let i = 0; i < 30 && !den; i++) {
-    const c = [randInt(rnd, g), randInt(rnd, g)];
+    const c = pic ? picCells[randInt(rnd, picCells.length)] : [randInt(rnd, g), randInt(rnd, g)];
     if (Math.abs(c[0] - ex) + Math.abs(c[1] - ey) >= g - 1) den = c;
   }
   if (!den) return null;
@@ -252,16 +269,16 @@ function tryGenerate(chapter, li, rnd, relax) {
       if ((p1[0] === ex && p1[1] === ey) || (p2[0] === ex && p2[1] === ey)) continue;
       if ((p1[0] === den[0] && p1[1] === den[1]) || (p2[0] === den[0] && p2[1] === den[1])) continue;
       const half = Math.max(g - 1, Math.round(minLen / 2));
-      const w1 = findWalk(g, den, p1, half, new Set([ex + ',' + ey, key(p2)]), rnd);
+      const w1 = findWalk(g, den, p1, half, new Set([ex + ',' + ey, key(p2)]), rnd, pic);
       if (!w1) continue;
-      const w2 = findWalk(g, p2, [ex, ey], half, new Set(w1.map(key)), rnd);
+      const w2 = findWalk(g, p2, [ex, ey], half, new Set(w1.map(key)), rnd, pic);
       if (!w2) continue;
       path = w1.concat(w2);
       pb = w1.length - 1;
     }
     if (!path) return null;
   } else {
-    path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd);
+    path = findWalk(g, den, [ex, ey], minLen, new Set(), rnd, pic);
     if (!path) return null;
   }
   const onPath = new Set(path.map(key));
@@ -451,10 +468,12 @@ function tryGenerate(chapter, li, rnd, relax) {
 
   const def = {
     chapter: chapter + 1, level: li + 1, mode: spec.mode, grid: g, speed: spec.speed,
-    title: `CHAPTER ${chapter + 1}  ·  LEVEL ${li + 1}  ·  ${spec.mode.toUpperCase()}`,
-    hints: spec.hints, painting: spec.painting,
+    title: pic ? `CHAPTER ${chapter + 1}  ·  FINALE  ·  ${spec.mode.toUpperCase()}`
+      : `CHAPTER ${chapter + 1}  ·  LEVEL ${li + 1}  ·  ${spec.mode.toUpperCase()}`,
+    hints: pic ? ['Finale: your route draws the ' + spec.painting + '!', 'Follow the ghost picture under the tiles'] : spec.hints,
+    painting: spec.painting,
     den: { x: den[0], y: den[1] }, exit: { x: ex, y: ey },
-    rows, meta: { path, detours, portalBoundary: pb },
+    rows, meta: { path, detours, portalBoundary: pb, picture: !!pic },
   };
 
   // 9. scramble + validator (plan section 7 step 4)
@@ -487,9 +506,81 @@ function dirBetween(a, b) {
 }
 
 const levelCache = [];
+// ===== POLISH 3: FINALE PICTURE ROUTES =====
+// A chapter's 25th level rasterizes its painting onto the grid; the route
+// walker prefers those cells, and the best of several valid candidates
+// (coverage + precision against the picture) becomes the finale.
+const PICTURE_PAD = 0.9; // painting spans 90% of the board (also used for the ghost overlay)
+// shared painting -> unit-square mapping: each axis is stretched to fill
+// the board, so flat shapes (Fish) still become traceable rings; the ghost
+// overlay uses the SAME mapping so picture and route line up exactly
+// mode 'fill' stretches each axis; mode 'fit' keeps the painting's proportions
+function pictureMapper(name, mode) {
+  const pts = PAINTING_PTS[name].filter(Boolean);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  let sx = x1 - x0 || 1, sy = y1 - y0 || 1, ox = 0, oy = 0;
+  if (mode === 'fit') { // uniform scale, centered
+    const s = Math.max(sx, sy);
+    ox = (s - sx) / 2; oy = (s - sy) / 2; sx = sy = s;
+  }
+  const m = (1 - PICTURE_PAD) / 2;
+  return (p) => [m + PICTURE_PAD * (p[0] - x0 + ox) / sx, m + PICTURE_PAD * (p[1] - y0 + oy) / sy];
+}
+function paintingCells(name, g, mode) {
+  const pts = PAINTING_PTS[name], cells = new Set(), map = pictureMapper(name, mode);
+  const cell = (p) => {
+    const [u, v] = map(p);
+    const x = Math.max(0, Math.min(g - 1, Math.floor(u * g)));
+    const y = Math.max(0, Math.min(g - 1, Math.floor(v * g)));
+    return x + ',' + y;
+  };
+  for (let i = 1; i < pts.length; i++) {
+    if (!pts[i] || !pts[i - 1]) continue;
+    for (let s = 0; s <= 1; s += 0.05) {
+      cells.add(cell([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * s, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * s]));
+    }
+  }
+  return cells;
+}
+
+function pictureScore(def, pic) {
+  const onPic = def.meta.path.filter(([x, y]) => pic.has(x + ',' + y)).length;
+  return 0.6 * onPic / pic.size + 0.4 * onPic / def.meta.path.length;
+}
+
+// generate a level in the background (menus showing it as next-to-play)
+const prewarmQueued = new Set();
+function prewarm(index) {
+  if (levelCache[index] || prewarmQueued.has(index)) return;
+  prewarmQueued.add(index);
+  setTimeout(() => { try { getLevel(index); } catch (e) { /* generated again on open */ } }, 250);
+}
+
 function getLevel(index) {
   if (levelCache[index]) return levelCache[index];
   const chapter = Math.floor(index / LEVELS_PER_CHAPTER), li = index % LEVELS_PER_CHAPTER;
+  if (li === LEVELS_PER_CHAPTER - 1) { // finale: trace the chapter painting
+    const g = CHAPTERS[chapter].grid;
+    // count-based budgets keep finales deterministic on every device:
+    // small boards are cheap (search wide), big boards keep fewer candidates
+    const maxAttempts = g <= 5 ? 2000 : 400, want = g >= 7 ? 3 : 5;
+    for (const mode of ['fill', 'fit']) { // stretched first, then natural proportions
+      const pic = paintingCells(CHAPTERS[chapter].painting, g, mode);
+      let best = null, found = 0;
+      for (let attempt = 0; attempt < maxAttempts && found < want; attempt++) {
+        const def = tryGenerate(chapter, li, mulberry32(7 + index * 7919 + attempt * 104729),
+          attempt > maxAttempts / 2 ? 3 : attempt > maxAttempts * 0.3 ? 2 : attempt > maxAttempts * 0.1 ? 1 : 0, pic);
+        if (!def) continue;
+        found++;
+        def.meta.pictureScore = pictureScore(def, pic);
+        def.meta.picMode = mode;
+        if (!best || def.meta.pictureScore > best.meta.pictureScore) best = def;
+      }
+      if (best) { levelCache[index] = best; return best; }
+    }
+    // no picture route found: fall through to a normal level (never fails)
+  }
   for (let attempt = 0; attempt < 360; attempt++) {
     const def = tryGenerate(chapter, li, mulberry32(1 + index * 7919 + attempt * 104729),
       attempt > 180 ? 3 : attempt > 90 ? 2 : attempt > 30 ? 1 : 0);
@@ -731,10 +822,36 @@ let progress = Save.load() || freshProgress();
 if (!progress.settings.music) progress.settings.music = 'drift'; // saves from before v2-5
 
 function onLevelComplete() {
+  const before = new Set(SKINS.filter(skinUnlocked).map((s) => s.id));
   const best = progress.stars[levelIndex];
   if (best === undefined || starsCollected > best) progress.stars[levelIndex] = starsCollected;
   progress.unlocked = Math.min(LEVEL_COUNT, Math.max(progress.unlocked, levelIndex + 2));
   Save.save(progress);
+  // a star milestone just unlocked a skin: announce it on the win banner
+  // (diff the sets: list order lies once premium skins are owned)
+  const fresh = SKINS.filter((s) => skinUnlocked(s) && !before.has(s.id));
+  if (fresh.length) skinToast = { name: fresh[fresh.length - 1].name, born: renderTime };
+}
+
+// ===== POLISH 3: SNAKE SKINS =====
+// Trail colour follows the skin, so cosmetics visibly change the paintings.
+// Star skins unlock by total stars; premium skins go through the IAP stub.
+const SKINS = [
+  { id: 'meadow', name: 'Meadow', body: '#7ee787', head: '#9ff2a5', trail: '#7ee787', stars: 0 },
+  { id: 'ember', name: 'Ember', body: '#ff8a5b', head: '#ffb38f', trail: '#ff7a45', stars: 60 },
+  { id: 'ocean', name: 'Ocean', body: '#5bc0ff', head: '#9ad9ff', trail: '#4fb3ff', stars: 180 },
+  { id: 'candy', name: 'Candy', body: '#ff7ad9', head: '#ffb0ea', trail: '#ff6fd2', stars: 400 },
+  { id: 'aurora', name: 'Aurora', body: '#b98cff', head: '#d6bdff', trail: '#a77bff', sku: 'skin_aurora', price: '$0.99' },
+  { id: 'gilded', name: 'Gilded', body: '#ffd166', head: '#ffe6a3', trail: '#ffc43d', sku: 'skin_gilded', price: '$1.99' },
+];
+let skinToast = null;
+const totalStars = () => Object.values(progress.stars).reduce((a, b) => a + b, 0);
+function skinUnlocked(s) {
+  return s.sku ? (progress.owned || []).includes(s.id) : totalStars() >= s.stars;
+}
+function currentSkin() {
+  const s = SKINS.find((k) => k.id === progress.skin);
+  return s && skinUnlocked(s) ? s : SKINS[0];
 }
 
 const chapterDone = (c) => {
@@ -895,7 +1012,7 @@ function drawPainting(name, cx, cy, size, fraction, ignite) {
         budget = 0;
       }
     }
-    glowStroke(ignite ? C.exit : C.den, size * 0.06, ignite ? 0.3 + 0.08 * Math.sin(renderTime / 220) : 0.2);
+    glowStroke(ignite ? C.exit : trailColor(), size * 0.06, ignite ? 0.3 + 0.08 * Math.sin(renderTime / 220) : 0.2);
   }
   ctx.restore();
 }
@@ -998,13 +1115,16 @@ function drawTitle() {
   const next = Math.min(progress.unlocked - 1, LEVEL_COUNT - 1);
   const resumable = progress.unlocked > 1 && progress.stars[next] === undefined;
   if (resumable) {
+    prewarm(next);
     const c = Math.floor(next / LEVELS_PER_CHAPTER), l = next % LEVELS_PER_CHAPTER + 1;
     drawTextButton('continue', 'CONTINUE  ·  ' + (c + 1) + '-' + l, DESIGN_W / 2, 1360, 600, 140, () => startLevel(next, false), true);
     drawTextButton('play', 'CHAPTERS', DESIGN_W / 2, 1530, 460, 120, () => { screen = 'gallery'; });
-    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1680, 460, 120, () => { screen = 'settings'; });
+    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2 - 160, 1680, 300, 110, () => { screen = 'settings'; });
+    drawTextButton('skins', 'SKINS', DESIGN_W / 2 + 160, 1680, 300, 110, () => { screen = 'skins'; });
   } else {
     drawTextButton('play', 'PLAY', DESIGN_W / 2, 1400, 460, 140, () => { screen = 'gallery'; }, true);
-    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1580, 460, 120, () => { screen = 'settings'; });
+    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2 - 160, 1580, 300, 110, () => { screen = 'settings'; });
+    drawTextButton('skins', 'SKINS', DESIGN_W / 2 + 160, 1580, 300, 110, () => { screen = 'skins'; });
   }
 }
 
@@ -1148,6 +1268,7 @@ function drawLevelSelect() {
     ctx.fillStyle = unlocked ? '#1e2749' : '#141b39';
     ctx.fill();
     const isNext = unlocked && best === undefined && idx === progress.unlocked - 1 && !selectZen;
+    if (isNext) prewarm(idx);
     ctx.strokeStyle = isNext ? C.exit : best !== undefined ? C.pathOn : C.tileEdge;
     ctx.lineWidth = isNext ? 5 + 2 * Math.sin(renderTime / 220) : 3; // the level to play next pulses
     ctx.stroke();
@@ -1161,6 +1282,67 @@ function drawLevelSelect() {
       drawLockGlyph(x + 85, y + 112, 40);
     }
   }
+}
+
+// skins screen: preview each snake + its trail, equip / unlock / buy
+function drawSkins() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = C.text;
+  ctx.font = '800 72px system-ui, sans-serif';
+  ctx.fillText('SNAKE SKINS', DESIGN_W / 2, 200);
+  drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
+  ctx.fillStyle = C.sub;
+  ctx.font = '500 40px system-ui, sans-serif';
+  ctx.fillText('★ ' + totalStars() + ' stars  ·  the trail colour paints your gallery', DESIGN_W / 2, 280);
+  const cur = currentSkin();
+  SKINS.forEach((sk, i) => {
+    const x = 70 + (i % 2) * 480, y = 360 + Math.floor(i / 2) * 450;
+    const open = skinUnlocked(sk), on = cur.id === sk.id;
+    rr(x, y, 460, 420, 32);
+    ctx.fillStyle = on ? '#1d2c52' : '#18204a';
+    ctx.fill();
+    ctx.strokeStyle = on ? sk.trail : C.tileEdge;
+    ctx.lineWidth = on ? 6 : 3;
+    ctx.stroke();
+    // preview: a wavy trail with the snake gliding along it
+    const wave = (u) => [x + 60 + u * 340, y + 150 + Math.sin(u * Math.PI * 2 + renderTime / 600) * 40];
+    ctx.save();
+    ctx.globalAlpha = open ? 1 : 0.35;
+    ctx.beginPath();
+    for (let u = 0; u <= 1.001; u += 0.05) { const [px, py] = wave(u); if (u === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+    ctx.lineCap = 'round';
+    glowStroke(sk.trail, 18, 0.3);
+    for (let k = 14; k >= 0; k--) {
+      const [px, py] = wave(0.45 + k * -0.03 + 0.42);
+      ctx.beginPath();
+      ctx.arc(px, py, 10 + (14 - k) * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = k === 0 ? sk.head : sk.body;
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = C.text;
+    ctx.font = '700 50px system-ui, sans-serif';
+    ctx.fillText(sk.name, x + 230, y + 280);
+    ctx.font = '600 36px system-ui, sans-serif';
+    let label;
+    if (on) { label = 'EQUIPPED'; ctx.fillStyle = sk.trail; }
+    else if (open) { label = 'tap to equip'; ctx.fillStyle = C.sub; }
+    else if (sk.sku) { label = 'unlock  ·  ' + sk.price; ctx.fillStyle = C.exit; }
+    else { label = '★ ' + sk.stars + ' stars  (' + (sk.stars - totalStars()) + ' to go)'; ctx.fillStyle = C.sub; }
+    ctx.fillText(label, x + 230, y + 350);
+    if (!open && !sk.sku) drawLockGlyph(x + 400, y + 60, 34);
+    button('skin-' + sk.id, x, y, 460, 420, () => {
+      if (skinUnlocked(sk)) { progress.skin = sk.id; Save.save(progress); }
+      else if (sk.sku) {
+        IAP.purchase(sk.sku, () => {
+          progress.owned = (progress.owned || []).concat(sk.id);
+          progress.skin = sk.id;
+          Save.save(progress);
+        });
+      }
+    });
+  });
 }
 
 function drawSettings() {
@@ -1248,6 +1430,7 @@ function drawMenus() {
   else if (screen === 'zen') drawZen();
   else if (screen === 'levels') drawLevelSelect();
   else if (screen === 'settings') drawSettings();
+  else if (screen === 'skins') drawSkins();
 }
 
 // ===== MODULE 6: STUBS + JUICE =====
@@ -1271,7 +1454,12 @@ const Ads = {
 
 const IAP = {
   enabled: false,
-  purchase(sku) { console.log('[IAP stub] purchase requested:', sku); },
+  // dev stub: logs and grants immediately (like the Ads stub); Play Billing
+  // replaces this at release and calls onGrant only after a real purchase
+  purchase(sku, onGrant) {
+    console.log('[IAP stub] purchase requested:', sku);
+    if (onGrant) onGrant();
+  },
   restore() { console.log('[IAP stub] restore purchases'); },
 };
 
@@ -1498,10 +1686,10 @@ function escapeJuice() {
   Sfx.win();
   haptic(25);
   shake(7, 220);
-  spawnBurst(route.endX, route.endY, [C.den, C.exit, '#ffffff', C.pathOn], 70, 9); // confetti in trail colour (plan section 8)
+  spawnBurst(route.endX, route.endY, [trailColor(), C.exit, '#ffffff', C.pathOn], 70, 9); // confetti in trail colour (plan section 8)
   for (const f of [0.25, 0.5, 0.75]) {
     const p = routePoint(route.total * f);
-    spawnBurst(p.x, p.y, [C.den, C.exit], 14, 5);
+    spawnBurst(p.x, p.y, [trailColor(), C.exit], 14, 5);
   }
 }
 
@@ -1969,7 +2157,33 @@ function bakeBoardLayer() {
   ctx.fillStyle = C.panel;
   ctx.fill();
   for (const row of tiles) for (const t of row) drawTileBase(t, true);
+  if (level.meta && level.meta.picture) drawPictureGhost(level.painting, level.meta.picMode);
   ctx = mainCtx;
+}
+
+// finale levels: the chapter painting as a dashed ghost the route traces
+function drawPictureGhost(name, mode) {
+  const pts = PAINTING_PTS[name];
+  if (!pts) return;
+  const map = pictureMapper(name, mode);
+  ctx.save();
+  ctx.beginPath();
+  let pen = false;
+  for (const p of pts) {
+    if (!p) { pen = false; continue; }
+    const [u, v] = map(p);
+    const x = BOARD_X + u * BOARD_PX, y = BOARD_Y + v * BOARD_PX;
+    if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    pen = true;
+  }
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([26, 20]);
+  ctx.globalCompositeOperation = 'lighter'; // additive: a luminous ghost, not a muddy one
+  ctx.strokeStyle = 'rgba(255,209,102,0.2)';
+  ctx.lineWidth = TILE * 0.13;
+  ctx.stroke();
+  ctx.restore();
 }
 
 // ox/oy = design-space screen-shake offset applied to the whole game view
@@ -2536,7 +2750,7 @@ function drawTrail() {
     const w = route.total * easeOutCubic(Math.min(1, t));
     if (w > 0) {
       traceRoute(w);
-      glowStroke(C.exit, TILE * 0.24, 0.4 + (t >= 1 ? 0.07 * Math.sin(renderTime / 180) : 0));
+      glowStroke(igniteColor(), TILE * 0.24, 0.4 + (t >= 1 ? 0.07 * Math.sin(renderTime / 180) : 0));
       if (t < 1) { // bright wavefront
         const f = routePoint(w);
         ctx.drawImage(glowSprite, f.x - TILE * 0.5, f.y - TILE * 0.5, TILE, TILE);
@@ -2547,9 +2761,10 @@ function drawTrail() {
 }
 
 // trail/body colours follow the equipped snake skin (cosmetics change the paintings)
-function trailColor() { return C.den; }
-function skinBody() { return C.den; }
-function skinHead() { return '#9ff2a5'; }
+function trailColor() { return currentSkin().trail; }
+function skinBody() { return currentSkin().body; }
+function skinHead() { return currentSkin().head; }
+function igniteColor() { return currentSkin().id === 'gilded' ? '#fff3cf' : C.exit; } // gold-on-gold needs a paler ignition
 
 function drawSnake() {
   if (!route || (phase !== 'run' && phase !== 'failed')) return;
@@ -2793,7 +3008,7 @@ function markCleared() {
     if (!s.t.clearedAt) {
       s.t.clearedAt = renderTime;
       Sfx.note(clearedCount++);
-      spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.den, '#ffffff'], 5, 3);
+      spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [trailColor(), '#ffffff'], 5, 3);
     }
   }
 }
@@ -2861,6 +3076,15 @@ function drawEndUI() {
   ctx.font = '500 40px system-ui, sans-serif';
   ctx.fillText(sub, tx, won ? 1820 : 1705);
   ctx.restore();
+  if (won && skinToast && renderTime - skinToast.born < 6000) { // milestone unlock ribbon
+    rr(DESIGN_W / 2 - 300, 1522, 600, 68, 34);
+    ctx.fillStyle = C.exit;
+    ctx.fill();
+    ctx.fillStyle = '#1a1300';
+    ctx.font = '800 36px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('NEW SKIN UNLOCKED: ' + skinToast.name.toUpperCase(), DESIGN_W / 2, 1557);
+  }
   if (phase === 'failed') {
     // rewarded rescue revives at the grace bump; skip offered after 3 fails
     const twoButtons = failsThisLevel >= 3;
@@ -3007,6 +3231,10 @@ function update(step) {
     paintBefore = chapterDone(ch);
     if (!zenPlay) onLevelComplete(); // zen replays award nothing (v2 decision)
     paintAfter = chapterDone(ch);
+    // prewarm: build the next level while the win banner plays, so opening
+    // it (even a picture finale on 8x8) never stalls on a slow phone
+    const nextIdx = levelIndex + 1;
+    if (nextIdx < LEVEL_COUNT && !levelCache[nextIdx]) setTimeout(() => { try { getLevel(nextIdx); } catch (e) { /* generated again on open */ } }, 350);
     escapeJuice();
   }
   if (phase === 'build') {
@@ -3079,6 +3307,10 @@ window.WIGGLE = {
   isPaused: () => paused,
   musicState: () => Music.state(),
   wake() { resting = false; }, // verification harness: skip rest-pad waits
+  skin: () => currentSkin().id,
+  totalStars: () => totalStars(),
+  cached: (i) => !!levelCache[i],
+  toast: () => (skinToast ? skinToast.name : null),
   fx: () => ({ ripples: ripples.length, callouts: callouts.map((c) => c.text), flyers: flyers.length, starsShown, combo: comboCount, shaking: renderTime < shakeUntil, celebrate: !!celebrate, coached: !!progress.coached }),
   renderScale: () => renderScale,
   lowFx: () => lowFx,
