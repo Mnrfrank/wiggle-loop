@@ -59,4 +59,4 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] P-1 Performance + bugs — blur-free renderer, baked board layer, adaptive governor (6 → 58 fps on a 6×-throttled phone); backgrounding auto-pause, long-press callout, stray-finger, slow-mo-while-paused, zen-hint and key/gate-pair fixes
 - [x] P-2 UI + fun — ignition wave, star flyers, combos, ripples, shake, idle den snake, bottom-strip banners with painting progress, CONTINUE, coach, chapter celebration
 - [x] P-3 Known gaps — shape-guided picture finales (all 20 trace their painting) + six snake skins
-- [ ] P-4 Every level — two-run battery per level (3★ route + lazy all-shortcuts route), docs
+- [x] P-4 Every level — two-run battery per level (3★ route + lazy all-shortcuts route): 500/500 pass, pressure ceiling still 0.70, docs
