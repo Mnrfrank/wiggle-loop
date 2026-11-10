@@ -27,7 +27,7 @@ const LONGPRESS_MS = 400;                 // hold for counter-clockwise
 const STEP = 1000 / 60;                   // fixed logic step
 const ZEN_TILES_PER_S = 3;                // zen run speed (live speeds come in module 3)
 const RUN_DELAY_MS = 400;                 // beat between route closing and the snake going
-const IGNITE_MS = 900;                    // route ignition ramp after escape
+const IGNITE_MS = 1300;                   // ignition wave den -> exit after escape
 const GRACE_MS = 1500;                    // live mode: grace bump at a dead edge (never break)
 const REST_MS = 6000;                     // v2: snake coils on a rest pad, tap to resume early
 
@@ -602,6 +602,7 @@ function loadLevel(def) {
   if (levelIndex !== failTrackIndex) { failsThisLevel = 0; failTrackIndex = levelIndex; } // survive retries only
   boardLayer = null; // re-bake static tiles for this board
   routeCursor = 0;
+  resetFx();
   dynamicBaseTiles = [];
   for (const row of tiles) for (const t of row) {
     if (t.rest || (t.type === 'rock' && t.obV === 2)) dynamicBaseTiles.push(t);
@@ -663,18 +664,16 @@ function recompute(feedback) {
     }
   }
   if (feedback) {
-    let fresh = 0;
+    let fresh = 0, fx = 0, fy = 0;
     for (const [key, j] of next) {
       if (joints.has(key)) continue;
       fresh++;
-      if (fresh <= 3) { // spark at each newly matched joint
-        spawnBurst(
-          BOARD_X + j.x * TILE + (j.d === 1 ? TILE : TILE / 2),
-          BOARD_Y + j.y * TILE + (j.d === 2 ? TILE : TILE / 2),
-          [C.glow, '#ffffff'], 6, 3.5);
-      }
+      const jx = BOARD_X + j.x * TILE + (j.d === 1 ? TILE : TILE / 2);
+      const jy = BOARD_Y + j.y * TILE + (j.d === 2 ? TILE : TILE / 2);
+      if (fresh === 1) { fx = jx; fy = jy; }
+      if (fresh <= 3) spawnBurst(jx, jy, [C.glow, '#ffffff'], 6, 3.5); // spark at each new joint
     }
-    if (fresh) Sfx.click(); // every new edge match clicks (plan section 2)
+    if (fresh) { Sfx.click(); onJointMatch(fresh, fx, fy); } // every new edge match clicks (plan section 2)
   }
   joints = next;
 }
@@ -689,6 +688,9 @@ function rotateTile(t, dirSign) {
   t.animStart = renderTime;
   Sfx.tick();
   haptic(10);
+  lastTap = { x: BOARD_X + t.x * TILE + TILE / 2, y: BOARD_Y + t.y * TILE + TILE / 2 };
+  ripples.push({ x: lastTap.x, y: lastTap.y, born: renderTime });
+  if (!progress.coached) { progress.coached = true; Save.save(progress); } // first-level coach done
   recompute(true);
 }
 
@@ -979,7 +981,7 @@ function drawTitle() {
   for (let i = 16; i >= 0; i--) {
     const a = a0 - i * 0.09;
     const r = 20 - i * 0.8;
-    ctx.fillStyle = i === 0 ? '#9ff2a5' : C.den;
+    ctx.fillStyle = i === 0 ? skinHead() : skinBody();
     ctx.beginPath();
     ctx.arc(cx + Math.cos(a) * rc, cy + Math.sin(a) * rc, r, 0, Math.PI * 2);
     ctx.fill();
@@ -992,8 +994,18 @@ function drawTitle() {
     ctx.fill();
   }
 
-  drawTextButton('play', 'PLAY', DESIGN_W / 2, 1400, 460, 140, () => { screen = 'gallery'; }, true);
-  drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1580, 460, 120, () => { screen = 'settings'; });
+  // returning players resume straight at their next unplayed level
+  const next = Math.min(progress.unlocked - 1, LEVEL_COUNT - 1);
+  const resumable = progress.unlocked > 1 && progress.stars[next] === undefined;
+  if (resumable) {
+    const c = Math.floor(next / LEVELS_PER_CHAPTER), l = next % LEVELS_PER_CHAPTER + 1;
+    drawTextButton('continue', 'CONTINUE  ·  ' + (c + 1) + '-' + l, DESIGN_W / 2, 1360, 600, 140, () => startLevel(next, false), true);
+    drawTextButton('play', 'CHAPTERS', DESIGN_W / 2, 1530, 460, 120, () => { screen = 'gallery'; });
+    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1680, 460, 120, () => { screen = 'settings'; });
+  } else {
+    drawTextButton('play', 'PLAY', DESIGN_W / 2, 1400, 460, 140, () => { screen = 'gallery'; }, true);
+    drawTextButton('settings', 'SETTINGS', DESIGN_W / 2, 1580, 460, 120, () => { screen = 'settings'; });
+  }
 }
 
 function drawPageDots(active) {
@@ -1072,6 +1084,7 @@ function drawGallery() {
     drawIconButton('back', '‹', 90, 200, () => { screen = 'title'; });
     drawIconButton('tozen', '❯', DESIGN_W - 90, 200, () => { screen = 'zen'; });
   });
+  if (celebrate) { uiButtons = []; drawCelebration(); }
 }
 
 // v2-3: the relaxed replay page, one right-to-left swipe from the gallery
@@ -1134,8 +1147,9 @@ function drawLevelSelect() {
     rr(x, y, 170, 232, 24);
     ctx.fillStyle = unlocked ? '#1e2749' : '#141b39';
     ctx.fill();
-    ctx.strokeStyle = best !== undefined ? C.pathOn : C.tileEdge;
-    ctx.lineWidth = 3;
+    const isNext = unlocked && best === undefined && idx === progress.unlocked - 1 && !selectZen;
+    ctx.strokeStyle = isNext ? C.exit : best !== undefined ? C.pathOn : C.tileEdge;
+    ctx.lineWidth = isNext ? 5 + 2 * Math.sin(renderTime / 220) : 3; // the level to play next pulses
     ctx.stroke();
     if (unlocked) {
       ctx.fillStyle = C.text;
@@ -1325,6 +1339,9 @@ const Sfx = (() => {
       tone(P[Math.min(i, P.length - 1)], 0.14, { vol: 0.07 });
     },
     rest() { tone(392, 0.2, { vol: 0.1 }); tone(330, 0.3, { delay: 0.12, slide: 0.85, vol: 0.09 }); },
+    combo(n) { tone(523 * Math.pow(2, Math.min(n, 9) / 12), 0.12, { type: 'triangle', vol: 0.09, slide: 1.2 }); },
+    land(i) { tone([1047, 1319, 1568][Math.min(i, 2)], 0.16, { vol: 0.08 }); },
+    fanfare() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, { delay: i * 0.12, vol: 0.1 })); },
   };
 })();
 
@@ -1480,6 +1497,7 @@ function escapeJuice() {
   Sfx.whoosh();
   Sfx.win();
   haptic(25);
+  shake(7, 220);
   spawnBurst(route.endX, route.endY, [C.den, C.exit, '#ffffff', C.pathOn], 70, 9); // confetti in trail colour (plan section 8)
   for (const f of [0.25, 0.5, 0.75]) {
     const p = routePoint(route.total * f);
@@ -1526,6 +1544,175 @@ function maybeInterstitial() {
     Ads.showInterstitial();
     lastInterstitialAt = Date.now();
   }
+}
+
+// ===== POLISH 2: UI + FUN =====
+// Tap ripples, combo callouts, stars flying into the HUD, screen shake,
+// first-level coach, chapter-complete celebration.
+let ripples = [];          // {x, y, born}
+let callouts = [];         // {text, x, y, born}
+let flyers = [];           // stars flying tile -> HUD slot {x0, y0, slot, born}
+let starsShown = 0;        // HUD fills only when a flyer lands
+let hudPopAt = [-1e9, -1e9, -1e9];
+let comboCount = 0, lastMatchAt = -1e9;
+let shakeUntil = -1e9, shakeMag = 0;
+let lastTap = null;        // design point of the last board tap (the den snake peeks at it)
+let celebrate = null;      // {chapter, born} chapter-complete overlay on the gallery
+const FLY_MS = 650;
+
+function resetFx() {
+  ripples = []; callouts = []; flyers = [];
+  starsShown = 0; hudPopAt = [-1e9, -1e9, -1e9];
+  comboCount = 0; lastMatchAt = -1e9; shakeUntil = -1e9;
+}
+
+function shake(mag, ms) {
+  if (renderTime + ms > shakeUntil) { shakeUntil = renderTime + ms; shakeMag = mag; }
+}
+function shakeOffset() {
+  if (renderTime >= shakeUntil || lowFx) return [0, 0];
+  const k = (shakeUntil - renderTime) / 400;
+  const m = shakeMag * Math.min(1, k);
+  return [Math.sin(renderTime * 0.09) * m, Math.cos(renderTime * 0.113) * m];
+}
+
+const hudSlotX = (i) => DESIGN_W / 2 - 90 + i * 90;
+
+// quick successive connections build a combo with rising pitch + callouts
+function onJointMatch(fresh, x, y) {
+  comboCount = renderTime - lastMatchAt < 1400 ? comboCount + fresh : fresh;
+  lastMatchAt = renderTime;
+  Sfx.combo(comboCount);
+  const word = comboCount >= 9 ? 'AMAZING!' : comboCount >= 6 ? 'GREAT!' : comboCount >= 3 ? 'NICE!' : null;
+  if (word && !callouts.some((c) => c.text === word && renderTime - c.born < 900)) {
+    callouts.push({ text: word, x, y, born: renderTime });
+    if (comboCount >= 6) haptic(15);
+  }
+}
+
+function launchStarFlyer(tile, slot) {
+  flyers.push({
+    x0: BOARD_X + tile.x * TILE + TILE / 2, y0: BOARD_Y + tile.y * TILE + TILE / 2,
+    slot, born: renderTime,
+  });
+}
+
+function updateFx() {
+  for (const f of flyers) {
+    if (!f.landed && renderTime - f.born >= FLY_MS) {
+      f.landed = true;
+      starsShown = Math.max(starsShown, f.slot + 1);
+      hudPopAt[f.slot] = renderTime;
+      Sfx.land(f.slot);
+      spawnBurst(hudSlotX(f.slot), 360, [C.exit, '#ffffff'], 10, 3.5);
+    }
+  }
+  flyers = flyers.filter((f) => !f.landed);
+  ripples = ripples.filter((r) => renderTime - r.born < 450);
+  callouts = callouts.filter((c) => renderTime - c.born < 1000);
+}
+
+function drawFx() {
+  for (const r of ripples) {
+    const p = (renderTime - r.born) / 450;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, TILE * (0.25 + 0.4 * easeOutCubic(p)), 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(165,246,228,' + (0.55 * (1 - p)).toFixed(3) + ')';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  }
+  for (const f of flyers) { // arcing flight with a shrinking sparkle
+    const p = Math.min(1, (renderTime - f.born) / FLY_MS), e = easeOutCubic(p);
+    const tx = hudSlotX(f.slot), ty = 360;
+    const x = f.x0 + (tx - f.x0) * e, y = f.y0 + (ty - f.y0) * e - Math.sin(p * Math.PI) * 140;
+    ctx.drawImage(glowSprite, x - 40, y - 40, 80, 80);
+    starPath(x, y, 30 - 6 * p);
+    ctx.fillStyle = C.exit;
+    ctx.fill();
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const c of callouts) {
+    const p = (renderTime - c.born) / 1000;
+    const s = p < 0.15 ? 0.6 + 0.4 * (p / 0.15) * 1.25 : 1.05 - 0.05 * Math.min(1, (p - 0.15) * 4);
+    ctx.save();
+    ctx.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
+    ctx.translate(c.x, c.y - 70 - 60 * p);
+    ctx.scale(s, s);
+    ctx.font = '900 64px system-ui, sans-serif';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#0a0e1f';
+    ctx.strokeText(c.text, 0, 0);
+    ctx.fillStyle = c.text === 'AMAZING!' ? C.exit : c.text === 'GREAT!' ? '#ff9e7a' : C.pathOn;
+    ctx.fillText(c.text, 0, 0);
+    ctx.restore();
+  }
+}
+
+// chapter 1 level 1: a pulsing finger shows "tap to rotate" until the first rotation
+function drawCoach() {
+  if (progress.coached || levelIndex !== 0 || zenPlay || phase !== 'build') return;
+  const p = level.meta.path;
+  let target = null;
+  for (let i = 2; i < p.length - 1 && !target; i++) { // prefer a tile past the den neighbour
+    const t = tiles[p[i][1]][p[i][0]];
+    if (t.solvedRot !== null && !t.fixed && edgeSig(t.type, rotOf(t)) !== edgeSig(t.type, t.solvedRot)) target = t;
+  }
+  if (!target) return;
+  const cx = BOARD_X + target.x * TILE + TILE / 2, cy = BOARD_Y + target.y * TILE + TILE / 2;
+  const k = (renderTime % 1200) / 1200;
+  ctx.beginPath();
+  ctx.arc(cx, cy, TILE * (0.3 + 0.18 * k), 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,' + (0.8 * (1 - k)).toFixed(3) + ')';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  // fingertip
+  const fy = cy + TILE * 0.34 - Math.sin(k * Math.PI) * 18;
+  ctx.beginPath();
+  ctx.arc(cx + TILE * 0.12, fy, 26, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffe3c8';
+  ctx.fill();
+  ctx.fillRect(cx + TILE * 0.12 - 26, fy, 52, 70);
+  rr(cx - 150, cy - TILE * 0.5 - 92, 300, 70, 35);
+  ctx.fillStyle = 'rgba(233,237,255,0.95)';
+  ctx.fill();
+  ctx.fillStyle = '#131a3a';
+  ctx.font = '700 38px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('tap to rotate', cx, cy - TILE * 0.5 - 57);
+}
+
+// gallery overlay after a chapter's final escape: the painting draws itself
+function drawCelebration() {
+  if (!celebrate) return;
+  const c = celebrate.chapter, t = renderTime - celebrate.born;
+  ctx.fillStyle = 'rgba(8,11,24,' + Math.min(0.9, t / 400).toFixed(3) + ')';
+  ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+  const drawP = Math.min(1, t / 2200);
+  const lit = t > 2200;
+  drawPainting(CHAPTERS[c].painting, DESIGN_W / 2, 860, 640, easeOutCubic(drawP), lit);
+  if (lit && !celebrate.burst) {
+    celebrate.burst = true;
+    Sfx.fanfare();
+    haptic(40);
+    for (let i = 0; i < 5; i++) spawnBurst(200 + i * 170, 700 + (i % 2) * 260, [C.exit, C.den, C.pathOn, '#ffffff', '#ff9e7a'], 26, 10);
+  }
+  drawParticles();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.globalAlpha = Math.min(1, t / 600);
+  ctx.fillStyle = C.exit;
+  ctx.font = '900 76px system-ui, sans-serif';
+  ctx.fillText('CHAPTER ' + (c + 1) + ' COMPLETE', DESIGN_W / 2, 330);
+  ctx.fillStyle = C.text;
+  ctx.font = '600 50px system-ui, sans-serif';
+  ctx.fillText('"' + CHAPTERS[c].painting + '" is painted', DESIGN_W / 2, 1300);
+  ctx.fillStyle = C.sub;
+  ctx.font = '500 42px system-ui, sans-serif';
+  ctx.fillText('★ ' + chapterStars(c) + ' / ' + LEVELS_PER_CHAPTER * 3 + ' stars', DESIGN_W / 2, 1380);
+  if (t > 1200) ctx.fillText('tap to continue', DESIGN_W / 2, 1560);
+  ctx.globalAlpha = 1;
 }
 
 // ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
@@ -1584,8 +1771,15 @@ cvs.addEventListener('pointerdown', (e) => {
         else { zenPlay = false; screen = 'zen'; }
       } else if ((levelIndex + 1) % LEVELS_PER_CHAPTER === 0) {
         // chapter finale returns to the gallery for the painting reveal
-        galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER);
+        const ch = Math.floor(levelIndex / LEVELS_PER_CHAPTER);
+        galleryChapter = ch;
         screen = 'gallery';
+        lastScreen = 'gallery'; // keep the scroll we set: chapter card in view
+        menuScroll = Math.max(0, Math.min(maxMenuScroll(), ch * 296 - 300));
+        if (chapterDone(ch) === LEVELS_PER_CHAPTER) {
+          particles = [];
+          celebrate = { chapter: ch, born: renderTime };
+        }
       } else nextLevel();
     }
     return;
@@ -1640,6 +1834,10 @@ function endPress(e, fire) {
 function handleMenuUp(e) {
   const start = menuPress;
   menuPress = null;
+  if (celebrate) { // the celebration overlay swallows input; tap dismisses it
+    if (renderTime - celebrate.born > 1200) { celebrate = null; particles = []; }
+    return;
+  }
   if (start.scrolling) return; // a scroll, not a tap or page swipe
   const p = toDesign(e);
   const dx = p.x - start.x, dy = p.y - start.y;
@@ -1694,12 +1892,13 @@ window.addEventListener('resize', resize);
 
 function governFrameRate(dt) {
   frameTimes.push(dt);
-  if (frameTimes.length < 90) return;
+  if (frameTimes.length < 60) return;
   const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
   frameTimes = [];
-  if (avg > 22 && renderScale > 1) { // under ~45 fps: shed pixels
-    renderScale = Math.max(1, renderScale - 0.25);
+  if (avg > 22 && renderScale > 1) { // under ~45 fps: shed pixels (2 steps if very slow)
+    renderScale = Math.max(1, renderScale - (avg > 34 ? 0.5 : 0.25));
     resize();
+    if (avg > 45) lowFx = true; // badly overloaded: drop halos right away too
   } else if (avg > 22 && !lowFx) { // still slow at 1x: drop halo passes, halve particles
     lowFx = true;
   }
@@ -1724,9 +1923,17 @@ const glowSprite = (() => {
 function glowStroke(color, width, haloAlpha) {
   if (lowFx) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); return; }
   ctx.save();
-  ctx.globalAlpha *= haloAlpha;
+  // additive blend = real light: brightens the dark board instead of
+  // averaging into a muddy outline (normal alpha turned gold-on-navy brown)
+  // two bands (wide+faint, narrow+brighter) fake a blur's smooth falloff
+  ctx.globalCompositeOperation = 'lighter';
   ctx.strokeStyle = color;
-  ctx.lineWidth = width * 2.1;
+  const a = ctx.globalAlpha;
+  ctx.globalAlpha = a * haloAlpha * 0.28;
+  ctx.lineWidth = width * 2.3;
+  ctx.stroke();
+  ctx.globalAlpha = a * haloAlpha * 0.45;
+  ctx.lineWidth = width * 1.45;
   ctx.stroke();
   ctx.restore();
   ctx.strokeStyle = color;
@@ -1765,10 +1972,13 @@ function bakeBoardLayer() {
   ctx = mainCtx;
 }
 
-function blitLayer(layer) {
+// ox/oy = design-space screen-shake offset applied to the whole game view
+function blitLayer(layer, ox = 0, oy = 0) {
+  const px = ox * viewScale, py = oy * viewScale;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(layer, 0, 0);
-  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+  if (px || py) { ctx.fillStyle = C.bgBot; ctx.fillRect(0, 0, cvs.width, cvs.height); }
+  ctx.drawImage(layer, px, py);
+  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX + px, viewOY + py);
 }
 
 function easeOutCubic(p) { return 1 - Math.pow(1 - p, 3); }
@@ -1978,11 +2188,36 @@ function drawTilePath(t) {
     ctx.beginPath(); ctx.arc(-TILE * 0.06, 0, TILE * 0.27, 0, Math.PI * 2);
     ctx.fillStyle = C.denDark; ctx.fill();
     if (phase === 'build') {
+      // idle snake: tongue flick, blinks, and peeks toward the last tap
+      const tk = renderTime % 2600;
+      if (tk < 260) {
+        const ext = Math.sin(tk / 260 * Math.PI) * TILE * 0.13;
+        ctx.strokeStyle = '#ff6b8b';
+        ctx.lineWidth = TILE * 0.022;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(TILE * 0.14, 0); ctx.lineTo(TILE * 0.14 + ext, 0);
+        ctx.lineTo(TILE * 0.14 + ext + TILE * 0.035, -TILE * 0.03);
+        ctx.moveTo(TILE * 0.14 + ext, 0);
+        ctx.lineTo(TILE * 0.14 + ext + TILE * 0.035, TILE * 0.03);
+        ctx.stroke();
+      }
       ctx.beginPath(); ctx.arc(0, 0, TILE * 0.16, 0, Math.PI * 2);
-      ctx.fillStyle = C.den; ctx.fill();
+      ctx.fillStyle = skinBody(); ctx.fill();
+      let lx = 0, ly = 0; // pupil offset in the den's rotated frame
+      if (lastTap) {
+        const rot = renderTurns(t) * Math.PI / 2;
+        const wx = lastTap.x - (BOARD_X + t.x * TILE + h), wy = lastTap.y - (BOARD_Y + t.y * TILE + h);
+        const ax = wx * Math.cos(-rot) - wy * Math.sin(-rot), ay = wx * Math.sin(-rot) + wy * Math.cos(-rot);
+        const l = Math.hypot(ax, ay) || 1;
+        lx = ax / l * TILE * 0.014; ly = ay / l * TILE * 0.014;
+      }
+      const blink = (renderTime + t.x * 313) % 3400 < 130;
       ctx.fillStyle = C.eye;
-      ctx.beginPath(); ctx.arc(TILE * 0.06, -TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(TILE * 0.06, TILE * 0.06, TILE * 0.028, 0, Math.PI * 2); ctx.fill();
+      for (const s of [-1, 1]) {
+        if (blink) ctx.fillRect(TILE * 0.03, s * TILE * 0.06 - 2, TILE * 0.06, 4);
+        else { ctx.beginPath(); ctx.arc(TILE * 0.06 + lx, s * TILE * 0.06 + ly, TILE * 0.028, 0, Math.PI * 2); ctx.fill(); }
+      }
     }
   } else if (t.type === 'portal') {
     // swirling wormhole mouth (v2-4) — spinning split ring, shape-coded
@@ -2271,30 +2506,50 @@ function clipBoard() {
   ctx.clip();
 }
 
-function drawTrail() {
-  if (!route || phase === 'build') return;
-  const head = Math.min(renderDist(), route.total);
-  const ignite = phase === 'escaped' ? Math.min(1, (renderTime - escapedAt) / IGNITE_MS) : 0;
-  ctx.save();
-  clipBoard();
+// path along the route from 0 to dEnd (pen lifts across the wormhole)
+function traceRoute(dEnd) {
   ctx.beginPath();
   const step = TILE / 8;
   let prev = routePoint(0);
   ctx.moveTo(prev.x, prev.y);
-  for (let d = step; d <= head; d += step) {
-    const p = d + step > head ? routePoint(head) : routePoint(d);
+  for (let d = step; d <= dEnd + step - 0.001; d += step) {
+    const p = routePoint(Math.min(d, dEnd));
     // a jump longer than a tile is the wormhole: lift the pen
     if (Math.hypot(p.x - prev.x, p.y - prev.y) > TILE * 1.2) ctx.moveTo(p.x, p.y);
     else ctx.lineTo(p.x, p.y);
     prev = p;
   }
+}
+
+function drawTrail() {
+  if (!route || phase === 'build') return;
+  const head = Math.min(renderDist(), route.total);
+  ctx.save();
+  clipBoard();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // ignition: trail colour -> gold, halo swells (two-pass glow, no blur)
-  glowStroke(mixColor(C.den, C.exit, ignite), TILE * (0.19 + 0.05 * ignite),
-    0.22 + 0.2 * ignite + (ignite >= 1 ? 0.06 * Math.sin(renderTime / 180) : 0));
+  traceRoute(head);
+  glowStroke(trailColor(), TILE * 0.19, 0.22);
+  if (phase === 'escaped') {
+    // ignition WAVE: gold sweeps den -> exit along the painted route
+    const t = (renderTime - escapedAt) / IGNITE_MS;
+    const w = route.total * easeOutCubic(Math.min(1, t));
+    if (w > 0) {
+      traceRoute(w);
+      glowStroke(C.exit, TILE * 0.24, 0.4 + (t >= 1 ? 0.07 * Math.sin(renderTime / 180) : 0));
+      if (t < 1) { // bright wavefront
+        const f = routePoint(w);
+        ctx.drawImage(glowSprite, f.x - TILE * 0.5, f.y - TILE * 0.5, TILE, TILE);
+      }
+    }
+  }
   ctx.restore();
 }
+
+// trail/body colours follow the equipped snake skin (cosmetics change the paintings)
+function trailColor() { return C.den; }
+function skinBody() { return C.den; }
+function skinHead() { return '#9ff2a5'; }
 
 function drawSnake() {
   if (!route || (phase !== 'run' && phase !== 'failed')) return;
@@ -2315,7 +2570,7 @@ function drawSnake() {
     const off = Math.sin(d * 0.045 - renderTime * 0.012) * TILE * 0.03 * fade;
     const x = p.x + (-ty / tl) * off, y = p.y + (tx / tl) * off;
     const r = TILE * (0.055 + (0.155 - 0.055) * (1 - i / n));
-    ctx.fillStyle = i === 0 ? '#9ff2a5' : C.den;
+    ctx.fillStyle = i === 0 ? skinHead() : skinBody();
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   // eyes, set along the travel direction
@@ -2495,6 +2750,7 @@ function advanceLive(step) {
         bumpElapsed = 0;
         Sfx.bump();
         haptic(30);
+        shake(6, 160);
         spawnBurst(route.endX, route.endY, ['#ffffff', C.sub], 8, 3);
       }
       bumpElapsed += step;
@@ -2504,6 +2760,7 @@ function advanceLive(step) {
         failsThisLevel++;
         Sfx.fail();
         haptic(40);
+        shake(18, 420);
       }
       return;
     }
@@ -2516,6 +2773,7 @@ function collectPickups() {
     if (s.t.star && !s.t.starCollected) {
       s.t.starCollected = true;
       starsCollected++;
+      launchStarFlyer(s.t, starsCollected - 1); // the star flies up into its HUD slot
       Sfx.star();
       spawnBurst(BOARD_X + s.t.x * TILE + TILE / 2, BOARD_Y + s.t.y * TILE + TILE / 2, [C.exit, '#ffffff'], 16, 5);
     }
@@ -2554,24 +2812,41 @@ function drawEndUI() {
     sub = zenPlay ? 'zen — nothing to prove' :
       (levelIndex + 1) % LEVELS_PER_CHAPTER === 0 ? 'tap to see the painting' : 'tap for next level';
   } else if (phase === 'failed' && renderTime > failedAt + 400) {
-    title = 'TRAPPED!'; color = '#ff7b7b'; sub = 'tap to retry';
+    title = 'TRAPPED!'; color = '#ff7b7b'; sub = 'tap the board to retry';
   } else return;
+  // bottom strip under the board: the ignited route / trapped snake stays visible
   const won = phase === 'escaped' && !zenPlay;
-  rr(DESIGN_W / 2 - 390, 860, 780, won ? 300 : 220, 36);
-  ctx.fillStyle = 'rgba(14,20,44,0.93)';
+  const t0 = phase === 'escaped' ? escapedAt + 600 : failedAt + 400;
+  const slide = easeOutCubic(Math.min(1, (renderTime - t0) / 280));
+  ctx.save();
+  ctx.translate(0, (1 - slide) * 120);
+  ctx.globalAlpha = slide;
+  rr(50, 1556, 980, 330, 40);
+  ctx.fillStyle = 'rgba(14,20,44,0.96)';
   ctx.fill();
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
   ctx.stroke();
+  const tx = won ? 640 : DESIGN_W / 2;
   ctx.fillStyle = color;
   ctx.font = '800 72px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, DESIGN_W / 2, 945);
-  if (won) { // stars earned = pickups the snake actually crossed
+  ctx.fillText(title, tx, 1630);
+  if (won) {
+    // chapter painting gains this level's fragment
+    const c = Math.floor(levelIndex / LEVELS_PER_CHAPTER);
+    const grow = easeOutCubic(Math.min(1, (renderTime - t0 - 200) / 900));
+    const frac = (paintBefore + (paintAfter - paintBefore) * Math.max(0, grow)) / LEVELS_PER_CHAPTER;
+    drawPainting(CHAPTERS[c].painting, 200, 1700, 190, frac, paintAfter === LEVELS_PER_CHAPTER);
+    ctx.fillStyle = C.sub;
+    ctx.font = '500 32px system-ui, sans-serif';
+    ctx.fillText(paintAfter + '/' + LEVELS_PER_CHAPTER + ' painted', 200, 1840);
+    // stars earned = pickups the snake actually crossed, popping in one by one
     for (let i = 0; i < 3; i++) {
-      const sx = DESIGN_W / 2 - 80 + i * 80;
-      starPath(sx, 1035, 28);
+      const pp = (renderTime - t0 - 150 - i * 170) / 260;
+      const sc = pp <= 0 ? 0.001 : pp < 1 ? 1 + 0.35 * Math.sin(pp * Math.PI) : 1;
+      starPath(560 + i * 80, 1725, 30 * sc);
       if (i < starsCollected) {
         ctx.fillStyle = C.exit;
         ctx.fill();
@@ -2584,18 +2859,20 @@ function drawEndUI() {
   }
   ctx.fillStyle = C.sub;
   ctx.font = '500 40px system-ui, sans-serif';
-  ctx.fillText(sub, DESIGN_W / 2, won ? 1115 : 1020);
+  ctx.fillText(sub, tx, won ? 1820 : 1705);
+  ctx.restore();
   if (phase === 'failed') {
     // rewarded rescue revives at the grace bump; skip offered after 3 fails
     const twoButtons = failsThisLevel >= 3;
-    drawTextButton('rescue', 'RESCUE (AD)', DESIGN_W / 2 - (twoButtons ? 215 : 0), 1200, 400, 100,
+    drawTextButton('rescue', 'RESCUE (AD)', DESIGN_W / 2 - (twoButtons ? 230 : 0), 1810, 420, 100,
       () => Ads.showRewarded('rescue', rescueAtBump), true);
     if (twoButtons) {
-      drawTextButton('skip', 'SKIP (AD)', DESIGN_W / 2 + 215, 1200, 400, 100,
+      drawTextButton('skip', 'SKIP (AD)', DESIGN_W / 2 + 230, 1810, 420, 100,
         () => Ads.showRewarded('skip', skipLevel));
     }
   }
 }
+let paintBefore = 0, paintAfter = 0; // chapter fragments before/after this escape
 
 function drawJoints() {
   const h = TILE / 2;
@@ -2620,7 +2897,8 @@ function render() {
   }
   // background + board panel + tile slabs + static obstacles: one blit
   if (!boardLayer) bakeBoardLayer();
-  blitLayer(boardLayer);
+  const [shx, shy] = shakeOffset();
+  blitLayer(boardLayer, shx, shy);
   uiButtons = [];
   drawIconButton('back', '‹', 90, 200, () => { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'levels'; });
   drawIconButton('restart', '↻', DESIGN_W - 90, 200, resetLevel);
@@ -2629,23 +2907,31 @@ function render() {
   if (phase === 'build' || (phase === 'run' && level.mode === 'live')) {
     drawIconButton('hint', '?', DESIGN_W - 90, 360, () => Ads.showRewarded('hint', applyHint));
   }
+  // below the board (panel ends at y=1536): slow-mo offer during a live run,
+  // its countdown bar while active, otherwise the chapter hint lines
   if (level.mode === 'live' && phase === 'run' && renderTime >= slowmoUntil) {
-    drawTextButton('slowmo', 'SLOW-MO (AD)', DESIGN_W / 2, 1560, 420, 100, () => {
+    drawTextButton('slowmo', 'SLOW-MO (AD)', DESIGN_W / 2, 1670, 420, 100, () => {
       Ads.showRewarded('slowmo', () => { slowmoUntil = renderTime + 10000; });
     });
-  } else if (renderTime < slowmoUntil) {
-    // remaining-time bar, shape-based
-    rr(DESIGN_W / 2 - 210, 1535, 420, 50, 25);
+  } else if (phase === 'run' && renderTime < slowmoUntil) {
+    rr(DESIGN_W / 2 - 210, 1645, 420, 50, 25);
     ctx.fillStyle = '#222c55';
     ctx.fill();
-    rr(DESIGN_W / 2 - 210, 1535, 420 * Math.max(0, (slowmoUntil - renderTime) / 10000), 50, 25);
+    rr(DESIGN_W / 2 - 210, 1645, 420 * Math.max(0, (slowmoUntil - renderTime) / 10000), 50, 25);
     ctx.fillStyle = C.pathOn;
     ctx.fill();
     ctx.fillStyle = '#08301f';
     ctx.font = '700 34px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('SLOW-MO', DESIGN_W / 2, 1561);
+    ctx.fillText('SLOW-MO', DESIGN_W / 2, 1671);
+  } else if (phase === 'build' || (phase === 'run' && level.mode === 'zen')) {
+    ctx.fillStyle = C.sub;
+    ctx.font = '500 42px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(level.hints[0], DESIGN_W / 2, 1640);
+    ctx.fillText(level.hints[1], DESIGN_W / 2, 1710);
   }
 
   // header
@@ -2658,11 +2944,13 @@ function render() {
   ctx.font = '600 40px system-ui, sans-serif';
   ctx.fillText(level.title, DESIGN_W / 2, 270);
 
-  // star counter (module 4): pickups the snake has actually crossed
+  // star counter: a slot fills (with a pop) when the flying star lands in it
   for (let i = 0; i < 3 && !zenPlay; i++) {
-    const sx = DESIGN_W / 2 - 90 + i * 90;
-    starPath(sx, 360, 26);
-    if (i < starsCollected) {
+    const sx = hudSlotX(i);
+    const pp = (renderTime - hudPopAt[i]) / 320;
+    const sc = pp < 1 ? 1 + 0.45 * Math.sin(pp * Math.PI) : 1;
+    starPath(sx, 360, 26 * sc);
+    if (i < starsShown) {
       ctx.fillStyle = C.exit;
       ctx.fill();
     } else {
@@ -2679,12 +2967,8 @@ function render() {
   drawTrail();
   drawSnake();
   drawParticles();
-
-  // hint
-  ctx.fillStyle = C.sub;
-  ctx.font = '500 42px system-ui, sans-serif';
-  ctx.fillText(level.hints[0], DESIGN_W / 2, 1640);
-  ctx.fillText(level.hints[1], DESIGN_W / 2, 1710);
+  drawFx();
+  drawCoach();
 
   if (paused) {
     ctx.fillStyle = 'rgba(10,14,31,0.75)';
@@ -2713,12 +2997,16 @@ function update(step) {
     slowmoUntil += step; // a paused game must not burn the rewarded slow-mo
     return;
   }
+  updateParticles(step); // also feeds the gallery's chapter-complete confetti
   if (screen !== 'game') return;
-  updateParticles(step);
+  updateFx();
   if (phase === 'escaped' && !completionRecorded) {
     completionRecorded = true;
     totalWins++;
+    const ch = Math.floor(levelIndex / LEVELS_PER_CHAPTER);
+    paintBefore = chapterDone(ch);
     if (!zenPlay) onLevelComplete(); // zen replays award nothing (v2 decision)
+    paintAfter = chapterDone(ch);
     escapeJuice();
   }
   if (phase === 'build') {
@@ -2791,6 +3079,7 @@ window.WIGGLE = {
   isPaused: () => paused,
   musicState: () => Music.state(),
   wake() { resting = false; }, // verification harness: skip rest-pad waits
+  fx: () => ({ ripples: ripples.length, callouts: callouts.map((c) => c.text), flyers: flyers.length, starsShown, combo: comboCount, shaking: renderTime < shakeUntil, celebrate: !!celebrate, coached: !!progress.coached }),
   renderScale: () => renderScale,
   lowFx: () => lowFx,
   profileFrame() { // perf harness: average ms per render stage over 30 frames
