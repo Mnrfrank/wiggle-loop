@@ -7,7 +7,7 @@
 <title>Wiggle Loop</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #0a0e1f; overflow: hidden; }
-  canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 </style>
 </head>
 <body>
@@ -552,6 +552,7 @@ let totalWins = 0;
 let lastInterstitialAt = 0;
 
 let TILE = BOARD_PX / 4;
+let dynamicBaseTiles = []; // tiles whose base layer animates (rest pads, critters)
 const BOARD_X = (DESIGN_W - BOARD_PX) / 2;
 const BOARD_Y = 560;
 
@@ -599,6 +600,12 @@ function loadLevel(def) {
   particles = [];
   slowmoUntil = -1e9;
   if (levelIndex !== failTrackIndex) { failsThisLevel = 0; failTrackIndex = levelIndex; } // survive retries only
+  boardLayer = null; // re-bake static tiles for this board
+  routeCursor = 0;
+  dynamicBaseTiles = [];
+  for (const row of tiles) for (const t of row) {
+    if (t.rest || (t.type === 'rock' && t.obV === 2)) dynamicBaseTiles.push(t);
+  }
   recompute();
 }
 
@@ -650,20 +657,20 @@ function recompute(feedback) {
       if (nx >= g || ny >= g) continue;
       if (edgesOf(tiles[ny][nx])[(d + 2) % 4]) {
         const key = x + ',' + y + ',' + d;
-        next.set(key, joints.has(key) ? joints.get(key) : renderTime);
+        // pre-parsed joint record: draw code never re-parses string keys per frame
+        next.set(key, joints.get(key) || { x, y, d, born: renderTime });
       }
     }
   }
   if (feedback) {
     let fresh = 0;
-    for (const [key] of next) {
+    for (const [key, j] of next) {
       if (joints.has(key)) continue;
       fresh++;
       if (fresh <= 3) { // spark at each newly matched joint
-        const [jx, jy, jd] = key.split(',').map(Number);
         spawnBurst(
-          BOARD_X + jx * TILE + (jd === 1 ? TILE : TILE / 2),
-          BOARD_Y + jy * TILE + (jd === 2 ? TILE : TILE / 2),
+          BOARD_X + j.x * TILE + (j.d === 1 ? TILE : TILE / 2),
+          BOARD_Y + j.y * TILE + (j.d === 2 ? TILE : TILE / 2),
           [C.glow, '#ffffff'], 6, 3.5);
       }
     }
@@ -886,11 +893,7 @@ function drawPainting(name, cx, cy, size, fraction, ignite) {
         budget = 0;
       }
     }
-    ctx.strokeStyle = ignite ? C.exit : C.den;
-    ctx.shadowColor = ctx.strokeStyle;
-    ctx.shadowBlur = ignite ? 22 + 8 * Math.sin(renderTime / 220) : 12;
-    ctx.lineWidth = size * 0.06;
-    ctx.stroke();
+    glowStroke(ignite ? C.exit : C.den, size * 0.06, ignite ? 0.3 + 0.08 * Math.sin(renderTime / 220) : 0.2);
   }
   ctx.restore();
 }
@@ -1433,7 +1436,8 @@ const Music = (() => {
 let musicKicked = false; // browsers require a gesture before audio starts
 
 function spawnBurst(x, y, colors, n, speed) {
-  for (let i = 0; i < n && particles.length < 400; i++) {
+  if (lowFx) n = Math.ceil(n / 2);
+  for (let i = 0; i < n && particles.length < (lowFx ? 160 : 400); i++) {
     const a = Math.random() * Math.PI * 2;
     const v = speed * (0.3 + Math.random() * 0.7);
     particles.push({
@@ -1526,7 +1530,8 @@ function maybeInterstitial() {
 
 // ----- Input: tap = rotate 90 deg CW, hold = CCW (plan section 2) -----
 const cvs = document.getElementById('game');
-const ctx = cvs.getContext('2d');
+const mainCtx = cvs.getContext('2d', { alpha: false }); // opaque canvas: cheaper compositing on mobile
+let ctx = mainCtx; // draw helpers use `ctx`; swapped while baking the static board layer
 let press = null;
 
 function toDesign(e) {
@@ -1543,8 +1548,20 @@ function cellAt(p) {
   return tiles[cy][cx];
 }
 
+// mobile robustness: no long-press callout menu, auto-pause + silence when backgrounded
+cvs.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (screen === 'game' && (phase === 'run' || phase === 'build')) paused = true;
+    if (sharedAC && sharedAC.state === 'running') sharedAC.suspend();
+  } else if (sharedAC && musicKicked) {
+    sharedAC.resume();
+  }
+});
+
 cvs.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (!e.isPrimary) return; // a second finger / palm must not fire extra rotations
   if (!musicKicked) { musicKicked = true; Music.apply(); } // first gesture unlocks audio
   const p = toDesign(e);
   if (screen !== 'game') {
@@ -1654,17 +1671,105 @@ const C = {
 let viewScale = 1, viewOX = 0, viewOY = 0;
 let headPt = null; // snake head in design space this frame (critter eye tracking)
 
+// ===== PERF PASS: render scale, adaptive quality, cached layers =====
+// Backing-store resolution is capped at 2x and stepped down automatically
+// if frames run slow, so low-end Android holds a smooth frame rate.
+let renderScale = Math.min(window.devicePixelRatio || 1, 2);
+let frameTimes = [];       // rolling frame-time window for the governor
+let boardLayer = null;     // offscreen: background + panel + static tiles
+let bgLayer = null;        // offscreen: menu background gradient
+
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
-  cvs.width = Math.round(window.innerWidth * dpr);
-  cvs.height = Math.round(window.innerHeight * dpr);
+  cvs.width = Math.round(window.innerWidth * renderScale);
+  cvs.height = Math.round(window.innerHeight * renderScale);
   cvs.style.width = window.innerWidth + 'px';
   cvs.style.height = window.innerHeight + 'px';
   viewScale = Math.min(cvs.width / DESIGN_W, cvs.height / DESIGN_H);
   viewOX = (cvs.width - DESIGN_W * viewScale) / 2;
   viewOY = (cvs.height - DESIGN_H * viewScale) / 2;
+  boardLayer = null; // re-bake at the new size
+  bgLayer = null;
 }
 window.addEventListener('resize', resize);
+
+function governFrameRate(dt) {
+  frameTimes.push(dt);
+  if (frameTimes.length < 90) return;
+  const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
+  frameTimes = [];
+  if (avg > 22 && renderScale > 1) { // under ~45 fps: shed pixels
+    renderScale = Math.max(1, renderScale - 0.25);
+    resize();
+  } else if (avg > 22 && !lowFx) { // still slow at 1x: drop halo passes, halve particles
+    lowFx = true;
+  }
+}
+let lowFx = false;
+
+// a pre-rendered soft glow dot, stamped with drawImage instead of shadowBlur
+const glowSprite = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(165,246,228,0.95)');
+  grd.addColorStop(0.35, 'rgba(165,246,228,0.55)');
+  grd.addColorStop(1, 'rgba(165,246,228,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return c;
+})();
+
+// two-pass glow stroke: a wide translucent halo under the solid line
+function glowStroke(color, width, haloAlpha) {
+  if (lowFx) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); return; }
+  ctx.save();
+  ctx.globalAlpha *= haloAlpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width * 2.1;
+  ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+function makeLayer() {
+  const c = document.createElement('canvas');
+  c.width = cvs.width;
+  c.height = cvs.height;
+  return c;
+}
+
+function paintBackground() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = C.bgBot;
+  ctx.fillRect(0, 0, cvs.width, cvs.height);
+  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+  const grad = ctx.createLinearGradient(0, 0, 0, DESIGN_H);
+  grad.addColorStop(0, C.bgTop);
+  grad.addColorStop(1, C.bgBot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
+}
+
+// bake everything on the board that never changes during a level
+function bakeBoardLayer() {
+  boardLayer = makeLayer();
+  ctx = boardLayer.getContext('2d');
+  paintBackground();
+  rr(BOARD_X - 16, BOARD_Y - 16, BOARD_PX + 32, BOARD_PX + 32, 34);
+  ctx.fillStyle = C.panel;
+  ctx.fill();
+  for (const row of tiles) for (const t of row) drawTileBase(t, true);
+  ctx = mainCtx;
+}
+
+function blitLayer(layer) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(layer, 0, 0);
+  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
+}
 
 function easeOutCubic(p) { return 1 - Math.pow(1 - p, 3); }
 
@@ -1684,14 +1789,20 @@ function rr(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawTileBase(t) {
+// staticPass = baked once into the board layer (tile slab, rocks, signposts);
+// otherwise only the animated parts (rest pads, critters) are drawn per frame
+function drawTileBase(t, staticPass) {
   const px = BOARD_X + t.x * TILE, py = BOARD_Y + t.y * TILE;
-  rr(px + 7, py + 7, TILE - 14, TILE - 14, 22);
-  ctx.fillStyle = t.fixed ? C.tileFixed : C.tile;
-  ctx.fill();
-  ctx.strokeStyle = C.tileEdge;
-  ctx.lineWidth = 3;
-  ctx.stroke();
+  if (staticPass) {
+    rr(px + 7, py + 7, TILE - 14, TILE - 14, 22);
+    ctx.fillStyle = t.fixed ? C.tileFixed : C.tile;
+    ctx.fill();
+    ctx.strokeStyle = C.tileEdge;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (t.type === 'rock' && t.obV !== 2) drawObstacle(t, px, py);
+    return;
+  }
   if (t.rest && level.mode === 'live') { // rest pad: a soft coil cushion under the track (inactive in zen)
     const cx = px + TILE / 2, cy = py + TILE / 2;
     ctx.save();
@@ -1711,7 +1822,7 @@ function drawTileBase(t) {
     ctx.stroke();
     ctx.restore();
   }
-  if (t.type === 'rock') drawObstacle(t, px, py);
+  if (t.type === 'rock' && t.obV === 2) drawObstacle(t, px, py); // critters animate
 }
 
 // v2-5: obstacles with personality — all still read instantly as "not path"
@@ -1826,17 +1937,14 @@ function drawTilePath(t) {
   ctx.translate(BOARD_X + t.x * TILE + h + shakeX, BOARD_Y + t.y * TILE + h);
   ctx.scale(pop, pop);
   ctx.rotate(renderTurns(t) * Math.PI / 2);
-  ctx.lineWidth = TILE * 0.19;
+  const lw = TILE * 0.19;
+  ctx.lineWidth = lw;
   ctx.lineCap = 'round';
-  if (on) {
-    ctx.strokeStyle = C.pathOn;
-    ctx.fillStyle = C.pathOn;
-    ctx.shadowColor = C.pathOn;
-    ctx.shadowBlur = (solved ? 30 + 12 * Math.sin(renderTime / 150) : 18) + (clearP < 1 ? 26 * (1 - clearP) : 0);
-  } else {
-    ctx.strokeStyle = C.path;
-    ctx.fillStyle = C.path;
-  }
+  ctx.strokeStyle = on ? C.pathOn : C.path;
+  ctx.fillStyle = on ? C.pathOn : C.path;
+  // halo strength (cheap two-pass glow, no shadowBlur): pulses when solved,
+  // flashes when the snake clears the tile
+  const halo = on ? (solved ? 0.3 + 0.1 * Math.sin(renderTime / 150) : 0.2) + (clearP < 1 ? 0.35 * (1 - clearP) : 0) : 0;
 
   ctx.beginPath();
   switch (t.type) {
@@ -1862,13 +1970,13 @@ function drawTilePath(t) {
       ctx.moveTo(-h, 0); ctx.lineTo(0, 0);
       break;
   }
-  ctx.stroke();
+  if (halo > 0) glowStroke(C.pathOn, lw, halo);
+  else ctx.stroke();
 
   if (t.type === 'den') {
     // burrow; the snake head peeks out until it leaves (module 2)
     ctx.beginPath(); ctx.arc(-TILE * 0.06, 0, TILE * 0.27, 0, Math.PI * 2);
     ctx.fillStyle = C.denDark; ctx.fill();
-    ctx.shadowBlur = 0;
     if (phase === 'build') {
       ctx.beginPath(); ctx.arc(0, 0, TILE * 0.16, 0, Math.PI * 2);
       ctx.fillStyle = C.den; ctx.fill();
@@ -1881,23 +1989,20 @@ function drawTilePath(t) {
     ctx.beginPath();
     ctx.arc(0, 0, TILE * 0.11, 0, Math.PI * 2);
     ctx.fillStyle = C.denDark;
-    ctx.shadowBlur = 0;
     ctx.fill();
-    ctx.strokeStyle = '#b98cff';
-    ctx.shadowColor = '#b98cff';
-    ctx.shadowBlur = 16;
-    ctx.lineWidth = TILE * 0.055;
     ctx.lineCap = 'round';
     const a0 = renderTime * 0.003;
     for (const o of [0, Math.PI]) {
       ctx.beginPath();
       ctx.arc(0, 0, TILE * 0.23, a0 + o, a0 + o + Math.PI * 0.65);
-      ctx.stroke();
+      glowStroke('#b98cff', TILE * 0.055, 0.3);
     }
   } else if (t.type === 'exit') {
+    ctx.beginPath(); // soft beacon behind the arrow
+    ctx.arc(h * 0.3, 0, h * (on ? 0.62 : 0.5), 0, Math.PI * 2);
+    ctx.fillStyle = on ? 'rgba(255,209,102,0.22)' : 'rgba(255,209,102,0.1)';
+    ctx.fill();
     ctx.fillStyle = C.exit;
-    ctx.shadowColor = C.exit;
-    ctx.shadowBlur = on ? 24 : 10;
     ctx.beginPath();
     ctx.moveTo(h * 0.10, -h * 0.38);
     ctx.lineTo(h * 0.66, 0);
@@ -1938,34 +2043,56 @@ function starPath(cx, cy, r) {
   ctx.closePath();
 }
 
+// key/gate pairs: matching pip COUNT is the primary cue (colour-blind safe),
+// the tint is secondary
+const KEY_TINT = [null, '#ffd166', '#ff9e7a', '#7ac8ff'];
+function drawPairPips(cx, cy, n, color) {
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  for (let i = 0; i < n; i++) {
+    ctx.beginPath();
+    ctx.arc(cx + (i - (n - 1) / 2) * TILE * 0.09, cy, TILE * 0.03, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 // star / key / gate / one-way markers sit on tiles but never rotate with them
 function drawOverlays(t) {
   const cx = BOARD_X + t.x * TILE + TILE / 2, cy = BOARD_Y + t.y * TILE + TILE / 2;
   ctx.save();
   if (t.star && !t.starCollected) {
-    starPath(cx, cy, TILE * 0.15);
+    const bob = Math.sin(renderTime / 380 + t.x + t.y) * TILE * 0.015;
+    ctx.beginPath(); // soft halo instead of shadowBlur
+    ctx.arc(cx, cy + bob, TILE * 0.24, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,209,102,0.16)';
+    ctx.fill();
+    starPath(cx, cy + bob, TILE * 0.15);
     ctx.fillStyle = C.exit;
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 3;
-    ctx.shadowColor = C.exit;
-    ctx.shadowBlur = 16;
     ctx.fill();
     ctx.stroke();
   }
   if (t.keyId && !keysCollected.has(t.keyId)) {
-    ctx.strokeStyle = C.exit;
-    ctx.lineWidth = TILE * 0.05;
+    const kc = KEY_TINT[t.keyId];
+    ctx.beginPath();
+    ctx.arc(cx, cy, TILE * 0.27, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fill();
     ctx.lineCap = 'round';
-    ctx.shadowColor = C.exit;
-    ctx.shadowBlur = 14;
-    ctx.beginPath(); ctx.arc(cx - TILE * 0.06, cy, TILE * 0.10, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx - TILE * 0.06, cy, TILE * 0.10, 0, Math.PI * 2);
+    glowStroke(kc, TILE * 0.05, 0.25);
     ctx.beginPath();
     ctx.moveTo(cx + TILE * 0.04, cy); ctx.lineTo(cx + TILE * 0.20, cy);
     ctx.moveTo(cx + TILE * 0.14, cy); ctx.lineTo(cx + TILE * 0.14, cy + TILE * 0.08);
-    ctx.stroke();
+    glowStroke(kc, TILE * 0.05, 0.25);
+    drawPairPips(cx, cy + TILE * 0.22, t.keyId, kc);
   }
   if (t.gateId) {
     const open = keysCollected.has(t.gateId);
+    const kc = KEY_TINT[t.gateId];
     ctx.strokeStyle = open ? C.pathOn : '#ffffff';
     ctx.lineWidth = TILE * 0.045;
     ctx.lineCap = 'round';
@@ -1975,15 +2102,18 @@ function drawOverlays(t) {
       ctx.moveTo(cx - TILE * 0.16, cy - TILE * 0.10); ctx.lineTo(cx - TILE * 0.16, cy - TILE * 0.20);
       ctx.moveTo(cx + TILE * 0.16, cy - TILE * 0.10); ctx.lineTo(cx + TILE * 0.16, cy - TILE * 0.20);
       ctx.stroke();
-    } else { // locked: portcullis bars across the tile
-      ctx.shadowColor = '#ffffff';
-      ctx.shadowBlur = 10;
+    } else { // locked: portcullis bars across the tile, tinted cap shows its key
       ctx.beginPath();
       for (const o of [-0.14, 0, 0.14]) {
         ctx.moveTo(cx + TILE * o, cy - TILE * 0.20);
         ctx.lineTo(cx + TILE * o, cy + TILE * 0.20);
       }
       ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - TILE * 0.2, cy - TILE * 0.2); ctx.lineTo(cx + TILE * 0.2, cy - TILE * 0.2);
+      ctx.strokeStyle = kc;
+      ctx.stroke();
+      drawPairPips(cx, cy + TILE * 0.3, t.gateId, kc);
     }
   }
   if (t.oneWayDir !== null) {
@@ -2065,6 +2195,7 @@ function buildRoute() {
   };
 }
 
+let routeCursor = 0;
 function routePoint(d) {
   const h = TILE / 2;
   if (d <= 0) {
@@ -2075,8 +2206,14 @@ function routePoint(d) {
     const over = d - route.total;
     return { x: route.endX + DX[route.runoffDir] * over, y: route.endY + DY[route.runoffDir] * over };
   }
-  let seg = route.segs[0];
-  for (const s of route.segs) { if (d >= s.cumStart) seg = s; else break; }
+  // cursor walk from the last lookup: trail/body sampling is near-monotonic,
+  // so this is amortized O(1) instead of scanning every segment per sample
+  const segs = route.segs;
+  let i = routeCursor < segs.length ? routeCursor : 0;
+  while (i > 0 && d < segs[i].cumStart) i--;
+  while (i < segs.length - 1 && d >= segs[i + 1].cumStart) i++;
+  routeCursor = i;
+  const seg = segs[i];
   const p = (d - seg.cumStart) / seg.len;
   const cx = BOARD_X + seg.t.x * TILE + h, cy = BOARD_Y + seg.t.y * TILE + h;
   if (seg.exit === -2) { // into a portal mouth: entry edge -> center
@@ -2153,11 +2290,9 @@ function drawTrail() {
   }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = TILE * (0.19 + 0.05 * ignite);
-  ctx.strokeStyle = mixColor(C.den, C.exit, ignite); // ignition: trail colour -> gold
-  ctx.shadowColor = ctx.strokeStyle;
-  ctx.shadowBlur = 16 + 30 * ignite + (ignite >= 1 ? 8 * Math.sin(renderTime / 180) : 0);
-  ctx.stroke();
+  // ignition: trail colour -> gold, halo swells (two-pass glow, no blur)
+  glowStroke(mixColor(C.den, C.exit, ignite), TILE * (0.19 + 0.05 * ignite),
+    0.22 + 0.2 * ignite + (ignite >= 1 ? 0.06 * Math.sin(renderTime / 180) : 0));
   ctx.restore();
 }
 
@@ -2201,14 +2336,10 @@ function drawSnake() {
   if (resting && phase === 'run') {
     const frac = Math.max(0, 1 - restElapsed / REST_MS);
     ctx.save();
-    ctx.strokeStyle = C.pathOn;
-    ctx.lineWidth = 7;
     ctx.lineCap = 'round';
-    ctx.shadowColor = C.pathOn;
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.arc(hp.x, hp.y, r * 1.9, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI);
-    ctx.stroke();
+    glowStroke(C.pathOn, 7, 0.3);
     ctx.restore();
   }
 
@@ -2217,14 +2348,10 @@ function drawSnake() {
   if (bumped && phase === 'run') {
     const frac = Math.max(0, 1 - bumpElapsed / GRACE_MS);
     ctx.save();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 7;
     ctx.lineCap = 'round';
-    ctx.shadowColor = '#ffffff';
-    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.arc(hp.x, hp.y, r * 1.9, -Math.PI / 2, -Math.PI / 2 + frac * 2 * Math.PI);
-    ctx.stroke();
+    glowStroke('#ffffff', 7, 0.3);
     ctx.restore();
   }
 }
@@ -2447,10 +2574,7 @@ function drawEndUI() {
       starPath(sx, 1035, 28);
       if (i < starsCollected) {
         ctx.fillStyle = C.exit;
-        ctx.shadowColor = C.exit;
-        ctx.shadowBlur = 16;
         ctx.fill();
-        ctx.shadowBlur = 0;
       } else {
         ctx.strokeStyle = C.sub;
         ctx.lineWidth = 3;
@@ -2474,43 +2598,35 @@ function drawEndUI() {
 }
 
 function drawJoints() {
-  for (const [key, born] of joints) {
-    const [x, y, d] = key.split(',').map(Number);
-    const h = TILE / 2;
-    const jx = BOARD_X + x * TILE + (d === 1 ? TILE : h);
-    const jy = BOARD_Y + y * TILE + (d === 2 ? TILE : h);
-    const pop = Math.min(1, (renderTime - born) / 200);
-    const r = TILE * 0.085 * (1 + 0.5 * (1 - easeOutCubic(pop))) * (1 + 0.07 * Math.sin(renderTime / 280 + x * 2 + y * 3));
-    ctx.save();
-    ctx.shadowColor = C.glow;
-    ctx.shadowBlur = 26;
-    ctx.fillStyle = C.glow;
-    ctx.beginPath(); ctx.arc(jx, jy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#ffffff';
+  const h = TILE / 2;
+  ctx.fillStyle = '#ffffff';
+  for (const j of joints.values()) {
+    const jx = BOARD_X + j.x * TILE + (j.d === 1 ? TILE : h);
+    const jy = BOARD_Y + j.y * TILE + (j.d === 2 ? TILE : h);
+    const pop = Math.min(1, (renderTime - j.born) / 200);
+    const r = TILE * 0.085 * (1 + 0.5 * (1 - easeOutCubic(pop))) * (1 + 0.07 * Math.sin(renderTime / 280 + j.x * 2 + j.y * 3));
+    // glow = one sprite blit (was a shadowBlur fill per joint)
+    ctx.drawImage(glowSprite, jx - r * 2.6, jy - r * 2.6, r * 5.2, r * 5.2);
     ctx.beginPath(); ctx.arc(jx, jy, r * 0.42, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
   }
 }
 
 function render() {
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = C.bgBot;
-  ctx.fillRect(0, 0, cvs.width, cvs.height);
-  ctx.setTransform(viewScale, 0, 0, viewScale, viewOX, viewOY);
-
-  const grad = ctx.createLinearGradient(0, 0, 0, DESIGN_H);
-  grad.addColorStop(0, C.bgTop);
-  grad.addColorStop(1, C.bgBot);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, DESIGN_W, DESIGN_H);
-
-  if (screen !== 'game') { drawMenus(); return; }
+  if (screen !== 'game') {
+    if (!bgLayer) { bgLayer = makeLayer(); ctx = bgLayer.getContext('2d'); paintBackground(); ctx = mainCtx; }
+    blitLayer(bgLayer);
+    drawMenus();
+    return;
+  }
+  // background + board panel + tile slabs + static obstacles: one blit
+  if (!boardLayer) bakeBoardLayer();
+  blitLayer(boardLayer);
   uiButtons = [];
   drawIconButton('back', '‹', 90, 200, () => { galleryChapter = Math.floor(levelIndex / LEVELS_PER_CHAPTER); screen = 'levels'; });
   drawIconButton('restart', '↻', DESIGN_W - 90, 200, resetLevel);
   drawIconButton('pause', paused ? '▸' : 'II', 90, 360, () => { paused = !paused; });
-  if (phase === 'build' || phase === 'run') {
+  // zen routes are traced once at run start, so a hint mid-run would desync the board
+  if (phase === 'build' || (phase === 'run' && level.mode === 'live')) {
     drawIconButton('hint', '?', DESIGN_W - 90, 360, () => Ads.showRewarded('hint', applyHint));
   }
   if (level.mode === 'live' && phase === 'run' && renderTime >= slowmoUntil) {
@@ -2548,10 +2664,7 @@ function render() {
     starPath(sx, 360, 26);
     if (i < starsCollected) {
       ctx.fillStyle = C.exit;
-      ctx.shadowColor = C.exit;
-      ctx.shadowBlur = 14;
       ctx.fill();
-      ctx.shadowBlur = 0;
     } else {
       ctx.strokeStyle = C.sub;
       ctx.lineWidth = 3;
@@ -2559,13 +2672,8 @@ function render() {
     }
   }
 
-  // board panel
-  rr(BOARD_X - 16, BOARD_Y - 16, BOARD_PX + 32, BOARD_PX + 32, 34);
-  ctx.fillStyle = C.panel;
-  ctx.fill();
-
   headPt = ((phase === 'run' || phase === 'failed') && route) ? routePoint(renderDist()) : null;
-  for (const row of tiles) for (const t of row) drawTileBase(t);
+  for (const t of dynamicBaseTiles) drawTileBase(t, false); // rest pads + critters only
   for (const row of tiles) for (const t of row) drawTilePath(t);
   drawJoints();
   drawTrail();
@@ -2601,7 +2709,11 @@ let last = performance.now();
 
 function update(step) {
   simTime += step;
-  if (screen !== 'game' || paused) return;
+  if (paused && screen === 'game') {
+    slowmoUntil += step; // a paused game must not burn the rewarded slow-mo
+    return;
+  }
+  if (screen !== 'game') return;
   updateParticles(step);
   if (phase === 'escaped' && !completionRecorded) {
     completionRecorded = true;
@@ -2641,6 +2753,7 @@ function frame(now) {
   let dt = now - last;
   last = now;
   if (dt > 250) dt = 250; // clamp after tab-away
+  governFrameRate(dt);
   acc += dt;
   while (acc >= STEP) { update(STEP); acc -= STEP; }
   renderTime = simTime + acc;
@@ -2678,6 +2791,23 @@ window.WIGGLE = {
   isPaused: () => paused,
   musicState: () => Music.state(),
   wake() { resting = false; }, // verification harness: skip rest-pad waits
+  renderScale: () => renderScale,
+  lowFx: () => lowFx,
+  profileFrame() { // perf harness: average ms per render stage over 30 frames
+    const T = {}, add = (k, t0) => { T[k] = (T[k] || 0) + performance.now() - t0; };
+    for (let n = 0; n < 30; n++) {
+      let t = performance.now(); if (!boardLayer) bakeBoardLayer(); blitLayer(boardLayer); add('blit', t);
+      t = performance.now(); for (const tt of dynamicBaseTiles) drawTileBase(tt, false); add('dynBase', t);
+      t = performance.now(); for (const row of tiles) for (const tt of row) drawTilePath(tt); add('paths', t);
+      t = performance.now(); drawJoints(); add('joints', t);
+      t = performance.now(); drawTrail(); add('trail', t);
+      t = performance.now(); drawSnake(); add('snake', t);
+      t = performance.now(); drawParticles(); add('particles', t);
+      t = performance.now(); mainCtx.getImageData(0, 0, 1, 1); add('flush', t); // forces raster
+    }
+    for (const k in T) T[k] = +(T[k] / 30).toFixed(2);
+    return T;
+  },
   applyHint,
   buttons: () => uiButtons.map((b) => ({ id: b.id, x: b.x + b.w / 2, y: b.y + b.h / 2 })),
   stars: () => starsCollected,

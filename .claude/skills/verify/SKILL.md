@@ -11,20 +11,27 @@ Capacitor wrap (module 7): `npm run copy` mirrors `index.html` into `www/`; `npx
 
 ## Launch (headless Chromium via Playwright)
 
-Playwright browsers are pre-installed at `/opt/pw-browsers`. Install only the driver package in the scratchpad (not the repo):
+Use the PRE-INSTALLED Playwright — do not `npm install playwright-core` (a fresh npm version won't match the browser build in `/opt/pw-browsers`, which changes between containers). `require('playwright')` resolves from any directory; from an ES module, bridge it once in the scratchpad:
 
-```bash
-cd <scratchpad> && npm init -y && npm install playwright-core --no-audit --no-fund
+```js
+// pw.mjs
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+export const { chromium } = require('playwright');
 ```
 
 ```js
-import { chromium } from 'playwright-core';
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell' });
+import { chromium } from './pw.mjs';
+const browser = await chromium.launch(); // no executablePath needed
 const page = await browser.newPage({ viewport: { width: 540, height: 960 } }); // portrait, 0.5x design scale
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 await page.goto('file:///home/user/wiggle-loop/index.html');
 ```
+
+## Performance checks
+
+Simulate a low-end Android phone: phone context (`viewport 412x915, deviceScaleFactor 2.625, isMobile, hasTouch`) + CDP `Emulation.setCPUThrottlingRate {rate: 6}`, then time 150 rAF frames on an 8×8 live run (`gotoLevel(470)`, solve, `setSpeed(150)`). `WIGGLE.profileFrame()` returns ms per render stage; `renderScale()` / `lowFx()` show the adaptive governor (steps 2→1.75→1.5→1, then drops halos). Headless rasterizes on the CPU, so the `flush` stage is a pessimistic worst case — compare before/after, not absolutes. Expected: 60 fps unthrottled at full scale; throttled settles ~58 fps at 1× + lowFx.
 
 ## Driving the game
 

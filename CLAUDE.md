@@ -23,7 +23,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - All art procedural (rounded rects, arcs, glows). All audio WebAudio-synthesized. No asset files.
 - Save: localStorage wrapped in a helper with in-memory fallback.
 - Ads/IAP: flag-gated stub objects (`Ads`, `IAP`) that console.log. No real SDKs until Module 7.
-- Must hold 60 fps on low-end Android.
+- Must hold 60 fps on low-end Android. Rendering rules that keep it there: never use `shadowBlur` in per-frame drawing (use `glowStroke()` halos / the `glowSprite`); anything static on the board goes in the baked `boardLayer` (re-baked on `loadLevel`/resize); the adaptive governor (`governFrameRate`) may lower `renderScale` and set `lowFx` — new effects must respect `lowFx`.
 
 ## Working rules
 - ONE module per session. Never build ahead of the current module.
