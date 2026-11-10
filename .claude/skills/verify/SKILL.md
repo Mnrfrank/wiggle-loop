@@ -56,16 +56,12 @@ Simulate a low-end Android phone: phone context (`viewport 412x915, deviceScaleF
 5. Resize mid-game (small portrait + landscape) → letterboxed, no crash.
 6. Screenshot initial + solved states and inspect them visually.
 
-## The 500-escape battery (v2-6)
+## The every-level battery (v2-6, extended P-4)
 
-`scratchpad` script pattern (see git history for `run500.mjs`): for each level,
-close every shortcut chord (rotate the tee at `path[dt.bi]` so its closed edge
-faces `path[dt.ri]`), solve the rest, `setSpeed(4000)`, poll and call
-`WIGGLE.wake()` whenever `resting()` (else rest pads add 6 s each), and assert
-`escaped` with `stars === 3`. If stars come up short, retry once after
-"quieting": rotate any free decoy that faces a closed tee's newly-opened 4th
-edge (a player chasing 3★ would do the same). Run in chunks of 100 (~5 min
-each). Re-run the battery after ANY generator or speed change.
+Per level, TWO real snake runs to the exit (`setSpeed(4000)`, call `WIGGLE.wake()` whenever `resting()`):
+A) full 3-star route — close every shortcut chord (rotate the tee at `path[dt.bi]` so its CLOSED edge faces `path[dt.ri]`), solve the rest → must escape with exactly 3★. If short, retry once after "quieting" (rotate free decoys away from a closed tee's newly-opened 4th edge — what a 3★ player does).
+B) lazy route — every tile at its solved rot, shortcuts open → must escape with 0★ (3★ in chapter 1, where stars sit on the main path).
+Also assert each level is scrambled at load. Run 5 workers × 100 levels in parallel (~25 min total). Re-run after ANY generator, speed or routing change.
 
 ## Gotchas
 
