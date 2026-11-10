@@ -54,3 +54,9 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] V2-4 Scale — 500 levels, mechanic ladder (rest pads, portals, key chains, one-way networks, cross mazes, combo finales), 20 paintings, scrollable gallery
 - [x] V2-5 Atmosphere — procedural ambient music (3 tracks + off, user-selectable), signpost/critter obstacles replacing plain rocks
 - [x] V2-6 Verification — automated full-escape run of all 500 levels (500/500 escaped, 3★ routes proven), difficulty curve measured (healthy ramp, no retune needed), docs + facts updated
+
+## Polish roadmap (2026-11 — known gaps, bugs, performance, fun)
+- [x] P-1 Performance + bugs — blur-free renderer, baked board layer, adaptive governor (6 → 58 fps on a 6×-throttled phone); backgrounding auto-pause, long-press callout, stray-finger, slow-mo-while-paused, zen-hint and key/gate-pair fixes
+- [x] P-2 UI + fun — ignition wave, star flyers, combos, ripples, shake, idle den snake, bottom-strip banners with painting progress, CONTINUE, coach, chapter celebration
+- [x] P-3 Known gaps — shape-guided picture finales (all 20 trace their painting) + six snake skins
+- [ ] P-4 Every level — two-run battery per level (3★ route + lazy all-shortcuts route), docs

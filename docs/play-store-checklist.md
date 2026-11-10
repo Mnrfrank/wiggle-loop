@@ -53,9 +53,13 @@ The game code and manifest currently carry **Google's official test ids**.
 ## 4. Play Billing (Remove Ads / skins / hint bundles)
 
 - [ ] Create in-app products in Play Console: `remove_ads` ($2.99),
-      skin packs ($0.99–1.99), hint bundles.
+      `skin_aurora` ($0.99), `skin_gilded` ($1.99), hint bundles. The skin
+      SKUs are already referenced in `SKINS` in `index.html`.
 - [ ] Wire a Capacitor billing plugin into the `IAP` stub in `index.html`
-      (`purchase`, `restore`), set `IAP.enabled = true`.
+      (`purchase(sku, onGrant)`, `restore`), set `IAP.enabled = true`. The dev
+      stub grants immediately; the real one must call `onGrant` only after
+      Play confirms the purchase, and `restore` must re-add owned skins to
+      `progress.owned`.
 - [ ] `remove_ads` must set a persisted flag that skips every `Ads.*` call.
 
 ## 5. Release build
