@@ -20,7 +20,7 @@ permissions:
   contents: write # to publish the APK on the "latest-apk" release
 
 concurrency:
-  group: android-apk
+  group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -100,3 +100,71 @@ jobs:
           else
             gh release create latest-apk dist/wiggle-loop.apk --title "Wiggle Loop — latest test build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
           fi
+
+  # Real-device playtest: boots Android emulators (old + new System WebView),
+  # installs the APK, drives the game through the WebView debugger with real
+  # touch input, and publishes screenshots / recording / logs / summary to the
+  # "playtest-report" release.
+  playtest:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [30, 34]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # global WebSocket + fetch for the CDP driver
+
+      - name: Get the APK
+        uses: actions/download-artifact@v4
+        with:
+          name: wiggle-loop-apk-${{ github.run_number }}
+          path: dist
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Playtest on Android API ${{ matrix.api-level }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/emulator-playtest.sh report
+
+      - name: Package the report
+        if: always()
+        run: |
+          mkdir -p report
+          cd report && zip -qr ../playtest-api${{ matrix.api-level }}.zip . && cd ..
+          ls -la playtest-api${{ matrix.api-level }}.zip
+          cat report/summary.json 2>/dev/null | head -40 || true
+
+      - name: Publish the report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view playtest-report >/dev/null 2>&1 || \
+            gh release create playtest-report --target main --prerelease --title "Wiggle Loop — emulator playtest reports" --notes "Screenshots, screen recording, logcat and summary from the latest emulator playtests."
+          gh release upload playtest-report playtest-api${{ matrix.api-level }}.zip --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playtest-api${{ matrix.api-level }}-${{ github.run_number }}
+          path: report
+          retention-days: 14
