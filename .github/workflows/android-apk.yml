@@ -61,6 +61,18 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/wiggle-loop.apk
           ls -la dist
 
+      - name: Verify APK (signature, package, game file, icons)
+        run: |
+          APK=dist/wiggle-loop.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "== signature"; "$BT/apksigner" verify --print-certs "$APK" | head -3
+          echo "== badging"; "$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|application-label:|launchable-activity"
+          echo "== game file"
+          unzip -p "$APK" assets/public/index.html | cmp - index.html
+          echo "assets/public/index.html is byte-identical to the repo's index.html"
+          echo "== launcher icons"; unzip -l "$APK" | grep -E "ic_launcher" | head -6
+          echo "== size"; du -h "$APK"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

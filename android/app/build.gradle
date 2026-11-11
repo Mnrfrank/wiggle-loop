@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+// evaluated up front: `versionCode (x).toInteger()` parses as versionCode(x).toInteger() in Groovy
+def buildNum = (project.findProperty('buildNumber') ?: '1').toString().toInteger()
+
 android {
     namespace "com.wiggle.loop"
     compileSdk rootProject.ext.compileSdkVersion
@@ -8,8 +11,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes -PbuildNumber=<run number> so every new APK installs as an upgrade
-        versionCode (project.findProperty('buildNumber') ?: '1').toInteger()
-        versionName "1.0." + (project.findProperty('buildNumber') ?: '0')
+        versionCode buildNum
+        versionName "1.0.${buildNum}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
