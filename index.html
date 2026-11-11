@@ -1925,14 +1925,22 @@ function cellAt(p) {
 
 // mobile robustness: no long-press callout menu, auto-pause + silence when backgrounded
 cvs.addEventListener('contextmenu', (e) => e.preventDefault());
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (screen === 'game' && (phase === 'run' || phase === 'build')) paused = true;
-    if (sharedAC && sharedAC.state === 'running') sharedAC.suspend();
-  } else if (sharedAC && musicKicked) {
-    sharedAC.resume();
-  }
-});
+function autoPause() {
+  if (screen === 'game' && (phase === 'run' || phase === 'build')) paused = true;
+}
+function goneBackground() {
+  autoPause();
+  if (sharedAC && sharedAC.state === 'running') sharedAC.suspend();
+}
+function backForeground() {
+  if (sharedAC && musicKicked) sharedAC.resume();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) goneBackground(); else backForeground(); });
+// Capacitor's Android bridge fires document 'pause'/'resume' from the Activity lifecycle
+document.addEventListener('pause', goneBackground);
+document.addEventListener('resume', backForeground);
+window.addEventListener('pagehide', goneBackground);
+window.addEventListener('blur', autoPause);
 
 cvs.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -1977,11 +1985,15 @@ cvs.addEventListener('pointerdown', (e) => {
   const t = cellAt(p);
   if (!t) return;
   if (resting && occupied.has(t)) { resting = false; Sfx.ui(); return; } // poke the coiled snake to send it early
+  // Hold = CCW. The timer can run before a queued pointerup when the main thread
+  // stalls past LONGPRESS_MS (low-end phones: GC, board bake), turning a quick tap
+  // into a CCW turn. So the hold fires on the next frame (Chrome dispatches queued
+  // input before rAF callbacks), and endPress re-checks the real hardware times.
   press = {
-    tile: t, x: p.x, y: p.y, consumed: false,
-    timer: setTimeout(() => {
-      if (press && press.tile === t) { press.consumed = true; rotateTile(t, -1); }
-    }, LONGPRESS_MS),
+    tile: t, x: p.x, y: p.y, consumed: false, downTs: e.timeStamp,
+    timer: setTimeout(() => requestAnimationFrame(() => {
+      if (press && press.tile === t && !press.consumed) { press.consumed = true; rotateTile(t, -1); }
+    }), LONGPRESS_MS),
   };
 });
 
@@ -2012,12 +2024,14 @@ window.addEventListener('pointermove', (e) => {
 function endPress(e, fire) {
   if (!press) return;
   clearTimeout(press.timer);
-  const t = press.tile, consumed = press.consumed;
+  const t = press.tile, consumed = press.consumed, heldMs = e.timeStamp - press.downTs;
   press = null;
-  if (fire && !consumed) {
-    const p = toDesign(e);
-    if (cellAt(p) === t) rotateTile(t, +1);
-  }
+  if (!fire) return;
+  const p = toDesign(e);
+  if (cellAt(p) !== t) return;
+  // the touch's own timestamps decide tap vs hold; the timer only gives early feedback
+  if (!consumed) rotateTile(t, heldMs >= LONGPRESS_MS ? -1 : +1); // a stall can delay the timer past the release
+  else if (heldMs < LONGPRESS_MS) rotateTile(t, +2); // a stall fired the hold early: it was a tap (net CW)
 }
 function handleMenuUp(e) {
   const start = menuPress;
@@ -3268,6 +3282,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt = now - last;
   last = now;
+  if (dt > 1000) autoPause(); // frames stopped: the app was frozen/backgrounded (WebViews don't always fire visibilitychange)
   if (dt > 250) dt = 250; // clamp after tab-away
   governFrameRate(dt);
   acc += dt;
@@ -3307,6 +3322,7 @@ window.WIGGLE = {
   isPaused: () => paused,
   musicState: () => Music.state(),
   wake() { resting = false; }, // verification harness: skip rest-pad waits
+  unpause() { paused = false; }, // device harness: a >1 s emulator stall auto-pauses (frame-gap guard)
   skin: () => currentSkin().id,
   totalStars: () => totalStars(),
   cached: (i) => !!levelCache[i],

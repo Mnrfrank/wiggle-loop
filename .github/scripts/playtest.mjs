@@ -100,7 +100,7 @@ const waitFor = async (pred, ms) => {
   while (Date.now() - t0 < ms) {
     if (pred(s)) return s;
     await sleep(250);
-    await js('WIGGLE.resting() && WIGGLE.wake()');
+    await js('(WIGGLE.resting() && WIGGLE.wake(), WIGGLE.isPaused() && WIGGLE.unpause(), true)');
     s = await state();
   }
   return s;
@@ -154,6 +154,9 @@ for (const [x, y, r] of [...sol.slice(1), sol[0]]) {
     await touchDesign(dx, dy);
   }
 }
+const wrong = [];
+for (const [x, y, r] of sol) if (!(await solvedHere(x, y, r))) wrong.push(`${x},${y}`);
+check('every route tile ends up turned right by real taps', wrong.length === 0, wrong.join(' '));
 let s = await waitFor((v) => v.phase === 'run' || v.phase === 'escaped', 6000);
 check('connecting the den starts the live run (real touches)', s.phase === 'run' || s.phase === 'escaped', s.phase);
 await sleep(2500);

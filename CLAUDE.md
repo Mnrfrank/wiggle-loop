@@ -7,7 +7,7 @@ Two builds live in this repo:
 Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the current module before coding.
 
 ## Design facts to remember (from the plan — never contradict these)
-- Controls: tap = rotate 90° clockwise, long-press = counter-clockwise. Rotation snaps in ~120 ms ease-out with a haptic tick. Every new edge match glows + clicks.
+- Controls: tap = rotate 90° clockwise, long-press = counter-clockwise (tap vs hold is decided by the touch's own timestamps, never by timer order — a stalled frame must not flip a tap into a hold). Rotation snaps in ~120 ms ease-out with a haptic tick. Every new edge match glows + clicks.
 - Tile data model: `{type, rot: 0–3, flags: {fixed, star, keyId, gateId, oneWayDir}}`. One edge-model function (type + rot → open edges `[N,E,S,W]`) powers rotation, glow feedback, BFS solve check, and snake pathing — keep it single-source.
 - Rotatable pieces: corner, straight, T-junction, cross (Ch 5+). Fixed pieces: den, exit, rock, pre-locked path tiles.
 - Modes (v2): the campaign is **all Live** — the snake leaves the den as soon as its first edge connects; pressure ramps via snake speed per chapter (1.8 → 0.7 s/tile). **Zen** is a separate practice page (right-to-left swipe from the gallery): same levels, snake waits for the closed route, awards no stars and no unlocks.
