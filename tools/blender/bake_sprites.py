@@ -1,0 +1,400 @@
+"""F-5: Blender sprite bake for Wiggle Loop 2 (Flutter).
+
+Models every board piece procedurally in Blender (no asset files), renders each
+one with Cycles to a transparent 256x256 tile-sized sprite, and packs them into
+app/assets/sprites/atlas.png + atlas.json.
+
+Conventions
+- One tile = 1 Blender unit, centred on the origin; the camera frames exactly one
+  tile, so every sprite is drawn at tile size in the game.
+- Screen up (north) = Blender +Y. Track pieces use the game's rotation-0 layout
+  (corner N-E, straight N-S, tee N-E-S, stub centre->E, exit stub W->centre).
+- Pieces that ROTATE in the game (tracks) are lit straight down so their
+  shading stays correct at any rotation. Static, standing objects (stars, rocks,
+  critters, signposts, flags) use a slight 3/4 camera for depth.
+- The snake ball is rendered white: the game tints it with the skin colour.
+
+Run (Python 3.13 + `pip install bpy==5.3.0 pillow`):
+    python tools/blender/bake_sprites.py            # all sprites
+    python tools/blender/bake_sprites.py star rock  # just some (debugging)
+"""
+import json
+import math
+import os
+import sys
+
+import bpy
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+OUT_DIR = os.path.join(ROOT, 'app', 'assets', 'sprites')
+TMP = os.path.join(ROOT, 'tools', 'out', 'sprites')
+RES = 256
+
+
+def hexcol(h, a=1.0):
+    h = h.lstrip('#')
+    srgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb]
+    return (*lin, a)
+
+
+# ---- scene setup -------------------------------------------------------------
+def reset(tilt_deg=0.0, sun_tilt_deg=0.0, sun_strength=2.2, ambient=0.42):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s = bpy.context.scene
+    s.render.engine = 'CYCLES'
+    s.cycles.device = 'CPU'
+    s.cycles.samples = 64
+    s.cycles.use_denoising = True
+    s.render.resolution_x = s.render.resolution_y = RES
+    s.render.film_transparent = True
+    s.render.image_settings.file_format = 'PNG'
+    s.render.image_settings.color_mode = 'RGBA'
+    s.view_settings.view_transform = 'Standard'
+    s.view_settings.look = 'None'
+    world = bpy.data.worlds.new('w')
+    world.use_nodes = True
+    bg = world.node_tree.nodes['Background']
+    bg.inputs['Color'].default_value = hexcol('#f4f1ff')
+    bg.inputs['Strength'].default_value = ambient
+    s.world = world
+    cam_data = bpy.data.cameras.new('cam')
+    cam_data.type = 'ORTHO'
+    cam_data.ortho_scale = 1.0
+    cam = bpy.data.objects.new('cam', cam_data)
+    s.collection.objects.link(cam)
+    t = math.radians(tilt_deg)
+    cam.location = (0, -10 * math.sin(t), 10 * math.cos(t))
+    cam.rotation_euler = (t, 0, 0)
+    s.camera = cam
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN'))
+    sun.data.energy = sun_strength
+    sun.data.angle = math.radians(18)  # soft shadows
+    st = math.radians(sun_tilt_deg)
+    sun.rotation_euler = (st, -st * 0.6, 0)  # from top-left-front when tilted
+    s.collection.objects.link(sun)
+    return s
+
+
+def mat(name, color, rough=0.45, coat=0.0, emission=None, emit_strength=0.0, metallic=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    p = m.node_tree.nodes['Principled BSDF']
+    p.inputs['Base Color'].default_value = hexcol(color)
+    p.inputs['Roughness'].default_value = rough
+    p.inputs['Metallic'].default_value = metallic
+    if coat and 'Coat Weight' in p.inputs:
+        p.inputs['Coat Weight'].default_value = coat
+        p.inputs['Coat Roughness'].default_value = 0.08
+    if emission and 'Emission Color' in p.inputs:
+        p.inputs['Emission Color'].default_value = hexcol(emission)
+        p.inputs['Emission Strength'].default_value = emit_strength
+    return m
+
+
+def link(obj):
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def shadow_catcher(z=0.0):
+    bpy.ops.mesh.primitive_plane_add(size=3, location=(0, 0, z))
+    pl = bpy.context.active_object
+    pl.is_shadow_catcher = True
+    return pl
+
+
+def smooth(obj, bevel=0.0, segments=4, subsurf=0):
+    if bevel:
+        b = obj.modifiers.new('bevel', 'BEVEL')
+        b.width = bevel
+        b.segments = segments
+        b.limit_method = 'NONE'
+    if subsurf:
+        sd = obj.modifiers.new('sub', 'SUBSURF')
+        sd.levels = subsurf
+        sd.render_levels = subsurf
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    return obj
+
+
+def box(sx, sy, sz, z, material, bevel=0.08):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, z))
+    o = bpy.context.active_object
+    o.scale = (sx, sy, sz)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    smooth(o, bevel=bevel, segments=6)
+    o.data.materials.append(material)
+    return o
+
+
+def tube(points, radius, material, z, caps=True):
+    cu = bpy.data.curves.new('tube', 'CURVE')
+    cu.dimensions = '3D'
+    cu.bevel_depth = radius
+    cu.bevel_resolution = 6
+    cu.use_fill_caps = caps
+    sp = cu.splines.new('POLY')
+    sp.points.add(len(points) - 1)
+    for i, (x, y) in enumerate(points):
+        sp.points[i].co = (x, y, z, 1)
+    o = link(bpy.data.objects.new('tube', cu))
+    o.data.materials.append(material)
+    return o
+
+
+def arc(cx, cy, r, a0, a1, n=24):
+    return [(cx + r * math.cos(a0 + (a1 - a0) * i / n), cy + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+
+
+def render(name):
+    os.makedirs(TMP, exist_ok=True)
+    s = bpy.context.scene
+    s.render.filepath = os.path.join(TMP, name + '.png')
+    bpy.ops.render.render(write_still=True)
+    print('baked', name)
+
+
+# ---- sprites -------------------------------------------------------------------
+TRACK_R = 0.125  # tube radius (track width 0.25 tile)
+H = 0.5          # half tile; tubes run past the frame so edges cut flush
+
+TRACK_SHAPES = {
+    'straight': [[(0, -0.6), (0, 0.6)]],
+    'corner': [arc(0.5, 0.5, 0.5, math.pi, 1.5 * math.pi)],
+    'tee': [[(0, -0.6), (0, 0.6)], [(0, 0), (0.6, 0)]],
+    'cross': [[(0, -0.6), (0, 0.6)], [(-0.6, 0), (0.6, 0)]],
+    'stub': [[(0.08, 0), (0.6, 0)]],       # den / portal mouth: centre -> E
+    'exitstub': [[(-0.6, 0), (-0.06, 0)]],  # exit: W -> centre
+}
+
+
+def bake_track(shape, lit):
+    reset(sun_tilt_deg=0, sun_strength=1.9, ambient=0.45)
+    shadow_catcher(0)
+    m = mat('lit', '#21a9c7', rough=0.25, coat=1.0) if lit else mat('off', '#c9c3e6', rough=0.5, coat=0.4)
+    for pts in TRACK_SHAPES[shape]:
+        # flatten the tube a little: candy pipe pressed into the tile
+        o = tube(pts, TRACK_R, m, z=0.06)
+        o.scale = (1, 1, 0.55)
+    render(f'track_{shape}_{"lit" if lit else "off"}')
+
+
+def bake_slab(name, color, lip):
+    reset(sun_tilt_deg=14, sun_strength=1.9, ambient=0.4)
+    shadow_catcher(0)
+    box(0.9, 0.9, 0.14, 0.07, mat(name, color, rough=0.55, coat=0.3), bevel=0.11)
+    render('slab_' + name)
+
+
+def bake_snake_ball():
+    reset(sun_tilt_deg=30, sun_strength=2.4, ambient=0.45)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.42, location=(0, 0, 0.42), segments=48, ring_count=24)
+    o = smooth(bpy.context.active_object)
+    o.data.materials.append(mat('ball', '#ffffff', rough=0.35, coat=0.8))
+    render('snake_ball')
+
+
+def star_mesh(r_out, r_in, depth, material, z):
+    verts, faces = [], []
+    n = 10
+    for i in range(n):
+        a = math.pi / 2 + i * math.pi / 5
+        r = r_out if i % 2 == 0 else r_in
+        verts.append((r * math.cos(a), r * math.sin(a), z + depth / 2))
+        verts.append((r * math.cos(a), r * math.sin(a), z - depth / 2))
+    verts.append((0, 0, z + depth * 0.95))  # puffy centre (top)
+    verts.append((0, 0, z - depth / 2))
+    top, bot = len(verts) - 2, len(verts) - 1
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((2 * i, 2 * j, top))
+        faces.append((2 * j + 1, 2 * i + 1, bot))
+        faces.append((2 * i, 2 * i + 1, 2 * j + 1, 2 * j))
+    me = bpy.data.meshes.new('star')
+    me.from_pydata(verts, [], faces)
+    o = link(bpy.data.objects.new('star', me))
+    smooth(o, bevel=0.025, segments=3)
+    o.data.materials.append(material)
+    return o
+
+
+def bake_star():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.2, ambient=0.4)
+    shadow_catcher(0)
+    star_mesh(0.34, 0.16, 0.12, mat('gold', '#ffc93c', rough=0.25, coat=1.0, emission='#ffb300', emit_strength=0.15), 0.12)
+    render('star')
+
+
+def bake_rock():
+    reset(tilt_deg=22, sun_tilt_deg=30)
+    shadow_catcher(0)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=0.3, location=(0, 0.02, 0.14))
+    o = bpy.context.active_object
+    o.scale = (1.15, 0.9, 0.75)
+    for i, v in enumerate(o.data.vertices):  # deterministic lumps
+        k = 1 + 0.08 * math.sin(i * 12.9898) * math.cos(i * 78.233)
+        v.co = v.co * k
+    smooth(o, subsurf=1)
+    o.data.materials.append(mat('rock', '#9aa3ba', rough=0.8))
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.11, location=(-0.12, 0.06, 0.3))
+    moss = bpy.context.active_object
+    moss.scale = (1.4, 1.0, 0.35)
+    smooth(moss).data.materials.append(mat('moss', '#7cc35a', rough=0.9))
+    render('rock')
+
+
+def bake_critter():
+    reset(tilt_deg=22, sun_tilt_deg=30)
+    shadow_catcher(0)
+    body = mat('critter', '#8c9be0', rough=0.6, coat=0.3)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.3, location=(0, 0, 0.2))
+    o = smooth(bpy.context.active_object)
+    o.scale = (1.1, 0.9, 0.7)
+    o.data.materials.append(body)
+    for sx in (-1, 1):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.08, location=(sx * 0.17, 0.12, 0.38))
+        smooth(bpy.context.active_object).data.materials.append(body)
+    belly = mat('belly', '#c8d0f5', rough=0.7)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.16, location=(0, -0.14, 0.17))
+    b = smooth(bpy.context.active_object)
+    b.scale = (1.2, 0.7, 0.8)
+    b.data.materials.append(belly)
+    render('critter')
+
+
+def bake_signpost():
+    reset(tilt_deg=50, sun_tilt_deg=30)
+    shadow_catcher(0)
+    wood = mat('wood', '#8a6a4b', rough=0.7)
+    dark = mat('wood2', '#6b4f36', rough=0.8)
+    box(0.07, 0.07, 0.36, 0.18, dark, bevel=0.015)
+    sign = box(0.56, 0.07, 0.26, 0.42, wood, bevel=0.03)
+    sign.location = (0, -0.04, 0.42)
+    render('signpost')
+
+
+def bake_flag():
+    reset(tilt_deg=40, sun_tilt_deg=30)
+    shadow_catcher(0)
+    box(0.04, 0.04, 0.62, 0.31, mat('pole', '#2b3247', rough=0.4), bevel=0.012)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.05, location=(0, 0, 0.64))
+    smooth(bpy.context.active_object).data.materials.append(mat('knob', '#ffc93c', rough=0.3, coat=1))
+    verts = [(0.02, 0, 0.62), (0.4, 0.02, 0.48), (0.02, 0, 0.34)]
+    me = bpy.data.meshes.new('cloth')
+    me.from_pydata(verts, [], [(0, 1, 2)])
+    cl = link(bpy.data.objects.new('cloth', me))
+    cl.modifiers.new('solid', 'SOLIDIFY').thickness = 0.02
+    cl.data.materials.append(mat('cloth', '#ff6b8b', rough=0.5))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.12, depth=0.04, location=(0, 0, 0.02))
+    smooth(bpy.context.active_object, bevel=0.015).data.materials.append(mat('base', '#e9d3b0', rough=0.6))
+    render('flag')
+
+
+def bake_burrow():
+    reset(sun_tilt_deg=20)
+    shadow_catcher(0)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.25, minor_radius=0.075, location=(0, 0, 0.03))
+    rim = smooth(bpy.context.active_object)
+    rim.scale = (1.15, 0.95, 0.6)
+    rim.data.materials.append(mat('rim', '#9c7a55', rough=0.8))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.24, depth=0.01, location=(0, 0, 0.005))
+    hole = bpy.context.active_object
+    hole.scale = (1.15, 0.95, 1)
+    hole.data.materials.append(mat('hole', '#2a1c12', rough=1.0))
+    render('burrow')
+
+
+def bake_portal():
+    reset(sun_tilt_deg=10)
+    shadow_catcher(0)
+    glow = mat('portal', '#a35cf0', rough=0.2, coat=1.0, emission='#c58cff', emit_strength=0.6)
+    for r, mr, z in ((0.33, 0.045, 0.03), (0.23, 0.035, 0.05), (0.13, 0.03, 0.07)):
+        bpy.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=mr, location=(0, 0, z))
+        smooth(bpy.context.active_object).data.materials.append(glow)
+    render('portal')
+
+
+def bake_key():
+    reset(tilt_deg=15, sun_tilt_deg=30)
+    shadow_catcher(0)
+    gold = mat('key', '#f59e2e', rough=0.25, coat=1.0, metallic=0.3)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.11, minor_radius=0.035, location=(-0.14, 0, 0.05))
+    smooth(bpy.context.active_object).data.materials.append(gold)
+    box(0.3, 0.06, 0.05, 0.05, gold, bevel=0.015).location = (0.09, 0, 0.05)
+    box(0.05, 0.1, 0.05, 0.05, gold, bevel=0.012).location = (0.2, -0.06, 0.05)
+    render('key')
+
+
+def bake_lock():
+    reset(tilt_deg=45, sun_tilt_deg=30)
+    shadow_catcher(0)
+    gold = mat('lock', '#f59e2e', rough=0.3, coat=1.0, metallic=0.3)
+    box(0.4, 0.16, 0.32, 0.16, gold, bevel=0.05)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.12, minor_radius=0.04, location=(0, 0, 0.34))
+    sh = smooth(bpy.context.active_object)
+    sh.rotation_euler = (math.radians(90), 0, 0)
+    sh.data.materials.append(mat('shackle', '#c9cdd8', rough=0.25, metallic=0.8))
+    render('lock')
+
+
+def bake_restpad():
+    reset(sun_tilt_deg=18)
+    shadow_catcher(0)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.3, minor_radius=0.07, location=(0, 0, 0.035))
+    t = smooth(bpy.context.active_object)
+    t.scale = (1, 1, 0.5)
+    t.data.materials.append(mat('pad', '#ffb3d1', rough=0.6, coat=0.4))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.3, depth=0.02, location=(0, 0, 0.01))
+    bpy.context.active_object.data.materials.append(mat('padin', '#ffd6e6', rough=0.8))
+    render('restpad')
+
+
+SPRITES = {
+    **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
+    'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
+    'slab_fixed': lambda: bake_slab('fixed', '#ddf4e4', None),
+    'slab_moss': lambda: bake_slab('moss', '#c9ebb4', None),
+    'snake_ball': bake_snake_ball,
+    'star': bake_star,
+    'rock': bake_rock,
+    'critter': bake_critter,
+    'signpost': bake_signpost,
+    'flag': bake_flag,
+    'burrow': bake_burrow,
+    'portal': bake_portal,
+    'key': bake_key,
+    'lock': bake_lock,
+    'restpad': bake_restpad,
+}
+
+
+def pack():
+    """Packs every rendered sprite (all RESxRES) into a square-ish grid atlas."""
+    from PIL import Image
+    names = sorted(n[:-4] for n in os.listdir(TMP) if n.endswith('.png'))
+    cols = math.ceil(math.sqrt(len(names)))
+    rows = math.ceil(len(names) / cols)
+    pad = 2
+    cell = RES + pad * 2
+    atlas = Image.new('RGBA', (cols * cell, rows * cell), (0, 0, 0, 0))
+    frames = {}
+    for i, n in enumerate(names):
+        im = Image.open(os.path.join(TMP, n + '.png')).convert('RGBA')
+        x, y = (i % cols) * cell + pad, (i // cols) * cell + pad
+        atlas.paste(im, (x, y))
+        frames[n] = [x, y, RES, RES]
+    os.makedirs(OUT_DIR, exist_ok=True)
+    atlas.save(os.path.join(OUT_DIR, 'atlas.png'), optimize=True)
+    with open(os.path.join(OUT_DIR, 'atlas.json'), 'w') as f:
+        json.dump({'tile': RES, 'frames': frames}, f, indent=1, sort_keys=True)
+    print(f'atlas {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')
+
+
+if __name__ == '__main__':
+    only = [a for a in sys.argv[1:] if not a.startswith('-')]
+    for name, fn in SPRITES.items():
+        if not only or any(name.startswith(o) for o in only):
+            fn()
+    pack()

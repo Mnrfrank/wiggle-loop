@@ -12,7 +12,9 @@ import '../board/board_state.dart';
 import '../board/edges.dart';
 import '../board/snake.dart';
 import '../game/wiggle_game.dart';
+import '../levels/generator.dart' show pictureMapper;
 import '../ui/candy.dart';
+import '../ui/sprites.dart';
 import '../ui/theme.dart';
 
 /// Board placement in the 1080x1920 design space (same as the web build).
@@ -121,6 +123,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final tray = RRect.fromLTRBR(-24, -24, kBoardPx + 24, kBoardPx + 24, const Radius.circular(48));
     c.drawRRect(tray.shift(const Offset(0, 22)), Paint()..color = Palette.trayLip);
     c.drawRRect(tray, Paint()..color = Palette.tray);
+    final sp = game.sprites;
+    if (sp != null) {
+      _bakeSprites(c, sp, T);
+      _ghost(c);
+      return rec.endRecording();
+    }
     for (final row in board.tiles) {
       for (final t in row) {
         final r = Rect.fromLTWH(t.x * T + 7, t.y * T + 7, T - 14, T - 14);
@@ -160,6 +168,108 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       }
     }
     return rec.endRecording();
+  }
+
+  /// Static layer from the Blender atlas: slabs, burrow, flag, portals, pads,
+  /// rocks and signposts (the signpost arrow stays procedural: it points at
+  /// this level's exit).
+  void _bakeSprites(Canvas c, SpriteAtlas sp, double T) {
+    for (final row in board.tiles) {
+      for (final t in row) {
+        final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
+        final isRock = t.type == TileType.rock;
+        sp.draw(c, isRock ? 'slab_moss' : t.fixed ? 'slab_fixed' : 'slab_cream', o, T);
+        if (t.fixed && t.type.rotatable) _rivets(c, Rect.fromCenter(center: o, width: T * 0.86, height: T * 0.86), T);
+        if (t.def.rest) sp.draw(c, 'restpad', o, T, scale: 0.95);
+        switch (t.type) {
+          case TileType.den:
+            sp.draw(c, 'burrow', o, T, scale: 0.95);
+          case TileType.exit:
+            sp.draw(c, 'flag', o.translate(T * 0.08, -T * 0.06), T, scale: 0.9);
+          case TileType.portal:
+            sp.draw(c, 'portal', o, T);
+            _badge(c, o.translate(T * 0.3, -T * 0.3), T, '${t.def.portalId}', Palette.portal);
+          case TileType.rock:
+            if (t.def.variant == 0) sp.draw(c, 'rock', o, T, scale: 0.95);
+            if (t.def.variant == 1) {
+              sp.draw(c, 'signpost', o, T);
+              final ex = board.exit;
+              final ang = math.atan2((ex.y - t.y).toDouble(), (ex.x - t.x).toDouble());
+              _signArrow(c, o.translate(0, -T * 0.23), T, ang);
+            }
+          default:
+        }
+      }
+    }
+  }
+
+  /// Finales: the chapter painting as a dashed ghost under the tracks, mapped
+  /// exactly like the generator rasterised it (same pictureMapper + mode).
+  void _ghost(Canvas c) {
+    final m = board.level.meta;
+    if (m == null || !m.picture || m.picMode == null) return;
+    final pts = game.table.paintings[board.level.painting];
+    if (pts == null) return;
+    final map = pictureMapper(pts, m.picMode!);
+    final dash = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = kBoardPx * 0.012
+      ..strokeCap = StrokeCap.round
+      ..color = Palette.white.withValues(alpha: 0.8);
+    final under = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = kBoardPx * 0.022
+      ..strokeCap = StrokeCap.round
+      ..color = Palette.trayLip.withValues(alpha: 0.35);
+    Offset at((double, double) p) {
+      final (u, v) = map(p);
+      return Offset(u * kBoardPx, v * kBoardPx);
+    }
+
+    var on = true;
+    var run = 0.0;
+    const seg = 18.0;
+    for (var i = 1; i < pts.length; i++) {
+      final a = pts[i - 1], b = pts[i];
+      if (a == null || b == null) continue;
+      final pa = at(a), pb = at(b);
+      final len = (pb - pa).distance;
+      var t = 0.0;
+      while (t < len) {
+        final step = math.min(seg - run, len - t);
+        final q0 = Offset.lerp(pa, pb, t / len)!, q1 = Offset.lerp(pa, pb, (t + step) / len)!;
+        if (on) {
+          c.drawLine(q0, q1, under);
+          c.drawLine(q0, q1, dash);
+        }
+        t += step;
+        run += step;
+        if (run >= seg) {
+          run = 0;
+          on = !on;
+        }
+      }
+    }
+  }
+
+  void _signArrow(Canvas c, Offset at, double T, double ang) {
+    c.save();
+    c.translate(at.dx, at.dy);
+    c.rotate(ang);
+    final ar = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = T * 0.04
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = Palette.tileCream;
+    c.drawLine(Offset(-T * 0.11, 0), Offset(T * 0.11, 0), ar);
+    c.drawPath(
+        Path()
+          ..moveTo(T * 0.04, -T * 0.06)
+          ..lineTo(T * 0.11, 0)
+          ..lineTo(T * 0.04, T * 0.06),
+        ar);
+    c.restore();
   }
 
   void _rivets(Canvas c, Rect r, double T) {
@@ -373,6 +483,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final body = Paint()..color = Palette.snake;
     final shade = Paint()..color = Palette.snakeShade;
     final belly = Paint()..color = Palette.snakeBelly;
+    final shadeSoft = Paint()..color = Palette.snakeShade.withValues(alpha: 0.45);
     for (var i = n; i >= 0; i--) {
       final d = head - kBodyLen * i / n;
       if (d < 0) continue; // still in the burrow: nothing lingers in the den
@@ -383,6 +494,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final off = math.sin(d * 5.4 - nowMs * 0.012) * T * 0.03 * fade;
       final c = p + Offset(-tan.dy / tl, tan.dx / tl) * off;
       final rad = T * (0.06 + 0.11 * (1 - i / n));
+      final sp = game.sprites;
+      if (sp != null) {
+        canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
+        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: Palette.snake);
+        continue;
+      }
       canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
       canvas.drawCircle(c, rad, body);
       canvas.drawCircle(c.translate(-rad * 0.25, -rad * 0.3), rad * 0.36, belly);
@@ -391,8 +508,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
     final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
     final hr = T * 0.17;
-    canvas.drawCircle(hp.translate(0, hr * 0.25), hr, shade);
-    canvas.drawCircle(hp, hr, Paint()..color = Palette.snakeHead);
+    canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
+    if (game.sprites != null) {
+      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: Palette.snakeHead);
+    } else {
+      canvas.drawCircle(hp, hr, Paint()..color = Palette.snakeHead);
+    }
     final scared = r.bumped || r.phase == RunPhase.failed;
     for (final sgn in [-1.0, 1.0]) {
       final e = hp + u * (hr * 0.3) + side * (hr * 0.48 * sgn);
@@ -480,6 +601,22 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final shake = sinceShake < kShakeMs ? math.sin(sinceShake / 18) * T * 0.04 * (1 - sinceShake / kShakeMs) : 0.0;
     final angle = renderTurns(t) * math.pi / 2;
     final w = T * 0.27;
+    final sp = game.sprites;
+    if (sp != null) {
+      final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
+      if (lit && !game.lowFx) {
+        // neon halo under the candy pipe (procedural: it pulses when solved)
+        final boost = 1 + solvedPulse * 0.6;
+        canvas.save();
+        canvas.translate(o.dx, o.dy);
+        canvas.rotate(angle);
+        _shape(canvas, t.type, h, _stroke(w * 2.0, Palette.neonGlow.withValues(alpha: 0.13 * boost)));
+        _shape(canvas, t.type, h, _stroke(w * 1.4, Palette.neonGlow.withValues(alpha: 0.22 * boost)));
+        canvas.restore();
+      }
+      sp.draw(canvas, 'track_${_spriteShape(t.type)}_${lit ? 'lit' : 'off'}', o, T, angle: angle);
+      return;
+    }
     canvas.save();
     canvas.translate((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
     // lip (drawn offset down in screen space, so the 3D edge stays at the bottom)
@@ -504,6 +641,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
     canvas.restore();
   }
+
+  static String _spriteShape(TileType t) => switch (t) {
+        TileType.den || TileType.portal => 'stub',
+        TileType.exit => 'exitstub',
+        _ => t.name,
+      };
 
   final Paint _sp = Paint()
     ..style = PaintingStyle.stroke
@@ -542,7 +685,11 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
     final r = run;
     if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T);
-    if (t.def.star && !(r?.starCollected(t) ?? false)) {
+    final sp = game.sprites;
+    if (sp != null && t.def.star && !(r?.starCollected(t) ?? false)) {
+      final bob = math.sin(nowMs / 420 + t.x + t.y) * T * 0.025;
+      sp.draw(canvas, 'star', o.translate(0, bob), T, scale: 0.78);
+    } else if (t.def.star && !(r?.starCollected(t) ?? false)) {
       final bob = math.sin(nowMs / 420 + t.x + t.y) * T * 0.025;
       canvas.save();
       canvas.translate(o.dx, o.dy + bob);
@@ -564,8 +711,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void _snakePeek(Canvas c, Offset o, double T) {
     final bob = math.sin(nowMs / 500) * T * 0.02;
     final head = o.translate(0, T * 0.02 + bob);
-    c.drawCircle(head.translate(0, T * 0.03), T * 0.17, Paint()..color = Palette.snakeShade);
-    c.drawCircle(head, T * 0.17, Paint()..color = Palette.snake);
+    c.drawCircle(head.translate(0, T * 0.03), T * 0.17, Paint()..color = Palette.snakeShade.withValues(alpha: 0.6));
+    if (game.sprites != null) {
+      game.sprites!.draw(c, 'snake_ball', head, T * 0.34 / 0.84, tint: Palette.snakeHead);
+    } else {
+      c.drawCircle(head, T * 0.17, Paint()..color = Palette.snake);
+    }
     final blink = math.sin(nowMs / 700) > 0.94;
     for (final s in [-1.0, 1.0]) {
       final e = head.translate(s * T * 0.07, -T * 0.03);
@@ -583,6 +734,22 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void _critter(Canvas c, Tile t, double T) {
     final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
     final s = T * 0.3, breathe = 1 + math.sin(nowMs / 700 + t.x) * 0.03;
+    final sp = game.sprites;
+    if (sp != null) {
+      sp.draw(c, 'critter', o, T, scale: breathe);
+      for (final e in [-1.0, 1.0]) {
+        c.drawArc(Rect.fromCircle(center: o.translate(e * T * 0.1, -T * 0.06), radius: T * 0.04), 0.15 * math.pi,
+            0.7 * math.pi, false, Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = T * 0.018
+              ..strokeCap = StrokeCap.round
+              ..color = Palette.ink);
+      }
+      final zt = (nowMs / 1400 + t.y) % 1;
+      final z = textPainter('z', Fonts.body(T * 0.15, color: Palette.inkSoft.withValues(alpha: 1 - zt)));
+      z.paint(c, o.translate(s * 0.9, -s * (0.9 + zt * 0.6)));
+      return;
+    }
     final body = Paint()..color = Palette.critter;
     c.drawOval(Rect.fromCenter(center: o.translate(0, T * 0.06), width: s * 2 * breathe, height: s * 1.56 / breathe), body);
     for (final e in [-1.0, 1.0]) {
@@ -601,6 +768,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 
   void _key(Canvas c, Offset o, double T, int id) {
     final p = o.translate(-T * 0.24, -T * 0.24);
+    final sp = game.sprites;
+    if (sp != null) {
+      sp.draw(c, 'key', p.translate(T * 0.04, 0), T, scale: 0.6);
+      _badge(c, p.translate(-T * 0.02, T * 0.15), T * 0.8, '$id', Palette.key);
+      return;
+    }
     final ring = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = T * 0.035
@@ -613,6 +786,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 
   void _gate(Canvas c, Offset o, double T, int id) {
     final p = o.translate(T * 0.26, -T * 0.24);
+    final sp = game.sprites;
+    if (sp != null) {
+      sp.draw(c, 'lock', p, T, scale: 0.55);
+      _badge(c, p.translate(T * 0.08, T * 0.12), T * 0.8, '$id', Palette.key);
+      return;
+    }
     c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: p.translate(0, T * 0.03), width: T * 0.18, height: T * 0.14),
         Radius.circular(T * 0.03)), Paint()..color = Palette.key);
     c.drawArc(Rect.fromCircle(center: p.translate(0, -T * 0.03), radius: T * 0.055), math.pi, math.pi, false, Paint()

@@ -24,6 +24,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 ## Flutter app constraints (`app/`)
 - Flutter stable (CI pins `FLUTTER_VERSION`) + Flame. Dart code under `app/lib/`; keep packages minimal and justified.
 - Fixed-step logic (`FixedClock`, 1/120 s ticks) with interpolated drawing; portrait 1080×1920 design space fitted to the screen, the backdrop bleeds past it (no letterbox bars).
+- Art pipeline: edit/re-run `tools/blender/bake_sprites.py` (Python 3.13 venv with `bpy==5.3.0 pillow`), never hand-edit the atlas. Rotating pieces are lit straight down; the snake ball is white and tinted per skin at runtime.
 - Look: **Candy base + neon glow** (palette/type tokens in `app/lib/ui/theme.dart`; fonts Fredoka + Nunito, OFL, bundled). Art = Blender-baked sprite atlases (F-5) + procedural glow; no Unity.
 - Determinism: the level generator must reproduce the web build's levels exactly (attempt counts, never time; port its PRNG bit-for-bit; JS sort is stable, Dart's isn't — use `stableSorted`; Sets/Maps must stay insertion-ordered).
 - 60 fps on low-end Android: no blur mask filters per frame (layered strokes / pre-baked glow), cache static layers, respect a lowFx flag.
@@ -80,6 +81,6 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] F-2 Core board — tile edge model, tap/hold rotate (timestamp-decided), joint glow + sparks, BFS solve check (portals); 156 board states match the web build; candy tiles + neon track; 13 reference levels playable
 - [x] F-3 Snake + levels — 500-level seeded generator ported bit-for-bit (all 500 FNV hashes match the web build), live snake (den emergence, junction routing, portals, keys/gates, one-ways, rest pads, grace bump, occupied lock, exit whip), trail painting + ignition wave, star flyers, escape/trapped banners; headless 1000-run escape battery in Dart (500/500 on the 3★ + lazy routes)
 - [x] F-4 Verification — levels identical + 1000-run escape battery in CI; pressure curve matches V2-6 (0.33→0.58, max 0.70); new den-first impatient-player battery (tap budget 1.3→0.5 s/tap, none unwinnable); fixed snake U-turn into its own trail (both builds); report `docs/difficulty-f4.md`
-- [ ] F-5 Blender art — headless Blender (bpy) bakes tiles, snake, stars, critters into sprite atlases
+- [x] F-5 Blender art — `tools/blender/bake_sprites.py` (bpy 5.3, Cycles, headless) bakes 26 sprites (candy slabs, lit/off pipes for every piece, tintable snake ball, star, rock, critter, signpost, flag, burrow, portal, key, lock, rest pad) into `app/assets/sprites/atlas.png`; board draws them (procedural fallback kept, neon halos stay procedural); finale ghost pictures drawn
 - [ ] F-6 Redesign — Candy base + neon glow: map-style home, juicy pops/combos, calm menus, gallery, Zen
 - [ ] F-7 Ship — audio, haptics, save, ads/IAP, emulator playtest, store builds

@@ -23,6 +23,8 @@ flutter:
   uses-material-design: false
   assets:
     - assets/levels/paintings.json
+    - assets/sprites/atlas.png
+    - assets/sprites/atlas.json
   fonts:
     # Both are variable fonts (OFL, see assets/fonts/OFL.txt); weights are
     # picked with FontVariation('wght', …) in lib/ui/theme.dart.
