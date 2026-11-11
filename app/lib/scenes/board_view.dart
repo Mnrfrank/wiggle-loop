@@ -655,7 +655,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   /// HUD star slots (design space) -> board-local coords.
-  static Offset starSlot(int i) => Offset(450 + i * 90.0 - kBoardX, 350 - kBoardY);
+  static Offset starSlot(int i) => Offset(450 + i * 90.0 - kBoardX, 450 - kBoardY);
 
   void _flyers(Canvas canvas, double T) {
     flyers.removeWhere((f) => nowMs - f.born > 700);

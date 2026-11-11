@@ -26,6 +26,7 @@ class Progress {
   int track = 0; // ambient music track (0..2)
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
+  int hints = 3; // free hints to start; more from rewarded videos or the hint pack
 
   static const String saveKey = 'wiggle2.progress.v1';
 
@@ -43,6 +44,7 @@ class Progress {
         'track': track,
         'adsRemoved': adsRemoved,
         'wins': wins,
+        'hints': hints,
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -71,6 +73,7 @@ class Progress {
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
+      if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -94,6 +97,7 @@ class Progress {
     track = o.track;
     adsRemoved = o.adsRemoved;
     wins = o.wins;
+    hints = o.hints;
   }
 
   int get totalStars => best.values.fold(0, (a, b) => a + b);

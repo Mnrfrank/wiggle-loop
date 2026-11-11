@@ -205,6 +205,26 @@ abstract final class Icons2 {
         _stroke(color, s * 0.09));
   }
 
+  static void bulb(Canvas c, double s, Color color) {
+    c.drawCircle(Offset(0, -s * 0.08), s * 0.24, _stroke(color, s * 0.08));
+    c.drawLine(Offset(-s * 0.1, s * 0.24), Offset(s * 0.1, s * 0.24), _stroke(color, s * 0.08));
+    c.drawLine(Offset(-s * 0.07, s * 0.36), Offset(s * 0.07, s * 0.36), _stroke(color, s * 0.08));
+  }
+
+  /// A small 'video' badge for rewarded actions.
+  static void video(Canvas c, double s, Color color) {
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(-s * 0.06, 0), width: s * 0.6, height: s * 0.44),
+        Radius.circular(s * 0.08)), Paint()..color = color);
+    c.drawPath(
+        Path()
+          ..moveTo(s * 0.22, -s * 0.12)
+          ..lineTo(s * 0.4, -s * 0.22)
+          ..lineTo(s * 0.4, s * 0.22)
+          ..lineTo(s * 0.22, s * 0.12)
+          ..close(),
+        Paint()..color = color);
+  }
+
   static void check(Canvas c, double s, Color color) {
     c.drawPath(
         Path()

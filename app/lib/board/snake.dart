@@ -311,6 +311,15 @@ class SnakeRun {
 
   bool starCollected(Tile t) => _starsDone.contains(t);
 
+  /// Rescue (rewarded video at the grace bump): back to running from where the
+  /// snake parked; the caller fixes the track ahead first.
+  void revive() {
+    if (phase != RunPhase.failed) return;
+    phase = RunPhase.run;
+    bumped = false;
+    bumpElapsed = 0;
+  }
+
   /// Tap the coiled snake to send it early.
   bool wakeIfTapped(Tile t) {
     if (!resting || !board.occupied.contains(t)) return false;
