@@ -38,7 +38,11 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
   // backgrounding mid-run pauses the level
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) game.onAppHidden();
+    if (state == AppLifecycleState.resumed) {
+      game.onAppShown();
+    } else {
+      game.onAppHidden();
+    }
   }
 
   // Android back button / gesture: the current screen decides

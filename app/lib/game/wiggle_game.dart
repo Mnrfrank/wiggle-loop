@@ -8,11 +8,13 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
+import '../meta/audio.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
 import '../meta/store.dart';
@@ -22,6 +24,13 @@ import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
+
+/// One-line game events in the device log (`adb logcat -s flutter`), read by
+/// the emulator play-test driver.
+void gameLog(String msg) {
+  // ignore: avoid_print
+  print('[wiggle] $msg');
+}
 
 class WiggleGame extends FlameGame {
   /// Shared logic clock; scenes read [FixedClock.alpha] to interpolate drawing.
@@ -47,6 +56,7 @@ class WiggleGame extends FlameGame {
 
   /// Stars, unlocks, skins and settings (in memory until the save lands in F-7).
   final Progress progress = Progress();
+  final GameAudio audio = GameAudio();
   final Iap iap = Iap();
   final Ads ads = Ads();
   Skin get skin => skinById(progress.skin);
@@ -69,6 +79,8 @@ class WiggleGame extends FlameGame {
     sprites = await SpriteAtlas.load();
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
+    await _loadProgress();
+    await audio.init();
     applySettings();
     showHome();
     installBridge(() {
@@ -139,16 +151,49 @@ class WiggleGame extends FlameGame {
     if (progress.haptics) fn();
   }
 
-  void applySettings() => lowFx = progress.reduceFx;
+  /// Button press feedback: haptic tick + UI pop.
+  void uiFeedback() {
+    haptic(HapticFeedback.selectionClick);
+    audio.ui();
+  }
 
-  /// Persistence arrives in F-7; every caller already marks the save points.
-  void saveProgress() {}
+  void applySettings() {
+    lowFx = progress.reduceFx;
+    audio
+      ..sound = progress.sound
+      ..music = progress.music
+      ..track = progress.track;
+    audio.applyMusic();
+  }
+
+  SharedPreferences? _prefs;
+
+  Future<void> _loadProgress() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      final raw = _prefs!.getString(Progress.saveKey);
+      if (raw != null) progress.copyFrom(Progress.fromJson(jsonDecode(raw) as Map<String, dynamic>));
+      gameLog('loaded progress unlocked=${progress.unlocked} stars=${progress.totalStars}');
+    } catch (e) {
+      gameLog('save unavailable ($e): playing from memory');
+    }
+  }
+
+  /// Writes the save (small JSON; called at the few moments progress changes).
+  void saveProgress() {
+    _prefs?.setString(Progress.saveKey, jsonEncode(progress.toJson()));
+  }
 
   /// Android back: the current screen decides (false = let the system handle it).
   bool handleBack() => _scene?.onBack() ?? false;
 
   /// App went to the background: pause a running level.
-  void onAppHidden() => gameScene?.pause();
+  void onAppHidden() {
+    gameScene?.pause();
+    audio.pauseAll();
+  }
+
+  void onAppShown() => audio.resumeAll();
 
   GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
 

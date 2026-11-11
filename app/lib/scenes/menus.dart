@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
+import '../meta/audio.dart';
 import '../meta/skins.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
@@ -279,14 +280,14 @@ class SettingsScene extends MenuScreen {
 
   static const double _rowH = 150;
   late final List<(String, String, bool Function(), void Function(bool))> _rows = [
-    ('Music', 'calm ambient tracks (sound arrives in F-7)', () => game.progress.music, (v) => game.progress.music = v),
-    ('Sound effects', 'clicks, pops and notes (F-7)', () => game.progress.sound, (v) => game.progress.sound = v),
+    ('Music', 'calm ambient loops', () => game.progress.music, (v) => game.progress.music = v),
+    ('Sound effects', 'clicks, pops and rising trail notes', () => game.progress.sound, (v) => game.progress.sound = v),
     ('Haptics', 'a tick on every rotation', () => game.progress.haptics, (v) => game.progress.haptics = v),
     ('Reduce effects', 'fewer sparks and glows on slow phones', () => game.progress.reduceFx, (v) => game.progress.reduceFx = v),
   ];
 
   @override
-  double get contentHeight => (_rows.length + 2) * (_rowH + 24) + 40;
+  double get contentHeight => (_rows.length + 3) * (_rowH + 24) + 40;
 
   Rect _row(int i) => Rect.fromLTWH(50, i * (_rowH + 24) + 10, 980, _rowH);
 
@@ -320,7 +321,13 @@ class SettingsScene extends MenuScreen {
       }
       canvas.restore();
     }
-    final r = _row(_rows.length);
+    final tr = _row(_rows.length);
+    candyCard(canvas, tr, radius: 36, depth: 8);
+    textPainter('Music track', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
+    textPainter('tap to change', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
+    final tn = textPainter(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: Palette.playLip));
+    tn.paint(canvas, Offset(tr.right - 50 - tn.width, tr.center.dy - tn.height / 2));
+    final r = _row(_rows.length + 1);
     candyCard(canvas, r, radius: 36, depth: 8);
     textPainter('Replay the tutorial', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
     textPainter('shows the tap hint on level 1 again', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
@@ -339,6 +346,15 @@ class SettingsScene extends MenuScreen {
       }
     }
     if (_row(_rows.length).contains(p)) {
+      game.progress
+        ..track = (game.progress.track + 1) % GameAudio.tracks.length
+        ..music = true;
+      game.applySettings();
+      game.saveProgress();
+      game.uiFeedback();
+      return;
+    }
+    if (_row(_rows.length + 1).contains(p)) {
       game.progress.coached = false;
       game.saveProgress();
       game.startGame(0);

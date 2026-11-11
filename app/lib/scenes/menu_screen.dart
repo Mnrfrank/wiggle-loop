@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter;
-import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -78,7 +77,7 @@ abstract class MenuScreen extends Screen {
       _back.down = false;
       _backPointer = null;
       if (_back.hit(p)) {
-        game.haptic(HapticFeedback.selectionClick);
+        game.uiFeedback();
         goBack();
       }
       return;

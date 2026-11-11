@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flame_test/flame_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
@@ -13,6 +16,42 @@ import 'package:wiggle_loop/scenes/menus.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('save: progress survives a JSON round trip; corrupt saves fall back safely', () {
+    final p = Progress()
+      ..complete(0, 3)
+      ..complete(1, 2)
+      ..skin = 'ember'
+      ..purchased.add('aurora')
+      ..haptics = false
+      ..track = 2
+      ..coached = true;
+    final q = Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect(q.best, p.best);
+    expect(q.unlocked, 3);
+    expect(q.skin, 'ember');
+    expect(q.purchased, {'aurora'});
+    expect(q.haptics, isFalse);
+    expect(q.track, 2);
+    expect(q.coached, isTrue);
+    final bad = Progress.fromJson({'best': {'x': 'y', '7': 99, '-3': 1}, 'unlocked': 'lots', 'track': 99});
+    expect(bad.best, {7: 3});
+    expect(bad.unlocked, 1);
+    expect(bad.track, 2);
+  });
+
+  testWithGame<WiggleGame>('save: an escape is written and loads back on the next launch', WiggleGame.new, (game) async {
+    await game.ready();
+    game.progress.complete(0, 3);
+    game.saveProgress();
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(Progress.saveKey);
+    expect(raw, isNotNull);
+    final restored = Progress.fromJson(jsonDecode(raw!) as Map<String, dynamic>);
+    expect(restored.starsOf(0), 3);
+    expect(restored.isUnlocked(1), isTrue);
+  });
 
   group('FixedClock', () {
     test('runs whole ticks only and carries the remainder', () {

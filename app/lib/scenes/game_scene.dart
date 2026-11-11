@@ -15,6 +15,7 @@ import '../board/level_def.dart';
 import '../board/press.dart';
 import '../board/snake.dart';
 import '../levels/chapters.dart';
+import '../game/wiggle_game.dart' show gameLog;
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -107,6 +108,7 @@ class GameScene extends Screen {
   }
 
   void _setupLevel() {
+    gameLog('level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
     if (!zen && index == 0 && !game.progress.coached) {
       final p = level.meta!.path;
@@ -144,6 +146,7 @@ class GameScene extends Screen {
     if (result?.chapterDone ?? false) {
       celebrating = true;
       celebrateAt = view.nowMs;
+      game.audio.chapter();
       view.confetti();
       game.haptic(HapticFeedback.heavyImpact);
       return;
@@ -185,20 +188,28 @@ class GameScene extends Screen {
       switch (e) {
         case StarPicked():
           game.haptic(HapticFeedback.mediumImpact);
-        case TileCleared():
+          game.audio.star();
+        case TileCleared(:final n):
           game.haptic(HapticFeedback.selectionClick);
+          game.audio.note(n);
         case Bumped():
           game.haptic(HapticFeedback.heavyImpact);
+          game.audio.bump();
           _shake(10, 160);
         case Failed():
           game.haptic(HapticFeedback.heavyImpact);
+          game.audio.fail();
           _shake(26, 420);
           if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
+          gameLog('level ${index + 1} trapped after ${run.cleared.length} tiles');
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
+          game.audio.escape();
           _onEscape();
         case KeyPicked():
+          game.audio.key();
         case Rested():
+          game.audio.rest();
       }
     }
     run.events.clear();
@@ -206,11 +217,13 @@ class GameScene extends Screen {
   }
 
   void _onEscape() {
+    gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ''}');
     if (!game.progress.reduceFx) view.confetti();
     if (zen) return; // zen replays award nothing (v2 rule)
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected);
+    game.progress.wins++;
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
@@ -259,7 +272,7 @@ class GameScene extends Screen {
       _pressedButton = null;
       _buttonPointer = null;
       if (b.hit(p)) {
-        game.haptic(HapticFeedback.selectionClick);
+        game.uiFeedback();
         b.onTap();
       }
       return;
@@ -287,6 +300,7 @@ class GameScene extends Screen {
       return;
     }
     game.haptic(HapticFeedback.selectionClick);
+    game.audio.tick();
     view.ripple(t);
     if (view.coachTile != null) {
       view.coachTile = null;
@@ -295,6 +309,7 @@ class GameScene extends Screen {
     }
     if (fresh.isNotEmpty) {
       game.haptic(HapticFeedback.lightImpact);
+      game.audio.click(); // every new edge match clicks (plan §2)
       view.onFreshJoints(fresh);
       _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
       _lastJointAt = view.nowMs;
