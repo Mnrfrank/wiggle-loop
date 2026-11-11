@@ -66,7 +66,8 @@ jobs:
           channel: stable
           cache: true
       - name: Build APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        # 1000+: must stay above the v1 web build's versionCode so it installs as an update
+        run: flutter build apk --release --build-number=$((1000 + ${{ github.run_number }}))
       - name: Name + verify the APK
         run: |
           mkdir -p ../dist
@@ -111,7 +112,7 @@ jobs:
           channel: stable
           cache: true
       - name: Build for iPhone (unsigned)
-        run: flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+        run: flutter build ios --release --no-codesign --build-number=$((1000 + ${{ github.run_number }}))
       - name: Package Runner.app
         run: |
           cd build/ios/iphoneos && zip -qry ../../../../wiggle-loop-ios-unsigned.zip Runner.app

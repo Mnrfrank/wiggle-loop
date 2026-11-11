@@ -63,16 +63,29 @@ const js = async (expression) => {
 };
 await send('Runtime.enable');
 
-// real touch on a design-space point (1080x1920 game space)
+// Real touches go through `adb shell input tap` (the OS touchscreen path, works
+// on every WebView; CDP's Input.dispatchTouchEvent never returns on WebView 83).
+// One probe tap calibrates CSS px -> device px: device = client * dpr + offset.
+let cal = null;
+const calibrate = async () => {
+  const [W, H] = execSync('adb shell wm size').toString().match(/(\d+)x(\d+)\s*$/m).slice(1).map(Number);
+  await js(`window.__cal = null; window.addEventListener('pointerdown', (e) => { if (!window.__cal) window.__cal = { x: e.clientX, y: e.clientY }; }, { capture: true }); true`);
+  const dev = [Math.round(W / 2), Math.round(H * 0.93)]; // blank strip below the title buttons
+  execSync(`adb shell input tap ${dev[0]} ${dev[1]}`);
+  let c = null;
+  for (let i = 0; i < 40 && !c; i++) { await sleep(250); c = await js('window.__cal'); }
+  const dpr = await js('window.devicePixelRatio');
+  cal = c ? { dpr, ox: dev[0] - c.x * dpr, oy: dev[1] - c.y * dpr } : { dpr, ox: 0, oy: H - (await js('innerHeight')) * dpr };
+  log('touch calibration', JSON.stringify({ screen: [W, H], probe: c, ...cal }));
+  return !!c;
+};
 const touchDesign = async (dx, dy) => {
   const p = await js(`(() => { const c = document.getElementById('game'), r = c.getBoundingClientRect();
     const s = Math.min(c.width / 1080, c.height / 1920);
     return { x: (${dx} * s + (c.width - 1080 * s) / 2) * (r.width / c.width) + r.left,
              y: (${dy} * s + (c.height - 1920 * s) / 2) * (r.height / c.height) + r.top }; })()`);
-  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y }] });
-  await sleep(40);
-  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await sleep(140);
+  execSync(`adb shell input tap ${Math.round(p.x * cal.dpr + cal.ox)} ${Math.round(p.y * cal.dpr + cal.oy)}`);
+  await sleep(160);
 };
 const tapButton = async (id) => {
   const b = await js(`(window.WIGGLE.buttons().find((x) => x.id === ${JSON.stringify(id)}) || null)`);
@@ -105,6 +118,7 @@ log('WebView:', summary.webview);
 await js('WIGGLE.clearSave(); WIGGLE.setScreen("title"); true');
 await sleep(800);
 shot('01-title');
+check('touch calibration probe reached the WebView', await calibrate());
 
 // menus by real touch
 check('title shows PLAY', await tapButton('play'));
