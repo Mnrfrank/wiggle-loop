@@ -11,6 +11,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[playtest]', ...a);
 const summary = { checks: [], consoleErrors: [], exceptions: [], fps: {}, webview: null };
 const check = (name, ok, detail = '') => { summary.checks.push({ name, ok: !!ok, detail }); log(ok ? 'PASS' : 'FAIL', name, detail); };
+const bail = (e) => {
+  summary.checks.push({ name: 'session ran to the end', ok: false, detail: String(e && e.stack || e) });
+  log('ABORT', e && e.message || e);
+  writeFileSync(`${OUT}/summary.json`, JSON.stringify(summary, null, 2));
+  process.exit(1);
+};
+process.on('unhandledRejection', bail);
+process.on('uncaughtException', bail);
 const shot = (name) => { try { execSync(`adb exec-out screencap -p > ${OUT}/${name}.png`); } catch (e) { log('screencap failed', name); } };
 
 // ---- CDP connection -------------------------------------------------------
@@ -38,9 +46,14 @@ ws.onmessage = (m) => {
     summary.exceptions.push((ex.exception && ex.exception.description) || ex.text);
   }
 };
-const send = (method, params = {}) => new Promise((res) => {
+// Node's built-in WebSocket does not keep the event loop alive: without this,
+// awaiting a CDP reply with no timer pending makes node exit mid-session (13).
+const keepAlive = setInterval(() => {}, 1000);
+ws.onclose = () => { log('devtools socket closed'); };
+const send = (method, params = {}) => new Promise((res, rej) => {
   const id = ++seq;
-  pending.set(id, res);
+  const to = setTimeout(() => { pending.delete(id); rej(new Error(`CDP timeout: ${method}`)); }, 30000);
+  pending.set(id, (d) => { clearTimeout(to); res(d); });
   ws.send(JSON.stringify({ id, method, params }));
 });
 const js = async (expression) => {
@@ -170,5 +183,6 @@ check('no uncaught JS exceptions', summary.exceptions.length === 0, summary.exce
 writeFileSync(`${OUT}/summary.json`, JSON.stringify(summary, null, 2));
 const failed = summary.checks.filter((c) => !c.ok);
 log(`${summary.checks.length - failed.length}/${summary.checks.length} checks passed`);
+clearInterval(keepAlive);
 ws.close();
 process.exit(failed.length ? 1 : 0);
