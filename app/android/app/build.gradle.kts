@@ -59,6 +59,8 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
+            // R8 stays on; keep WorkManager's reflective Room database (ads SDK)
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
