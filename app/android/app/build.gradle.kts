@@ -29,14 +29,27 @@ android {
         versionName = flutter.versionName
     }
 
-    // Stable, non-secret test key (same one the v1 APK used) so every CI build
-    // installs over the previous one. The Play Store upload key comes in F-7.
+    // Two keys:
+    //  - debug.keystore: stable, non-secret TEST key (same as the v1 APK) so
+    //    sideloaded builds always install over each other;
+    //  - the Play upload key, only when WIGGLE_UPLOAD_STORE_FILE (+ password,
+    //    alias, key password) are set — CI gets them from repository secrets
+    //    (docs/store-checklist.md). Never commit the upload key.
+    val uploadStore = System.getenv("WIGGLE_UPLOAD_STORE_FILE")
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        if (uploadStore != null && file(uploadStore).exists()) {
+            create("upload") {
+                storeFile = file(uploadStore)
+                storePassword = System.getenv("WIGGLE_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("WIGGLE_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("WIGGLE_UPLOAD_KEY_PASSWORD")
+            }
         }
     }
 
@@ -45,7 +58,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
 }
