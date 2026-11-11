@@ -14,6 +14,7 @@ import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
 import '../scenes/title_scene.dart';
+import '../ui/sprites.dart';
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
 
@@ -36,6 +37,9 @@ class WiggleGame extends FlameGame {
   /// All 500 levels, generated on demand from their seeds (identical to v1).
   late LevelTable table;
 
+  /// Blender-baked sprites (F-5); null -> procedural fallback drawing.
+  SpriteAtlas? sprites;
+
   /// Level the player is on (in memory until the save lands in F-7).
   int currentLevel = 0;
 
@@ -50,6 +54,7 @@ class WiggleGame extends FlameGame {
       ..anchor = Anchor.center
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
+    sprites = await SpriteAtlas.load();
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
     showTitle();
@@ -67,6 +72,9 @@ class WiggleGame extends FlameGame {
           'buttons': [for (final b in g.buttons) if (b.visible) b.id],
         },
       });
+    }, (i) {
+      currentLevel = i;
+      startGame(i);
     });
   }
 
