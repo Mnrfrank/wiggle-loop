@@ -108,16 +108,17 @@ shot('01-title');
 
 // menus by real touch
 check('title shows PLAY', await tapButton('play'));
-await sleep(600);
-check('PLAY opens the chapter gallery', (await state()).screen === 'gallery');
+let m = await waitFor((v) => v.screen === 'gallery', 8000);
+check('PLAY opens the chapter gallery', m.screen === 'gallery', m.screen);
 shot('02-gallery');
 await tapButton('chapter0');
-await sleep(500);
-check('chapter card opens level select', (await state()).screen === 'levels');
+m = await waitFor((v) => v.screen === 'levels', 8000);
+check('chapter card opens level select', m.screen === 'levels', m.screen);
 shot('03-levels');
 await tapButton('level0');
+m = await waitFor((v) => v.screen === 'game', 8000);
+check('level card starts level 1', m.screen === 'game', m.screen);
 await sleep(900);
-check('level card starts level 1', (await state()).screen === 'game');
 shot('04-level1-coach');
 
 // hand-solve level 1 with real touches: every route tile except the den

@@ -5,6 +5,20 @@ set -uo pipefail
 OUT="${1:-smoke}"
 mkdir -p "$OUT"
 RESULT=0
+# wait for the unlocked user (its launcher restart would cover the app) + idle CPU
+for i in $(seq 1 120); do
+  adb shell dumpsys user 2>/dev/null | grep -q "RUNNING_UNLOCKED" && break
+  sleep 2
+done
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard 2>/dev/null || true
+for i in $(seq 1 30); do
+  LOAD=$(adb shell cat /proc/loadavg | cut -d' ' -f1 | tr -d '\r')
+  awk -v l="$LOAD" 'BEGIN { exit !(l < 2.5) }' && break
+  sleep 4
+done
+echo "load average before launch: $LOAD"
+sleep 15
 adb install -r dist/wiggle-loop-flutter.apk || exit 1
 adb logcat -c
 adb shell am start -W -n com.wiggle.loop/.MainActivity | tee "$OUT/launch.txt"

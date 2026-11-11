@@ -5,6 +5,23 @@
 set -uo pipefail
 REPORT="${1:-report}"
 mkdir -p "$REPORT"
+# "boot completed" fires before the user is unlocked; the unlock relaunches the
+# launcher on top of whatever is running (that pushed the game to the background
+# mid-test once). Wait for the unlocked user + an idle CPU first.
+for i in $(seq 1 120); do
+  adb shell dumpsys user 2>/dev/null | grep -q "RUNNING_UNLOCKED" && break
+  sleep 2
+done
+echo "user unlocked after ~$((i * 2))s"
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard 2>/dev/null || true
+for i in $(seq 1 30); do
+  LOAD=$(adb shell cat /proc/loadavg | cut -d' ' -f1 | tr -d '\r')
+  awk -v l="$LOAD" 'BEGIN { exit !(l < 2.5) }' && break
+  sleep 4
+done
+echo "load average before launch: $LOAD"
+sleep 15
 adb install -r dist/wiggle-loop.apk
 adb logcat -c
 adb shell am start -n com.wiggle.loop/.MainActivity
