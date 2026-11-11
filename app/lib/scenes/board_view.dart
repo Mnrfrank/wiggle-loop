@@ -10,6 +10,7 @@ import 'package:flame/components.dart';
 
 import '../board/board_state.dart';
 import '../board/edges.dart';
+import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../ui/candy.dart';
 import '../ui/theme.dart';
@@ -23,7 +24,11 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   BoardView(this.board) : super(position: Vector2(kBoardX, kBoardY), size: Vector2.all(kBoardPx));
 
   BoardState board;
+  SnakeRun? run;
   double nowMs = 0;
+  double escapedAt = -1, failedAt = -1;
+  final Map<Tile, double> _clearedAt = {};
+  final List<StarFlyer> flyers = [];
   Picture? _static;
   double get tile => kBoardPx / board.grid;
 
@@ -31,11 +36,45 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   final List<_Spark> _sparks = [];
   double solvedAt = -1;
 
-  void setBoard(BoardState b) {
+  void setBoard(BoardState b, SnakeRun r) {
     board = b;
+    run = r;
     _static = null;
     _sparks.clear();
+    _clearedAt.clear();
+    flyers.clear();
     solvedAt = -1;
+    escapedAt = -1;
+    failedAt = -1;
+  }
+
+  /// Reacts to the snake's logic events (visuals only; audio arrives in F-7).
+  void onRunEvent(RunEvent e) {
+    final T = tile;
+    switch (e) {
+      case TileCleared(:final t):
+        _clearedAt[t] = nowMs;
+        if (!game.lowFx) _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 5, Palette.snake);
+      case StarPicked(:final t, :final slot):
+        flyers.add(StarFlyer(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), slot, nowMs));
+        _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 14, Palette.star);
+      case KeyPicked(:final t):
+        _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 10, Palette.key);
+      case Escaped():
+        escapedAt = nowMs;
+      case Failed():
+        failedAt = nowMs;
+      case Bumped():
+      case Rested():
+    }
+  }
+
+  void _burst(Offset p, int n, Color c) {
+    final rnd = math.Random(p.dx.toInt() * 31 + p.dy.toInt() + nowMs.toInt());
+    for (var i = 0; i < n; i++) {
+      final a = rnd.nextDouble() * math.pi * 2, v = 120 + rnd.nextDouble() * 300;
+      _sparks.add(_Spark(p, Offset(math.cos(a) * v, math.sin(a) * v), nowMs, c));
+    }
   }
 
   /// Turns as drawn right now (eased 120 ms snap).
@@ -59,7 +98,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final p = _jointPos(j);
       for (var i = 0; i < 7; i++) {
         final a = rnd.nextDouble() * math.pi * 2, v = 160 + rnd.nextDouble() * 260;
-        _sparks.add(_Spark(p, Offset(math.cos(a) * v, math.sin(a) * v), nowMs));
+        _sparks.add(_Spark(p, Offset(math.cos(a) * v, math.sin(a) * v), nowMs, Palette.neonGlow));
       }
     }
   }
@@ -238,16 +277,179 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _track(canvas, t, T, board.connected.contains(t), solvedPulse);
       }
     }
+    _pops(canvas, T);
+    canvas.save();
+    canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
+    _trail(canvas, T);
+    canvas.restore();
     _joints(canvas, T);
     for (final row in board.tiles) {
       for (final t in row) {
         _markers(canvas, t, T);
       }
     }
+    canvas.save();
+    canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
+    _snake(canvas, T);
+    canvas.restore();
+    _rings(canvas, T);
+    _flyers(canvas, T);
     for (final s in _sparks) {
       final k = (nowMs - s.born) / 450;
       final p = s.p + s.v * (k * 0.45);
-      canvas.drawCircle(p, T * 0.035 * (1 - k), Paint()..color = (k < 0.5 ? Palette.white : Palette.neonGlow));
+      canvas.drawCircle(p, T * 0.035 * (1 - k), Paint()..color = (k < 0.4 ? Palette.white : s.color));
+    }
+  }
+
+  // ---- the snake, its painted trail and the ignition wave --------------------
+  double get _alphaMs => game.clock.alpha * game.clock.step * 1000;
+
+  double _head() {
+    final r = run!;
+    var d = r.renderDist(_alphaMs);
+    if (r.bumped && r.phase == RunPhase.run) d += math.max(0, math.sin(nowMs * 0.015)) * 0.05; // bump nudge
+    return d;
+  }
+
+  Offset _pt(double d, double T) {
+    final (x, y) = run!.point(d);
+    return Offset(x * T, y * T);
+  }
+
+  /// Route from 0 to [dEnd] (pen lifts across the wormhole).
+  Path _routePath(double dEnd, double T) {
+    final p = Path();
+    var prev = _pt(0, T);
+    p.moveTo(prev.dx, prev.dy);
+    const step = 1 / 8;
+    for (double d = step; d <= dEnd + step - 0.001; d += step) {
+      final q = _pt(math.min(d, dEnd), T);
+      if ((q - prev).distance > T * 1.2) {
+        p.moveTo(q.dx, q.dy);
+      } else {
+        p.lineTo(q.dx, q.dy);
+      }
+      prev = q;
+    }
+    return p;
+  }
+
+  void _trail(Canvas canvas, double T) {
+    final r = run;
+    if (r == null || r.phase == RunPhase.build) return;
+    final head = math.min(_head(), r.total);
+    final path = _routePath(head, T);
+    final st = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (!game.lowFx) canvas.drawPath(path, st..strokeWidth = T * 0.34..color = Palette.trail.withValues(alpha: 0.22));
+    canvas.drawPath(path, st..strokeWidth = T * 0.19..color = Palette.trail);
+    canvas.drawPath(path, st..strokeWidth = T * 0.06..color = Palette.white.withValues(alpha: 0.6));
+    if (r.phase == RunPhase.escaped && escapedAt >= 0) {
+      // ignition WAVE: gold sweeps den -> exit along the painted route
+      final k = (nowMs - escapedAt) / 1300;
+      final w = r.total * (1 - math.pow(1 - math.min(1, k), 3));
+      if (w > 0) {
+        final ig = _routePath(w, T);
+        final pulse = k >= 1 ? 0.07 * math.sin(nowMs / 180) : 0;
+        if (!game.lowFx) canvas.drawPath(ig, st..strokeWidth = T * 0.5..color = Palette.star.withValues(alpha: 0.25 + pulse));
+        canvas.drawPath(ig, st..strokeWidth = T * 0.24..color = Palette.star);
+        canvas.drawPath(ig, st..strokeWidth = T * 0.08..color = Palette.white);
+        if (k < 1) {
+          final f = _pt(w, T);
+          canvas.drawCircle(f, T * 0.32, Paint()..color = Palette.star.withValues(alpha: 0.35));
+          canvas.drawCircle(f, T * 0.14, Paint()..color = Palette.white);
+        }
+      }
+    }
+  }
+
+  void _snake(Canvas canvas, double T) {
+    final r = run;
+    if (r == null || (r.phase != RunPhase.run && r.phase != RunPhase.failed)) return;
+    final head = _head();
+    const n = 30;
+    final body = Paint()..color = Palette.snake;
+    final shade = Paint()..color = Palette.snakeShade;
+    final belly = Paint()..color = Palette.snakeBelly;
+    for (var i = n; i >= 0; i--) {
+      final d = head - kBodyLen * i / n;
+      if (d < 0) continue; // still in the burrow: nothing lingers in the den
+      final p = _pt(d, T);
+      final q = _pt(d + 0.03, T), b = _pt(d - 0.03, T);
+      final tan = q - b, tl = tan.distance == 0 ? 1.0 : tan.distance;
+      final fade = ((head - d) / 0.6).clamp(0.0, 1.0);
+      final off = math.sin(d * 5.4 - nowMs * 0.012) * T * 0.03 * fade;
+      final c = p + Offset(-tan.dy / tl, tan.dx / tl) * off;
+      final rad = T * (0.06 + 0.11 * (1 - i / n));
+      canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
+      canvas.drawCircle(c, rad, body);
+      canvas.drawCircle(c.translate(-rad * 0.25, -rad * 0.3), rad * 0.36, belly);
+    }
+    final hp = _pt(head, T), hb = _pt(head - 0.05, T);
+    final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
+    final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
+    final hr = T * 0.17;
+    canvas.drawCircle(hp.translate(0, hr * 0.25), hr, shade);
+    canvas.drawCircle(hp, hr, Paint()..color = Palette.snakeHead);
+    final scared = r.bumped || r.phase == RunPhase.failed;
+    for (final sgn in [-1.0, 1.0]) {
+      final e = hp + u * (hr * 0.3) + side * (hr * 0.48 * sgn);
+      canvas.drawCircle(e, hr * 0.32, Paint()..color = Palette.white);
+      canvas.drawCircle(e + u * (hr * 0.1), hr * (scared ? 0.1 : 0.17), Paint()..color = Palette.ink);
+    }
+  }
+
+  void _rings(Canvas canvas, double T) {
+    final r = run;
+    if (r == null || r.phase != RunPhase.run || !(r.bumped || r.resting)) return;
+    final hp = _pt(_head(), T);
+    final frac = r.bumped ? math.max(0.0, 1 - r.bumpElapsed / kGraceMs) : math.max(0.0, 1 - r.restElapsed / kRestMs);
+    final rect = Rect.fromCircle(center: hp, radius: T * 0.33);
+    final st = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    // depleting ring = time left (shape, not hue): dark ink with a white rim
+    // for the grace bump, neon for a rest pad
+    final sweep = frac * 2 * math.pi;
+    if (r.bumped) {
+      canvas.drawArc(rect, -math.pi / 2, sweep, false, st..strokeWidth = T * 0.075..color = Palette.white);
+      canvas.drawArc(rect, -math.pi / 2, sweep, false, st..strokeWidth = T * 0.04..color = Palette.ink);
+    } else {
+      canvas.drawArc(rect, -math.pi / 2, sweep, false,
+          st..strokeWidth = T * 0.09..color = Palette.neonGlow.withValues(alpha: 0.35));
+      canvas.drawArc(rect, -math.pi / 2, sweep, false, st..strokeWidth = T * 0.035..color = Palette.trackLip);
+    }
+  }
+
+  void _pops(Canvas canvas, double T) {
+    _clearedAt.removeWhere((_, at) => nowMs - at > 360);
+    for (final MapEntry(key: t, value: at) in _clearedAt.entries) {
+      final k = (nowMs - at) / 360;
+      canvas.drawCircle(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), T * (0.25 + 0.3 * k), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = T * 0.05 * (1 - k)
+        ..color = Palette.white.withValues(alpha: 1 - k));
+    }
+  }
+
+  /// HUD star slots (design space) -> board-local coords.
+  static Offset starSlot(int i) => Offset(450 + i * 90.0 - kBoardX, 350 - kBoardY);
+
+  void _flyers(Canvas canvas, double T) {
+    flyers.removeWhere((f) => nowMs - f.born > 700);
+    for (final f in flyers) {
+      final k = ((nowMs - f.born) / 700).clamp(0.0, 1.0);
+      final e = 1 - math.pow(1 - k, 3).toDouble();
+      final to = starSlot(f.slot);
+      final p = Offset.lerp(f.from, to, e)! + Offset(0, -math.sin(k * math.pi) * T * 0.8);
+      final sc = 1 + 0.5 * math.sin(k * math.pi);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.scale(sc, sc);
+      canvas.drawPath(starPath(T * 0.2), Paint()..color = Palette.star);
+      canvas.restore();
     }
   }
 
@@ -338,8 +540,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 
   void _markers(Canvas canvas, Tile t, double T) {
     final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
-    if (t.type == TileType.den) _snakePeek(canvas, o, T);
-    if (t.def.star) {
+    final r = run;
+    if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T);
+    if (t.def.star && !(r?.starCollected(t) ?? false)) {
       final bob = math.sin(nowMs / 420 + t.x + t.y) * T * 0.025;
       canvas.save();
       canvas.translate(o.dx, o.dy + bob);
@@ -353,8 +556,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         ..color = Palette.ink);
       canvas.restore();
     }
-    if (t.def.keyId > 0) _key(canvas, o, T, t.def.keyId);
-    if (t.def.gateId > 0) _gate(canvas, o, T, t.def.gateId);
+    if (t.def.keyId > 0 && !(r?.keysCollected.contains(t.def.keyId) ?? false)) _key(canvas, o, T, t.def.keyId);
+    if (t.def.gateId > 0 && !(r?.keysCollected.contains(t.def.gateId) ?? false)) _gate(canvas, o, T, t.def.gateId);
     if (t.def.oneWayDir != null) _chevrons(canvas, o, T, t.def.oneWayDir!);
   }
 
@@ -441,7 +644,16 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 }
 
 class _Spark {
-  _Spark(this.p, this.v, this.born);
+  _Spark(this.p, this.v, this.born, this.color);
   final Offset p, v;
+  final double born;
+  final Color color;
+}
+
+/// A collected star flying from its tile to its HUD slot.
+class StarFlyer {
+  StarFlyer(this.from, this.slot, this.born);
+  final Offset from;
+  final int slot;
   final double born;
 }

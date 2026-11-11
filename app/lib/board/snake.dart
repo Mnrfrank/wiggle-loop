@@ -1,0 +1,346 @@
+// ===== F-3: LIVE SNAKE RUN =====
+// Port of index.html modules 2 + 3 + V2-1. The snake leaves the den as soon as
+// its first edge connects and advances at the chapter speed; the route is
+// committed tile by tile as the head crosses. Distances are in TILE units.
+// Rules that never break: tiles under the body can't rotate (occupied lock);
+// at a dead edge the snake waits 1.5 s (grace bump) before failing.
+// Pure logic (no rendering) so the 500-level escape battery runs headless.
+import 'dart:math' as math;
+
+import 'board_state.dart';
+import 'edges.dart';
+
+const double kGraceMs = 1500; // grace bump at a dead edge (never break)
+const double kRestMs = 6000; // snake coils on a rest pad; tap it to resume early
+const double kBodyLen = 2.1; // tiles
+const double kArcLen = math.pi / 4; // quarter arc through a tile, in tiles
+
+enum RunPhase { build, run, escaped, failed }
+
+class Seg {
+  Seg(this.t, this.entry, this.exit, this.len, this.cumStart);
+  final Tile t;
+  final int entry; // -1: rises from the tile centre (den / portal exit)
+  final int exit; // -2: sinks into the tile centre (portal entrance)
+  final double len, cumStart;
+}
+
+/// Events the renderer/audio react to (drained each frame).
+sealed class RunEvent {}
+
+class StarPicked extends RunEvent {
+  StarPicked(this.t, this.slot);
+  final Tile t;
+  final int slot;
+}
+
+class KeyPicked extends RunEvent {
+  KeyPicked(this.t);
+  final Tile t;
+}
+
+class TileCleared extends RunEvent {
+  TileCleared(this.t, this.n);
+  final Tile t;
+  final int n; // 0,1,2… for the rising trail note
+}
+
+class Bumped extends RunEvent {}
+
+class Rested extends RunEvent {}
+
+class Escaped extends RunEvent {}
+
+class Failed extends RunEvent {}
+
+class SnakeRun {
+  SnakeRun(this.board) : tilesPerSec = 1 / board.level.speed;
+
+  final BoardState board;
+  double tilesPerSec;
+  RunPhase phase = RunPhase.build;
+  final List<Seg> segs = [];
+  double total = 0;
+  int runoffDir = 0;
+  double endX = 0, endY = 0; // tile units from the board origin
+
+  double dist = 0;
+  bool bumped = false;
+  double bumpElapsed = 0;
+  bool resting = false;
+  double restElapsed = 0;
+  int starsCollected = 0;
+  final Set<int> keysCollected = {};
+  final Set<Tile> _starsDone = {};
+  final Set<Tile> _restDone = {};
+  final Set<Tile> cleared = {};
+  final List<RunEvent> events = [];
+  double slowmoMs = 0; // rewarded slow-mo (50 % speed) remaining (F-7 wiring)
+
+  bool get running => phase == RunPhase.run;
+
+  // ---- route building ------------------------------------------------------
+  bool denConnected() {
+    final den = board.den, e = den.edges;
+    for (var d = 0; d < 4; d++) {
+      if (e[d] == 0) continue;
+      final nx = den.x + Dir.dx[d], ny = den.y + Dir.dy[d];
+      if (nx >= 0 && ny >= 0 && nx < board.grid && ny < board.grid && board.at(nx, ny).edges[Dir.opposite(d)] == 1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Map<Tile, int> _exitDistances() {
+    final g = board.grid;
+    final dist = <Tile, int>{board.exit: 0};
+    final q = <Tile>[board.exit];
+    for (var qi = 0; qi < q.length; qi++) {
+      final t = q[qi], e = t.edges;
+      for (var d = 0; d < 4; d++) {
+        if (e[d] == 0) continue;
+        final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+        if (nx < 0 || ny < 0 || nx >= g || ny >= g) continue;
+        final nb = board.at(nx, ny);
+        if (!dist.containsKey(nb) && nb.edges[Dir.opposite(d)] == 1) {
+          dist[nb] = dist[t]! + 1;
+          q.add(nb);
+        }
+      }
+      final tw = board.portalTwin(t);
+      if (tw != null && !dist.containsKey(tw)) {
+        dist[tw] = dist[t]! + 1;
+        q.add(tw);
+      }
+    }
+    return dist;
+  }
+
+  int _chooseExit(Tile t, int entry) {
+    final e = t.edges;
+    if (t.type == TileType.portal) {
+      if (entry == -1) {
+        for (var d = 0; d < 4; d++) {
+          if (e[d] == 1) return d;
+        }
+      }
+      return -2;
+    }
+    final cands = [for (var d = 0; d < 4; d++) if (d != entry && e[d] == 1) d];
+    if (cands.isEmpty) return (entry + 2) % 4; // exit tile: straight off the board
+    if (cands.length == 1) return cands[0];
+    // at a junction, take the matched edge closest to the exit (no loops)
+    final dist = _exitDistances();
+    int? best;
+    var bestScore = 1 << 30;
+    for (final d in cands) {
+      final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+      if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) continue;
+      final nb = board.at(nx, ny);
+      if (nb.edges[Dir.opposite(d)] == 0) continue;
+      final score = dist[nb] ?? 1000000000;
+      if (score < bestScore) {
+        bestScore = score;
+        best = d;
+      }
+    }
+    return best ?? cands[0];
+  }
+
+  void _appendSeg(Tile t, int entry) {
+    final exit = _chooseExit(t, entry);
+    final len = (entry == -1 || exit == -2)
+        ? 0.5
+        : exit == (entry + 2) % 4
+            ? 1.0
+            : kArcLen;
+    segs.add(Seg(t, entry, exit, len, total));
+    total += len;
+    runoffDir = exit >= 0 ? exit : 1;
+    endX = t.x + 0.5 + (exit >= 0 ? Dir.dx[exit] * 0.5 : 0);
+    endY = t.y + 0.5 + (exit >= 0 ? Dir.dy[exit] * 0.5 : 0);
+  }
+
+  void start() {
+    segs.clear();
+    total = 0;
+    _appendSeg(board.den, -1);
+    phase = RunPhase.run;
+    dist = 0;
+    bumped = false;
+    bumpElapsed = 0;
+  }
+
+  // ---- one fixed logic step --------------------------------------------------
+  double speedFactor() {
+    var f = 1.0;
+    if (slowmoMs > 0) f *= 0.5;
+    f *= math.min(1, 0.55 + 0.45 * dist); // emerge gently from the burrow
+    final last = segs.isEmpty ? null : segs.last;
+    if (last != null && last.t.type == TileType.exit && dist > total - 1) f *= 1.25; // exit whip
+    return f;
+  }
+
+  void step(double stepMs) {
+    if (phase == RunPhase.build) {
+      if (denConnected()) start();
+      return;
+    }
+    if (phase != RunPhase.run) return;
+    if (slowmoMs > 0) slowmoMs = math.max(0, slowmoMs - stepMs);
+    _advance(stepMs);
+    _collect();
+    _markCleared();
+    _updateOccupied();
+  }
+
+  void _advance(double stepMs) {
+    if (resting) {
+      restElapsed += stepMs;
+      if (restElapsed >= kRestMs) resting = false;
+      return;
+    }
+    dist += tilesPerSec * speedFactor() * stepMs / 1000;
+    for (final s in segs) {
+      if (!s.t.def.rest || _restDone.contains(s.t)) continue;
+      final centre = s.cumStart + s.len / 2;
+      if (dist >= centre) {
+        dist = centre;
+        _restDone.add(s.t);
+        resting = true;
+        restElapsed = 0;
+        events.add(Rested());
+        return;
+      }
+    }
+    while (dist >= total) {
+      final last = segs.last;
+      if (last.t.type == TileType.exit) {
+        if (dist >= total + kBodyLen + 0.3) {
+          phase = RunPhase.escaped;
+          board.occupied.clear();
+          events.add(Escaped());
+        }
+        return;
+      }
+      if (last.exit == -2) {
+        _appendSeg(board.portalTwin(last.t)!, -1); // wormhole: surface at the twin
+        bumped = false;
+        bumpElapsed = 0;
+        continue;
+      }
+      final d = last.exit;
+      final nx = last.t.x + Dir.dx[d], ny = last.t.y + Dir.dy[d];
+      final inb = nx >= 0 && ny >= 0 && nx < board.grid && ny < board.grid;
+      final nb = inb ? board.at(nx, ny) : null;
+      final gateOpen = nb == null || nb.def.gateId == 0 || keysCollected.contains(nb.def.gateId);
+      final onewayOk = nb == null || nb.def.oneWayDir == null || nb.def.oneWayDir == d;
+      if (nb != null && nb.edges[Dir.opposite(d)] == 1 && gateOpen && onewayOk) {
+        _appendSeg(nb, Dir.opposite(d));
+        bumped = false;
+        bumpElapsed = 0;
+      } else {
+        dist = total; // grace bump: park at the dead edge, never die instantly
+        if (!bumped) {
+          bumped = true;
+          bumpElapsed = 0;
+          events.add(Bumped());
+        }
+        bumpElapsed += stepMs;
+        if (bumpElapsed >= kGraceMs) {
+          phase = RunPhase.failed;
+          events.add(Failed());
+        }
+        return;
+      }
+    }
+  }
+
+  void _collect() {
+    for (final s in segs) {
+      if (s.cumStart > dist) break;
+      final t = s.t;
+      if (t.def.star && !_starsDone.contains(t)) {
+        _starsDone.add(t);
+        events.add(StarPicked(t, starsCollected++));
+      }
+      if (t.def.keyId != 0 && keysCollected.add(t.def.keyId)) events.add(KeyPicked(t));
+    }
+  }
+
+  void _markCleared() {
+    for (final s in segs) {
+      if (s.cumStart + s.len > dist) break;
+      if (cleared.add(s.t)) events.add(TileCleared(s.t, cleared.length - 1));
+    }
+  }
+
+  void _updateOccupied() {
+    board.occupied.clear();
+    final head = dist, tail = math.max(0, dist - kBodyLen);
+    for (final s in segs) {
+      if (s.cumStart < head && s.cumStart + s.len > tail) board.occupied.add(s.t);
+    }
+  }
+
+  bool starCollected(Tile t) => _starsDone.contains(t);
+
+  /// Tap the coiled snake to send it early.
+  bool wakeIfTapped(Tile t) {
+    if (!resting || !board.occupied.contains(t)) return false;
+    resting = false;
+    return true;
+  }
+
+  // ---- geometry (tile units, board origin) ------------------------------------
+  /// Head distance as drawn: interpolated within the current logic step.
+  double renderDist(double alphaStepMs) {
+    var d = (phase == RunPhase.run && !bumped && !resting) ? dist + tilesPerSec * speedFactor() * alphaStepMs / 1000 : dist;
+    if (segs.isNotEmpty && segs.last.t.type != TileType.exit && d > total) d = total;
+    return d;
+  }
+
+  int _cursor = 0;
+
+  (double, double) point(double d) {
+    if (segs.isEmpty) return (board.den.x + 0.5, board.den.y + 0.5);
+    if (d <= 0) return (segs[0].t.x + 0.5, segs[0].t.y + 0.5);
+    if (d >= total) {
+      final over = d - total;
+      return (endX + Dir.dx[runoffDir] * over, endY + Dir.dy[runoffDir] * over);
+    }
+    var i = _cursor < segs.length ? _cursor : 0;
+    while (i > 0 && d < segs[i].cumStart) {
+      i--;
+    }
+    while (i < segs.length - 1 && d >= segs[i + 1].cumStart) {
+      i++;
+    }
+    _cursor = i;
+    final s = segs[i];
+    final p = (d - s.cumStart) / s.len;
+    final cx = s.t.x + 0.5, cy = s.t.y + 0.5;
+    if (s.exit == -2) {
+      final enx = cx + Dir.dx[s.entry] * 0.5, eny = cy + Dir.dy[s.entry] * 0.5;
+      return (enx + (cx - enx) * p, eny + (cy - eny) * p);
+    }
+    final exx = cx + Dir.dx[s.exit] * 0.5, exy = cy + Dir.dy[s.exit] * 0.5;
+    if (s.entry == -1) return (cx + (exx - cx) * p, cy + (exy - cy) * p);
+    final enx = cx + Dir.dx[s.entry] * 0.5, eny = cy + Dir.dy[s.entry] * 0.5;
+    if (s.exit == (s.entry + 2) % 4) return (enx + (exx - enx) * p, eny + (exy - eny) * p);
+    // quarter arc around the corner shared by the entry and exit edges
+    final kx = cx + (Dir.dx[s.entry] + Dir.dx[s.exit]) * 0.5;
+    final ky = cy + (Dir.dy[s.entry] + Dir.dy[s.exit]) * 0.5;
+    final a0 = math.atan2(eny - ky, enx - kx), a1 = math.atan2(exy - ky, exx - kx);
+    var da = a1 - a0;
+    while (da > math.pi) {
+      da -= 2 * math.pi;
+    }
+    while (da < -math.pi) {
+      da += 2 * math.pi;
+    }
+    final a = a0 + da * p;
+    return (kx + math.cos(a) * 0.5, ky + math.sin(a) * 0.5);
+  }
+}

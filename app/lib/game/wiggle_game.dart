@@ -10,7 +10,8 @@ import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
-import '../board/level_def.dart';
+import '../debug/bridge.dart';
+import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
 import '../scenes/title_scene.dart';
 import '../ui/theme.dart';
@@ -32,8 +33,11 @@ class WiggleGame extends FlameGame {
   /// governor (F-7). New effects must respect it.
   bool lowFx = false;
 
-  /// F-2: the reference levels exported from the web build.
-  List<LevelDef> levels = const [];
+  /// All 500 levels, generated on demand from their seeds (identical to v1).
+  late LevelTable table;
+
+  /// Level the player is on (in memory until the save lands in F-7).
+  int currentLevel = 0;
 
   Component? _scene;
 
@@ -46,9 +50,24 @@ class WiggleGame extends FlameGame {
       ..anchor = Anchor.center
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
-    levels = LevelDef.listFromJson(
-        jsonDecode(await rootBundle.loadString('assets/levels/fixtures.json')) as Map<String, dynamic>);
+    table = LevelTable(LevelTable.parsePaintings(
+        jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
     showTitle();
+    installBridge(() {
+      final g = gameScene;
+      return jsonEncode({
+        'scene': g == null ? 'title' : 'game',
+        if (g != null) ...{
+          'level': g.index,
+          'phase': g.run.phase.name,
+          'stars': g.run.starsCollected,
+          'dist': g.run.dist,
+          'bumped': g.run.bumped,
+          'solved': g.board.solved,
+          'buttons': [for (final b in g.buttons) if (b.visible) b.id],
+        },
+      });
+    });
   }
 
   void _show(Component scene) {
@@ -58,7 +77,7 @@ class WiggleGame extends FlameGame {
   }
 
   void showTitle() => _show(TitleScene());
-  void startGame([int index = 0]) => _show(GameScene(levels, index: index));
+  void startGame([int? index]) => _show(GameScene(index: index ?? currentLevel));
 
   GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
 

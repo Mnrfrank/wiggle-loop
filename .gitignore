@@ -10,3 +10,4 @@ android/local.properties
 android/capacitor-cordova-android-plugins/
 *.keystore
 !android/app/debug.keystore
+/tools/out/
