@@ -2890,9 +2890,14 @@ function chooseExit(t, entry) {
     return -2; // entered through the mouth: dive into the wormhole
   }
   const e = edgesOf(t);
-  const cands = [];
+  let cands = [];
   for (let d = 0; d < 4; d++) if (d !== entry && e[d]) cands.push(d);
   if (!cands.length) return (entry + 2) % 4; // exit tile: straight out of the board
+  // never turn back onto the snake's own trail: a valid route visits each tile
+  // once, and while the route ahead is unbuilt a closed shortcut chord would
+  // otherwise lead the snake back into its den (found by the F-4 battery)
+  const fresh = cands.filter((d) => !route.segs.some((s) => s.t.x === t.x + DX[d] && s.t.y === t.y + DY[d]));
+  if (fresh.length) cands = fresh;
   if (cands.length === 1) return cands[0];
   // at a junction, head down the matched edge closest to the exit —
   // otherwise a connected detour + its bypass span form a cycle to loop in

@@ -127,8 +127,16 @@ class SnakeRun {
       }
       return -2;
     }
-    final cands = [for (var d = 0; d < 4; d++) if (d != entry && e[d] == 1) d];
+    var cands = [for (var d = 0; d < 4; d++) if (d != entry && e[d] == 1) d];
     if (cands.isEmpty) return (entry + 2) % 4; // exit tile: straight off the board
+    // never turn back onto the snake's own trail: a valid route visits each tile
+    // once, and while the route ahead is unbuilt a closed shortcut chord would
+    // otherwise lead the snake back into its den (bug found by the F-4 battery)
+    final fresh = [
+      for (final d in cands)
+        if (!_visited(t.x + Dir.dx[d], t.y + Dir.dy[d])) d,
+    ];
+    if (fresh.isNotEmpty) cands = fresh;
     if (cands.length == 1) return cands[0];
     // at a junction, take the matched edge closest to the exit (no loops)
     final dist = _exitDistances();
@@ -146,6 +154,13 @@ class SnakeRun {
       }
     }
     return best ?? cands[0];
+  }
+
+  bool _visited(int x, int y) {
+    for (final s in segs) {
+      if (s.t.x == x && s.t.y == y) return true;
+    }
+    return false;
   }
 
   void _appendSeg(Tile t, int entry) {
