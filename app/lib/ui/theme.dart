@@ -18,8 +18,26 @@ abstract final class Palette {
   static const cloud = Color(0xFFFFFFFF);
 
   // board pieces
+  static const tray = Color(0xFFB7A6EC);
+  static const trayLip = Color(0xFF8B78CF);
   static const tileCream = Color(0xFFFFF6E6);
-  static const tileLip = Color(0xFFE9D3B0);
+  static const tileLip = Color(0xFFE2C9A4);
+  static const tileFixed = Color(0xFFDDF4E4);
+  static const tileFixedLip = Color(0xFFA9D3B6);
+  static const moss = Color(0xFFC9EBB4);
+  static const mossLip = Color(0xFF93C77A);
+  static const rock = Color(0xFF9AA0B4);
+  static const wood = Color(0xFF7A5C3E);
+  static const woodLight = Color(0xFFA27E57);
+  static const critter = Color(0xFF8C9BE0);
+  static const burrow = Color(0xFF4A3426);
+  static const burrowRim = Color(0xFF9C7A55);
+  static const flag = Color(0xFFFF6B8B);
+  static const portal = Color(0xFFA35CF0);
+  static const restPad = Color(0xFFFFB3D1);
+  static const key = Color(0xFFF59E2E);
+  static const trackOff = Color(0xFFC7C1E3);
+  static const trackOffLip = Color(0xFF9D96C4);
 
   // neon track glow (connection state is also shown by glow + shape, never hue alone)
   static const neonCore = Color(0xFFE9FFFF);
@@ -39,6 +57,12 @@ abstract final class Palette {
   static const play = Color(0xFFFF8A3D);
   static const playLip = Color(0xFFD8601A);
   static const star = Color(0xFFFFC93C);
+  static const starLip = Color(0xFFD99A12);
+  static const banner = Color(0xFFFFFFFF);
+  static const next = Color(0xFF3FD69B);
+  static const nextLip = Color(0xFF22A873);
+  static const hudBtn = Color(0xFFFFFFFF);
+  static const hudBtnLip = Color(0xFFC9D8EE);
 }
 
 abstract final class Fonts {

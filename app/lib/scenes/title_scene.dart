@@ -219,7 +219,7 @@ class LoopRing extends Component with HasGameReference<WiggleGame> {
 class PlayButton extends PositionComponent with TapCallbacks, HasGameReference<WiggleGame> {
   PlayButton({required super.position}) : super(size: Vector2(560, 190), anchor: Anchor.center);
 
-  double _t = 0, _press = 0, _toast = 0;
+  double _t = 0, _press = 0;
   bool _down = false;
   final Paint _lip = Paint()..color = Palette.playLip;
   final Paint _face = Paint()..color = Palette.play;
@@ -228,17 +228,13 @@ class PlayButton extends PositionComponent with TapCallbacks, HasGameReference<W
     text: TextSpan(text: 'PLAY', style: Fonts.display(110)),
     textDirection: TextDirection.ltr,
   )..layout();
-  late final TextPainter _soon = TextPainter(
-    text: TextSpan(text: 'The new board lands in step F-2', style: Fonts.body(40, color: Palette.ink)),
-    textDirection: TextDirection.ltr,
-  )..layout();
 
   @override
   void onTapDown(TapDownEvent event) => _down = true;
   @override
   void onTapUp(TapUpEvent event) {
     _down = false;
-    _toast = 2.4;
+    game.startGame();
   }
 
   @override
@@ -248,7 +244,6 @@ class PlayButton extends PositionComponent with TapCallbacks, HasGameReference<W
   void update(double dt) {
     _t += dt;
     _press += ((_down ? 1.0 : 0.0) - _press) * math.min(1, dt * 20);
-    if (_toast > 0) _toast -= dt;
   }
 
   @override
@@ -266,12 +261,6 @@ class PlayButton extends PositionComponent with TapCallbacks, HasGameReference<W
     canvas.drawRRect(RRect.fromLTRBR(-w / 2 + 40, top + 16, w / 2 - 40, top + 52, const Radius.circular(18)), _shine);
     _label.paint(canvas, Offset(-_label.width / 2, top + h / 2 - _label.height / 2));
     canvas.restore();
-    if (_toast > 0) {
-      final a = (_toast.clamp(0, 0.4) / 0.4);
-      canvas.saveLayer(null, Paint()..color = Palette.white.withValues(alpha: a));
-      _soon.paint(canvas, Offset(size.x / 2 - _soon.width / 2, size.y + 40));
-      canvas.restore();
-    }
   }
 }
 

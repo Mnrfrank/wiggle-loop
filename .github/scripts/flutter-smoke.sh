@@ -33,9 +33,20 @@ Y=$(awk -v h="$H" -v z="$Z" 'BEGIN { printf "%d", h / 2 + (1440 - 960) * z }')
 echo "screen ${W}x${H}, tapping PLAY at $X,$Y"
 adb shell input tap "$X" "$Y"
 sleep 0.6
-adb exec-out screencap -p > "$OUT/02-play-tapped.png"
-sleep 5
-adb exec-out screencap -p > "$OUT/03-after-5s.png"
+adb exec-out screencap -p > "$OUT/02-board.png"
+sleep 2
+# rotate a few board tiles (design board: x 60..1020, y 560..1520) with taps + one hold
+for D in "300 800" "540 1040" "780 1280" "540 1040"; do
+  set -- $D
+  TX=$(awk -v w="$W" -v z="$Z" -v d="$1" 'BEGIN { printf "%d", w / 2 + (d - 540) * z }')
+  TY=$(awk -v h="$H" -v z="$Z" -v d="$2" 'BEGIN { printf "%d", h / 2 + (d - 960) * z }')
+  adb shell input tap "$TX" "$TY"; sleep 0.4
+done
+adb shell input swipe "$X" "$(awk -v h="$H" -v z="$Z" 'BEGIN { printf "%d", h / 2 + (1040 - 960) * z }')" "$X" "$(awk -v h="$H" -v z="$Z" 'BEGIN { printf "%d", h / 2 + (1040 - 960) * z }')" 700
+sleep 1
+adb exec-out screencap -p > "$OUT/03-board-rotated.png"
+sleep 3
+adb exec-out screencap -p > "$OUT/04-after-3s.png"
 
 PID=$(adb shell pidof com.wiggle.loop | tr -d '\r')
 echo "app pid: ${PID:-none}" | tee "$OUT/pid.txt"

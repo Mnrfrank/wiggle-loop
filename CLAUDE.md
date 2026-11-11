@@ -27,6 +27,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - Determinism: the level generator must reproduce the web build's levels exactly (attempt counts, never time; port its PRNG bit-for-bit).
 - 60 fps on low-end Android: no blur mask filters per frame (layered strokes / pre-baked glow), cache static layers, respect a lowFx flag.
 - Same app id `com.wiggle.loop` and stable test key as v1 (installs as an update). CI: `.github/workflows/flutter-app.yml` (analyze + test, APK → `flutter-apk` release, unsigned iOS compile check, Android 14 emulator smoke test).
+- Reference data: `tools/export-board-fixtures.mjs` exports levels + expected BFS results from `index.html` into `app/assets/levels/` and `app/test/fixtures/`; Dart must match them exactly.
 - Banner comments per step: `// ===== F-2: CORE BOARD =====`. End of step: `flutter analyze` clean, `flutter test` green, CI green.
 
 ## Hard constraints (v1 web build, `index.html`)
@@ -75,7 +76,7 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 
 ## Flutter roadmap (approved 2026-11-11 — Wiggle Loop 2 in `app/`)
 - [x] F-1 Project + CI — Flutter + Flame scaffold, candy/neon title scene, fixed-step clock, Android APK + iOS compile check + emulator smoke in CI
-- [ ] F-2 Core board — tile edge model, tap/long-press rotate, joint glow, BFS solve check
+- [x] F-2 Core board — tile edge model, tap/hold rotate (timestamp-decided), joint glow + sparks, BFS solve check (portals); 156 board states match the web build; candy tiles + neon track; 13 reference levels playable
 - [ ] F-3 Snake + levels — live snake, trail painting, 500-level seeded generator ported bit-for-bit
 - [ ] F-4 Verification — 500-level escape battery in Dart, levels identical to the web build
 - [ ] F-5 Blender art — headless Blender (bpy) bakes tiles, snake, stars, critters into sprite atlases
