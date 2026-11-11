@@ -1,0 +1,90 @@
+name: Build Android APK
+
+# Builds an installable APK of Wiggle Loop on GitHub's Ubuntu runners (which
+# ship the Android SDK), exactly as Android Studio would. Runs on every push
+# to main that touches the game or the Android project, or manually from the
+# Actions tab ("Run workflow").
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write # to publish the APK on the "latest-apk" release
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Install Capacitor
+        run: npm ci
+
+      - name: Copy the game into the Android project
+        run: |
+          npm run copy
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }}
+
+      - name: Name the APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/wiggle-loop.apk
+          ls -la dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wiggle-loop-apk-${{ github.run_number }}
+          path: dist/wiggle-loop.apk
+          retention-days: 30
+
+      - name: Publish to the "latest-apk" release (phone-friendly download link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f latest-apk
+          git push -f origin latest-apk
+          NOTES="Test build #${{ github.run_number }} from commit ${GITHUB_SHA::7}.
+
+          Install: download wiggle-loop.apk on your Android phone, open it, and allow
+          'install unknown apps' for your browser when asked. Newer builds install over
+          older ones and keep your progress.
+
+          This is a debug-signed test build for sideloading, not the Play Store release."
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release edit latest-apk --title "Wiggle Loop — latest test build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
+            gh release upload latest-apk dist/wiggle-loop.apk --clobber
+          else
+            gh release create latest-apk dist/wiggle-loop.apk --title "Wiggle Loop — latest test build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
+          fi
