@@ -4,8 +4,12 @@ import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/snake.dart';
+import 'package:wiggle_loop/meta/progress.dart';
+import 'package:wiggle_loop/meta/skins.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
-import 'package:wiggle_loop/scenes/title_scene.dart';
+import 'package:wiggle_loop/scenes/home_scene.dart';
+import 'package:wiggle_loop/scenes/game_scene.dart';
+import 'package:wiggle_loop/scenes/menus.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,14 +47,46 @@ void main() {
     });
   });
 
-  testWithGame<WiggleGame>('title scene loads with its snake ring and PLAY button', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('home map loads; nav reaches every screen and back', WiggleGame.new, (game) async {
     await game.ready();
-    final scene = game.world.children.whereType<TitleScene>().single;
-    expect(scene.children.whereType<LoopRing>(), hasLength(1));
-    expect(scene.children.whereType<PlayButton>(), hasLength(1));
+    expect(game.scene, isA<HomeScene>());
     final before = game.clock.ticks;
     game.update(0.2);
     expect(game.clock.ticks - before, 24);
+    for (final (go, type) in [
+      (game.showGallery, GalleryScene),
+      (game.showZen, ZenScene),
+      (game.showSkins, SkinsScene),
+      (game.showSettings, SettingsScene),
+    ]) {
+      go();
+      await game.ready();
+      game.update(0.1);
+      expect(game.scene.runtimeType, type);
+      expect(game.handleBack(), isTrue);
+      await game.ready();
+    }
+  });
+
+  test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {
+    final p = Progress();
+    expect(p.isUnlocked(0), isTrue);
+    expect(p.isUnlocked(1), isFalse);
+    var r = p.complete(0, 2);
+    expect(r.firstClear, isTrue);
+    expect(p.isUnlocked(1), isTrue);
+    r = p.complete(0, 1); // worse replay keeps the best
+    expect(p.starsOf(0), 2);
+    expect(r.newBest, isFalse);
+    for (var i = 1; i < 25; i++) {
+      r = p.complete(i, 3);
+    }
+    expect(r.chapterDone, isTrue);
+    expect(p.chapterDone(0), 25);
+    expect(p.totalStars, 2 + 24 * 3);
+    expect(p.owns(kSkins[1]), isTrue); // Ember at 60 stars
+    expect(p.isUnlocked(25), isTrue);
+    expect(p.nextLevel, 25);
   });
 
   testWithGame<WiggleGame>('level 1 played by real tap events: the snake runs and escapes with 3 stars',
@@ -90,6 +126,9 @@ void main() {
     expect(scene.run.phase, RunPhase.escaped);
     expect(scene.run.starsCollected, 3);
     expect(scene.buttons.firstWhere((b) => b.id == 'next').visible, isTrue);
+    expect(game.progress.starsOf(0), 3);
+    expect(game.progress.isUnlocked(1), isTrue);
+    expect(game.progress.coached, isTrue); // the tap coach retires after the first rotation
 
     // a hold rotates counter-clockwise
     game.startGame(1);
@@ -101,5 +140,50 @@ void main() {
     s2.pointerDown(7, p, 5000);
     s2.pointerUp(7, p, 5600);
     expect(t.turns, before - 1);
+  });
+
+  testWithGame<WiggleGame>('zen: the snake waits for the closed route and awards nothing', WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(0, zen: true);
+    await game.ready();
+    final scene = game.scene as GameScene;
+    final b = scene.board;
+    // connect only the den: in zen the snake must NOT leave
+    final p1 = b.level.meta!.path[1];
+    final t1 = b.at(p1.x, p1.y);
+    t1.turns = t1.def.solvedRot!;
+    b.recompute(0);
+    for (var i = 0; i < 120; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.phase, RunPhase.build);
+    b.applySolution();
+    for (var i = 0; i < 60 * 30 && scene.run.phase != RunPhase.escaped; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.phase, RunPhase.escaped);
+    expect(game.progress.isDone(0), isFalse);
+    expect(game.progress.totalStars, 0);
+  });
+
+  testWithGame<WiggleGame>('pause freezes the snake; backgrounding pauses a running level', WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(2);
+    await game.ready();
+    final scene = game.scene as GameScene;
+    scene.board.applySolution();
+    for (var i = 0; i < 60; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.phase, RunPhase.run);
+    game.onAppHidden();
+    expect(scene.paused, isTrue);
+    final d = scene.run.dist;
+    for (var i = 0; i < 60; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.dist, d);
+    expect(game.handleBack(), isTrue); // back closes the pause menu
+    expect(scene.paused, isFalse);
   });
 }

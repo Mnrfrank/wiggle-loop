@@ -1,0 +1,124 @@
+// ===== F-6: CALM MENU SCREENS (shared frame) =====
+// Title bar with a back button, a vertically scrolling content area, taps vs
+// drags, and horizontal swipe detection (gallery <-> Zen).
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flutter/painting.dart' show TextPainter;
+import 'package:flutter/services.dart' show HapticFeedback;
+
+import '../ui/backdrop.dart';
+import '../ui/candy.dart';
+import '../ui/kit.dart';
+import '../ui/theme.dart';
+
+abstract class MenuScreen extends Screen {
+  MenuScreen(this.title, this.subtitle, {this.zen = false});
+  final String title, subtitle;
+  final bool zen; // calm paper look
+
+  static const double top = 330; // content starts here (screen y)
+  final Scroller scroll = Scroller();
+  late CandyButton _back;
+  int? _backPointer;
+  Offset? _downAt;
+  late TextPainter _title, _sub;
+  double t = 0;
+
+  double get contentHeight;
+  void paintContent(Canvas canvas); // content coords: y=0 at the top of the list
+  void tapContent(Offset p) {} // content coords
+  void goBack();
+  void swipeLeft() {}
+  void swipeRight() {}
+
+  Color get ink => zen ? Palette.zenInk : Palette.ink;
+
+  @override
+  Future<void> onLoad() async {
+    _back = CandyButton(
+        id: 'back',
+        rect: const Rect.fromLTWH(44, 96, 130, 120),
+        label: '',
+        icon: zen ? Icons2.home : backIcon,
+        face: Palette.hudBtn,
+        lip: zen ? Palette.ghost : Palette.hudBtnLip,
+        textColor: ink,
+        onTap: goBack);
+    _title = textPainter(title, Fonts.display(80, color: ink));
+    _sub = textPainter(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft), maxWidth: 960);
+    scroll.max = math.max(0, contentHeight - (1880 - top));
+    addAll([zen ? PaperBackdrop() : Backdrop(), PaintLayer(_paint)]);
+  }
+
+  @override
+  void update(double dt) {
+    t += dt;
+    scroll.update(dt);
+    _back.update(dt);
+  }
+
+  @override
+  void pointerDown(int pointer, Offset p, double ts) {
+    if (_back.hit(p) && _backPointer == null) {
+      _back.down = true;
+      _backPointer = pointer;
+      return;
+    }
+    _downAt = p;
+    scroll.down(pointer, p, ts);
+  }
+
+  @override
+  void pointerMove(int pointer, Offset p, double ts) => scroll.move(pointer, p, ts);
+
+  @override
+  void pointerUp(int pointer, Offset p, double ts) {
+    if (pointer == _backPointer) {
+      _back.down = false;
+      _backPointer = null;
+      if (_back.hit(p)) {
+        game.haptic(HapticFeedback.selectionClick);
+        goBack();
+      }
+      return;
+    }
+    final d = _downAt;
+    final tap = scroll.up(pointer, p);
+    if (d != null) {
+      final dx = p.dx - d.dx, dy = p.dy - d.dy;
+      if (dx.abs() > 140 && dx.abs() > dy.abs() * 2) {
+        dx < 0 ? swipeLeft() : swipeRight();
+        return;
+      }
+    }
+    if (tap != null && tap.dy > top - 20) tapContent(Offset(tap.dx, tap.dy - top + scroll.offset));
+  }
+
+  @override
+  void pointerCancel(int pointer) {
+    scroll.cancel(pointer);
+    if (pointer == _backPointer) {
+      _back.down = false;
+      _backPointer = null;
+    }
+  }
+
+  void _paint(Canvas canvas) {
+    final v = game.visibleDesign;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(v.left, top - 30, v.right, v.bottom));
+    canvas.translate(0, top - scroll.offset);
+    paintContent(canvas);
+    canvas.restore();
+    _title.paint(canvas, Offset(540 - _title.width / 2, 110));
+    _sub.paint(canvas, Offset(540 - _sub.width / 2, 215));
+    _back.render(canvas);
+  }
+
+  @override
+  bool onBack() {
+    goBack();
+    return true;
+  }
+}

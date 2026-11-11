@@ -54,9 +54,14 @@ class Escaped extends RunEvent {}
 class Failed extends RunEvent {}
 
 class SnakeRun {
-  SnakeRun(this.board) : tilesPerSec = 1 / board.level.speed;
+  SnakeRun(this.board, {this.zen = false}) : tilesPerSec = zen ? 3.0 : 1 / board.level.speed;
 
   final BoardState board;
+
+  /// Zen practice: the snake waits in its den until the whole route is closed,
+  /// then strolls at a fixed 3 tiles/s (no pressure, no stars, no unlocks).
+  final bool zen;
+  double _solvedMs = 0;
   double tilesPerSec;
   RunPhase phase = RunPhase.build;
   final List<Seg> segs = [];
@@ -199,7 +204,12 @@ class SnakeRun {
 
   void step(double stepMs) {
     if (phase == RunPhase.build) {
-      if (denConnected()) start();
+      if (zen) {
+        _solvedMs = board.solved ? _solvedMs + stepMs : 0;
+        if (_solvedMs >= 400) start(); // a beat after the route closes
+      } else if (denConnected()) {
+        start();
+      }
       return;
     }
     if (phase != RunPhase.run) return;

@@ -1,7 +1,8 @@
-// ===== F-3: GAME SCENE — live play, HUD, escape / trapped banners =====
+// ===== F-3/F-6: GAME SCENE — live play, Zen, pause, banners, juice =====
 // All-Live campaign: the snake leaves its den on the first connection and runs
-// at the chapter speed while you build ahead of it. Raw pointer events carry
-// hardware timestamps (see [PressResolver]); HUD buttons fire on release.
+// at the chapter speed while you build ahead of it. Zen replays (no stars, no
+// unlocks) wait for the closed route. Raw pointer events carry hardware
+// timestamps (see [PressResolver]); HUD buttons fire on release.
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -13,69 +14,90 @@ import '../board/board_state.dart';
 import '../board/level_def.dart';
 import '../board/press.dart';
 import '../board/snake.dart';
-import '../game/wiggle_game.dart';
 import '../levels/chapters.dart';
+import '../meta/progress.dart';
+import '../ui/backdrop.dart';
 import '../ui/candy.dart';
+import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'board_view.dart';
-import 'title_scene.dart' show Backdrop;
 
-class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
-  GameScene({this.index = 0}) : super(size: Vector2(kDesignW, kDesignH));
+/// Levels whose den-first start is very tight (F-4 report): they open with a
+/// "build ahead" tip.
+const Set<int> kTightStarts = {208, 313, 423, 99, 152, 176, 466, 483, 497};
+
+/// Early traps per level (this session): after one, the next attempt shows the tip.
+final Map<int, int> _earlyFails = {};
+
+const _comboWords = ['Nice!', 'Great!', 'Sweet!', 'Wiggly!', 'On fire!'];
+
+class GameScene extends Screen {
+  @override
+  String get id => 'game';
+  GameScene({this.index = 0, this.zen = false});
 
   int index;
+  final bool zen;
   late BoardState board;
   late SnakeRun run;
   late BoardView view;
   final PressResolver<Tile> _press = PressResolver<Tile>();
   late final List<CandyButton> _buttons;
+  late final List<CandyButton> _pauseButtons;
+  late final CandyButton _celebrateButton;
   CandyButton? _pressedButton;
   int? _buttonPointer;
   late _Hud _hud;
   double _shakeUntil = 0, _shakeAmp = 0;
+  bool paused = false;
+  CompleteResult? result;
+  int paintBefore = 0, paintAfter = 0;
+  bool celebrating = false;
+  double celebrateAt = 0;
+  double _lastJointAt = -1e9;
+  int _combo = 0;
+  bool tip = false;
 
   LevelDef get level => game.table.level(index);
 
   @override
   Future<void> onLoad() async {
     board = BoardState(level);
-    run = SnakeRun(board);
+    run = SnakeRun(board, zen: zen);
     view = BoardView(board)..run = run;
     CandyButton hud(String id, Rect r, void Function(Canvas, double, Color) icon, void Function() onTap) =>
         CandyButton(id: id, rect: r, label: '', icon: icon, face: Palette.hudBtn, lip: Palette.hudBtnLip,
             textColor: Palette.ink, onTap: onTap);
     _buttons = [
-      hud('back', const Rect.fromLTWH(48, 120, 130, 120), backIcon, game.showTitle),
+      hud('home', const Rect.fromLTWH(48, 120, 130, 120), zen ? Icons2.zen : Icons2.home, _leave),
+      hud('pause', const Rect.fromLTWH(760, 120, 124, 120), Icons2.pause, pause),
       hud('restart', const Rect.fromLTWH(902, 120, 130, 120), restartIcon, () => _load(index)),
       CandyButton(
           id: 'next',
-          rect: const Rect.fromLTWH(560, 1745, 420, 150),
+          rect: const Rect.fromLTWH(560, 1790, 420, 124),
           label: 'NEXT',
-          fontSize: 76,
+          fontSize: 70,
           face: Palette.next,
           lip: Palette.nextLip,
-          onTap: () => _load((index + 1) % kLevelCount))
+          onTap: _next)
         ..visible = false,
-      CandyButton(
-          id: 'retry',
-          rect: const Rect.fromLTWH(330, 1745, 420, 150),
-          label: 'RETRY',
-          fontSize: 76,
-          onTap: () => _load(index))
+      CandyButton(id: 'retry', rect: const Rect.fromLTWH(330, 1790, 420, 124), label: 'RETRY', fontSize: 70, onTap: () => _load(index))
         ..visible = false,
-      CandyButton(
-          id: 'skip',
-          rect: const Rect.fromLTWH(800, 1800, 220, 90),
-          label: 'skip ›',
-          fontSize: 44,
-          face: Palette.hudBtn,
-          lip: Palette.hudBtnLip,
-          textColor: Palette.inkSoft,
-          onTap: () => _load((index + 1) % kLevelCount)),
     ];
+    _pauseButtons = [
+      CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 820, 500, 150), label: 'RESUME', fontSize: 72,
+          face: Palette.next, lip: Palette.nextLip, onTap: () => paused = false),
+      CandyButton(id: 'prestart', rect: const Rect.fromLTWH(290, 1010, 500, 130), label: 'Restart', fontSize: 60,
+          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: () => _load(index)),
+      CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1170, 500, 130), label: zen ? 'Zen page' : 'Level map', fontSize: 60,
+          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _leave),
+    ];
+    _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
+        fontSize: 70, face: Palette.next, lip: Palette.nextLip, onTap: _afterCelebration);
     _hud = _Hud(this);
-    addAll([Backdrop(), view, _hud]);
+    addAll([zen ? PaperBackdrop() : Backdrop(), view, _hud]);
     game.addTicker(_tick);
+    _setupLevel();
   }
 
   @override
@@ -84,14 +106,59 @@ class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
     super.onRemove();
   }
 
+  void _setupLevel() {
+    tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
+    if (!zen && index == 0 && !game.progress.coached) {
+      final p = level.meta!.path;
+      view.coachTile = board.at(p[1].x, p[1].y);
+    }
+  }
+
   void _load(int i) {
     index = i;
-    game.currentLevel = i;
+    if (!zen) game.currentLevel = i;
     board = BoardState(level);
-    run = SnakeRun(board);
+    run = SnakeRun(board, zen: zen);
     view.setBoard(board, run);
+    paused = false;
+    result = null;
+    celebrating = false;
+    _combo = 0;
     _hud.relayout();
     _syncButtons();
+    _setupLevel();
+  }
+
+  void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel);
+
+  void _next() {
+    if (zen) {
+      final n = index + 1;
+      if (n < kLevelCount && game.progress.isUnlocked(n)) {
+        _load(n);
+      } else {
+        game.showZen();
+      }
+      return;
+    }
+    if (result?.chapterDone ?? false) {
+      celebrating = true;
+      celebrateAt = view.nowMs;
+      view.confetti();
+      game.haptic(HapticFeedback.heavyImpact);
+      return;
+    }
+    _load((index + 1) % kLevelCount);
+  }
+
+  void _afterCelebration() {
+    celebrating = false;
+    final n = math.min(index + 1, kLevelCount - 1);
+    game.showHome(focus: n);
+  }
+
+  void pause() {
+    if (run.phase == RunPhase.build || run.phase == RunPhase.run) paused = true;
   }
 
   void _syncButtons() {
@@ -102,7 +169,7 @@ class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
           b.visible = p == RunPhase.escaped;
         case 'retry':
           b.visible = p == RunPhase.failed;
-        case 'skip':
+        case 'pause':
           b.visible = p == RunPhase.build || p == RunPhase.run;
       }
     }
@@ -110,23 +177,26 @@ class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
 
   // ---- fixed-step logic --------------------------------------------------------
   void _tick(double step) {
+    if (paused || celebrating) return;
     final before = run.phase;
     run.step(step * 1000);
     for (final e in run.events) {
       view.onRunEvent(e);
       switch (e) {
         case StarPicked():
-          HapticFeedback.mediumImpact();
+          game.haptic(HapticFeedback.mediumImpact);
         case TileCleared():
-          HapticFeedback.selectionClick();
+          game.haptic(HapticFeedback.selectionClick);
         case Bumped():
-          HapticFeedback.heavyImpact();
+          game.haptic(HapticFeedback.heavyImpact);
           _shake(10, 160);
         case Failed():
-          HapticFeedback.heavyImpact();
+          game.haptic(HapticFeedback.heavyImpact);
           _shake(26, 420);
+          if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
         case Escaped():
-          HapticFeedback.mediumImpact();
+          game.haptic(HapticFeedback.mediumImpact);
+          _onEscape();
         case KeyPicked():
         case Rested():
       }
@@ -135,48 +205,70 @@ class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
     if (run.phase != before) _syncButtons();
   }
 
+  void _onEscape() {
+    if (!game.progress.reduceFx) view.confetti();
+    if (zen) return; // zen replays award nothing (v2 rule)
+    final ch = index ~/ kLevelsPerChapter;
+    paintBefore = game.progress.chapterDone(ch);
+    result = game.progress.complete(index, run.starsCollected);
+    paintAfter = game.progress.chapterDone(ch);
+    _earlyFails.remove(index);
+    game.saveProgress();
+  }
+
   void _shake(double amp, double ms) {
+    if (game.progress.reduceFx) return;
     _shakeAmp = amp;
     _shakeUntil = view.nowMs + ms;
   }
 
   // ---- input -----------------------------------------------------------------
-  void pointerDown(int pointer, Offset p, double timeStampMs) {
-    for (final b in _buttons) {
+  List<CandyButton> get _activeButtons => celebrating
+      ? [_celebrateButton]
+      : paused
+          ? _pauseButtons
+          : _buttons;
+
+  @override
+  void pointerDown(int pointer, Offset p, double ts) {
+    for (final b in _activeButtons) {
       if (b.hit(p) && _buttonPointer == null) {
         _pressedButton = b..down = true;
         _buttonPointer = pointer;
         return;
       }
     }
+    if (paused || celebrating) return;
     final t = view.cellAt(p);
     if (run.phase == RunPhase.failed) {
       if (view.nowMs > view.failedAt + 500 && t != null) _load(index); // tap the board to retry
       return;
     }
     if (run.phase == RunPhase.escaped) {
-      if (view.nowMs > view.escapedAt + 800) _load((index + 1) % kLevelCount);
+      if (view.nowMs > view.escapedAt + 800) _next();
       return;
     }
     if (t != null && run.wakeIfTapped(t)) return; // poke the coiled snake to send it early
-    _press.down(pointer, t, timeStampMs, nowMs: view.nowMs);
+    _press.down(pointer, t, ts, nowMs: view.nowMs);
   }
 
-  void pointerUp(int pointer, Offset p, double timeStampMs) {
+  @override
+  void pointerUp(int pointer, Offset p, double ts) {
     if (pointer == _buttonPointer) {
       final b = _pressedButton!..down = false;
       _pressedButton = null;
       _buttonPointer = null;
       if (b.hit(p)) {
-        HapticFeedback.selectionClick();
+        game.haptic(HapticFeedback.selectionClick);
         b.onTap();
       }
       return;
     }
-    final (t, turns) = _press.up(pointer, view.cellAt(p), timeStampMs);
+    final (t, turns) = _press.up(pointer, view.cellAt(p), ts);
     if (t != null && turns != 0) _rotate(t, turns);
   }
 
+  @override
   void pointerCancel(int pointer) {
     if (pointer == _buttonPointer) {
       _pressedButton?.down = false;
@@ -187,117 +279,196 @@ class GameScene extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   void _rotate(Tile t, int turns) {
-    if (run.phase == RunPhase.escaped || run.phase == RunPhase.failed) return;
+    if (paused || run.phase == RunPhase.escaped || run.phase == RunPhase.failed) return;
+    if (zen && (board.solved || run.phase != RunPhase.build)) return; // zen: the closed route rests
     final (r, fresh) = board.rotate(t, turns, view.nowMs, view.renderTurns(t));
     if (r != RotateResult.rotated) {
-      HapticFeedback.heavyImpact();
+      game.haptic(HapticFeedback.heavyImpact);
       return;
     }
-    HapticFeedback.selectionClick();
+    game.haptic(HapticFeedback.selectionClick);
+    view.ripple(t);
+    if (view.coachTile != null) {
+      view.coachTile = null;
+      game.progress.coached = true;
+      game.saveProgress();
+    }
     if (fresh.isNotEmpty) {
-      HapticFeedback.lightImpact();
+      game.haptic(HapticFeedback.lightImpact);
       view.onFreshJoints(fresh);
+      _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
+      _lastJointAt = view.nowMs;
+      if (_combo >= 3) view.callout(t, _comboWords[math.min(_combo - 3, _comboWords.length - 1)]);
     }
   }
 
   @override
   void update(double dt) {
-    final hold = _press.tick(view.nowMs);
-    if (hold != null) _rotate(hold, -1);
-    for (final b in _buttons) {
+    if (!paused && !celebrating) {
+      final hold = _press.tick(view.nowMs);
+      if (hold != null) _rotate(hold, -1);
+    }
+    for (final b in [..._buttons, ..._pauseButtons, _celebrateButton]) {
       b.update(dt);
     }
     final k = view.nowMs < _shakeUntil ? (_shakeUntil - view.nowMs) / 420 : 0.0;
     view.position = Vector2(kBoardX + math.sin(view.nowMs * 0.09) * _shakeAmp * k, kBoardY);
   }
 
+  @override
+  bool onBack() {
+    if (celebrating) {
+      _afterCelebration();
+    } else if (paused) {
+      paused = false;
+    } else if (run.phase == RunPhase.build || run.phase == RunPhase.run) {
+      pause();
+    } else {
+      _leave();
+    }
+    return true;
+  }
+
   List<CandyButton> get buttons => _buttons;
 }
 
-/// Titles, hints, star slots, the end banners and the buttons.
+/// Titles, hints, star slots, banners, the pause menu and the celebration.
 class _Hud extends Component {
   _Hud(this.scene) {
     relayout();
   }
 
   final GameScene scene;
-  late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext;
+  late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
+  TextPainter? _painted, _skinToast;
 
   void relayout() {
     final l = scene.level;
     final finale = l.meta?.picture ?? false;
-    _title = textPainter(finale ? 'Chapter ${l.chapter} · Finale' : 'Chapter ${l.chapter} · Level ${l.level}',
-        Fonts.display(64, color: Palette.ink));
-    _sub = textPainter('${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile', Fonts.body(38, color: Palette.inkSoft));
-    _hints = [for (final h in l.hints) textPainter(plainCopy(h), Fonts.body(42, color: Palette.ink), maxWidth: 960)];
-    _escaped = textPainter('Escaped!', Fonts.display(84, color: Palette.ink));
-    _tapNext = textPainter('tap anywhere for the next level', Fonts.body(34, color: Palette.inkSoft));
+    final ink = scene.zen ? Palette.zenInk : Palette.ink;
+    _title = textPainter(
+        scene.zen
+            ? 'Zen · ${l.chapter}-${l.level}'
+            : finale
+                ? 'Chapter ${l.chapter} · Finale'
+                : 'Chapter ${l.chapter} · Level ${l.level}',
+        Fonts.display(64, color: ink));
+    _sub = textPainter(
+        scene.zen ? 'the snake waits for the whole route' : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
+        Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
+    final hints = scene.zen ? const ['Close the whole route —', 'then the snake strolls out. No rush.'] : l.hints;
+    _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(42, color: ink), maxWidth: 960)];
+    _escaped = textPainter('Escaped!', Fonts.display(76, color: Palette.ink));
+    _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Palette.inkSoft));
+    _zenDone = textPainter('zen — nothing to prove', Fonts.body(34, color: Palette.inkSoft));
     _trapped = textPainter('Trapped!', Fonts.display(84, color: Palette.ink));
     _trappedSub = textPainter('tap the board to try again', Fonts.body(36, color: Palette.inkSoft));
+    _paused = textPainter('Paused', Fonts.display(96, color: Palette.ink));
+    _tip = textPainter('Tip: build the whole route first —\nconnect the den last!', Fonts.body(40, color: Palette.playLip, weight: 800),
+        maxWidth: 940);
+    _celebrate = textPainter('Chapter ${l.chapter} painted!', Fonts.display(76, color: Palette.ink));
+    _painted = null;
+    _skinToast = null;
   }
 
-  void _card(Canvas canvas, double age, void Function(Canvas) body, {double h = 160}) {
+  void _card(Canvas canvas, double age, void Function(Canvas) body, {double h = 160, double cy = 1652}) {
     final k = _backOut(math.min(1, age / 380));
     canvas.save();
-    canvas.translate(540, 1652);
+    canvas.translate(540, cy);
     canvas.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
-    final card = RRect.fromRectAndRadius(Rect.fromLTRB(-470, -h / 2, 470, h / 2), const Radius.circular(48));
+    final card = RRect.fromRectAndRadius(Rect.fromLTRB(-480, -h / 2, 480, h / 2), const Radius.circular(48));
     canvas.drawRRect(card.shift(const Offset(0, 14)), Paint()..color = Palette.hudBtnLip);
     canvas.drawRRect(card, Paint()..color = Palette.banner);
     body(canvas);
     canvas.restore();
   }
 
-  @override
-  void render(Canvas canvas) {
-    final v = scene.view, run = scene.run;
-    _title.paint(canvas, Offset(540 - _title.width / 2, 140));
-    _sub.paint(canvas, Offset(540 - _sub.width / 2, 222));
+  void _starRow(Canvas c, Offset at, double size, int got, double age) {
     for (var i = 0; i < 3; i++) {
-      final c = BoardView.starSlot(i) + const Offset(kBoardX, kBoardY);
-      final got = i < run.starsCollected;
-      final landed = got && !v.flyers.any((f) => f.slot == i);
-      final sp = starPath(landed ? 40 : 34).shift(c);
-      if (landed) {
-        canvas.drawPath(sp.shift(const Offset(0, 5)), Paint()..color = Palette.starLip);
-        canvas.drawPath(sp, Paint()..color = Palette.star);
-      } else {
-        canvas.drawPath(sp, Paint()..color = Palette.white.withValues(alpha: 0.6));
-      }
-      canvas.drawPath(sp, Paint()
+      final pp = (age - 150 - i * 170) / 260;
+      final sc = pp <= 0 ? 0.001 : pp < 1 ? 1 + 0.35 * math.sin(pp * math.pi) : 1.0;
+      final sp = starPath(size * sc).shift(at.translate(i * size * 2.3, 0));
+      final on = i < got;
+      c.drawPath(sp, Paint()..color = on ? Palette.star : Palette.white);
+      c.drawPath(sp, Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5
         ..strokeJoin = StrokeJoin.round
-        ..color = Palette.ink.withValues(alpha: landed ? 0.9 : 0.5));
+        ..color = Palette.ink.withValues(alpha: on ? 0.9 : 0.35));
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final s = scene, v = s.view, run = s.run, game = s.game;
+    _title.paint(canvas, Offset(470 - _title.width / 2, 140));
+    _sub.paint(canvas, Offset(470 - _sub.width / 2, 222));
+    if (!s.zen) {
+      for (var i = 0; i < 3; i++) {
+        final c = BoardView.starSlot(i) + const Offset(kBoardX, kBoardY);
+        final got = i < run.starsCollected;
+        final landed = got && !v.flyers.any((f) => f.slot == i);
+        final sp = starPath(landed ? 40 : 34).shift(c);
+        if (landed) {
+          canvas.drawPath(sp.shift(const Offset(0, 5)), Paint()..color = Palette.starLip);
+          canvas.drawPath(sp, Paint()..color = Palette.star);
+        } else {
+          canvas.drawPath(sp, Paint()..color = Palette.white.withValues(alpha: 0.6));
+        }
+        canvas.drawPath(sp, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5
+          ..strokeJoin = StrokeJoin.round
+          ..color = Palette.ink.withValues(alpha: landed ? 0.9 : 0.5));
+      }
     }
     switch (run.phase) {
       case RunPhase.build:
       case RunPhase.run:
-        var y = 1590.0;
-        for (final h in _hints) {
-          h.paint(canvas, Offset(540 - h.width / 2, y));
-          y += h.height + 8;
+        if (s.tip && run.phase == RunPhase.build) {
+          final r = Rect.fromCenter(center: const Offset(540, 1655), width: 980, height: _tip.height + 50);
+          candyCard(canvas, r, face: const Color(0xFFFFF2E4), lip: const Color(0xFFF3C9A4), radius: 36, depth: 8);
+          _tip.paint(canvas, Offset(540 - _tip.width / 2, r.top + 25));
+        } else {
+          var y = 1590.0;
+          for (final h in _hints) {
+            h.paint(canvas, Offset(540 - h.width / 2, y));
+            y += h.height + 8;
+          }
         }
       case RunPhase.escaped:
         final age = v.nowMs - v.escapedAt - 500;
         if (age > 0) {
-          _card(canvas, age, (c) {
-            _escaped.paint(c, Offset(-420, -_escaped.height / 2 - 18));
-            _tapNext.paint(c, Offset(-420, 34));
-            for (var i = 0; i < 3; i++) {
-              final pp = (age - 150 - i * 170) / 260;
-              final sc = pp <= 0 ? 0.001 : pp < 1 ? 1 + 0.35 * math.sin(pp * math.pi) : 1.0;
-              final sp = starPath(44 * sc).shift(Offset(190 + i * 100.0, -4));
-              final got = i < run.starsCollected;
-              c.drawPath(sp, Paint()..color = got ? Palette.star : Palette.white);
-              c.drawPath(sp, Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 5
-                ..strokeJoin = StrokeJoin.round
-                ..color = Palette.ink.withValues(alpha: got ? 0.9 : 0.35));
-            }
-          });
+          if (s.zen) {
+            _card(canvas, age, (c) {
+              _escaped.paint(c, Offset(-_escaped.width / 2, -_escaped.height / 2 - 22));
+              _zenDone.paint(c, Offset(-_zenDone.width / 2, 36));
+            });
+          } else {
+            _card(canvas, age, h: 220, cy: 1675, (c) {
+              // the chapter painting gains this level's fragment
+              final thumb = const Rect.fromLTWH(-450, -90, 180, 180);
+              c.drawRRect(RRect.fromRectAndRadius(thumb, const Radius.circular(26)), Paint()..color = Palette.canvasPaper);
+              final grow = math.min(1.0, math.max(0.0, (age - 200) / 900));
+              final g = 1 - math.pow(1 - grow, 3).toDouble();
+              final frac = (s.paintBefore + (s.paintAfter - s.paintBefore) * g) / kLevelsPerChapter;
+              final pts = game.table.paintings[s.level.painting];
+              if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail);
+              _escaped.paint(c, Offset(-240, -86));
+              _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Palette.inkSoft));
+              _painted!.paint(c, Offset(-240, 2));
+              _tapNext.paint(c, Offset(-240, 50));
+              _starRow(c, const Offset(250, -30), 38, run.starsCollected, age);
+            });
+          }
+          final ns = s.result?.newSkin;
+          if (ns != null) {
+            _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Palette.ink, weight: 900));
+            final r = Rect.fromCenter(center: const Offset(540, 330), width: _skinToast!.width + 90, height: 96);
+            candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
+            _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
+          }
         }
       case RunPhase.failed:
         final age = v.nowMs - v.failedAt - 400;
@@ -308,8 +479,33 @@ class _Hud extends Component {
           });
         }
     }
-    for (final b in scene.buttons) {
+    for (final b in s.buttons) {
       b.render(canvas, pulse: b.id == 'next' ? math.sin(v.nowMs / 260) * 0.03 : 0);
+    }
+    final vis = game.visibleDesign;
+    if (s.paused) {
+      canvas.drawRect(vis, Paint()..color = Palette.overlay);
+      candyCard(canvas, const Rect.fromLTWH(190, 600, 700, 760), radius: 56);
+      _paused.paint(canvas, Offset(540 - _paused.width / 2, 660));
+      for (final b in s._pauseButtons) {
+        b.render(canvas);
+      }
+    }
+    if (s.celebrating) {
+      canvas.drawRect(vis, Paint()..color = Palette.overlay);
+      candyCard(canvas, const Rect.fromLTWH(110, 380, 860, 1260), radius: 60);
+      _celebrate.paint(canvas, Offset(540 - _celebrate.width / 2, 430));
+      final art = const Rect.fromLTWH(170, 540, 740, 740);
+      canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(40)), Paint()..color = Palette.canvasPaper);
+      final pts = game.table.paintings[s.level.painting];
+      // the finished painting draws itself in, stroke by stroke
+      final k = math.min(1.0, (v.nowMs - s.celebrateAt) / 1600);
+      if (pts != null) drawPainting(canvas, art.deflate(70), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.03);
+      canvas.drawRRect(RRect.fromRectAndRadius(art.deflate(6), const Radius.circular(36)), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 10
+        ..color = Palette.star);
+      s._celebrateButton.render(canvas, pulse: math.sin(v.nowMs / 260) * 0.03);
     }
   }
 
