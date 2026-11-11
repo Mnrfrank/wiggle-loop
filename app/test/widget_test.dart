@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/board/edges.dart';
+import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
 import 'package:wiggle_loop/scenes/title_scene.dart';
 
@@ -52,7 +53,8 @@ void main() {
     expect(game.clock.ticks - before, 24);
   });
 
-  testWithGame<WiggleGame>('level 1 is solved by real tap events on the board', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('level 1 played by real tap events: the snake runs and escapes with 3 stars',
+      WiggleGame.new, (game) async {
     await game.ready();
     game.startGame(0);
     await game.ready();
@@ -66,25 +68,30 @@ void main() {
       ts += 50;
       scene.pointerUp(1, p, ts);
       ts += 200;
-      game.update(0.2);
     }
 
-    // route tiles except the den neighbour first, then close the route
+    // route tiles first, the den neighbour last (a smart player builds ahead)
+    final den = board.level.den;
     final route = [
       for (final row in board.tiles)
         for (final t in row)
           if (t.canRotate && t.onRoute) t,
-    ];
+    ]..sort((a, b) => ((a.x - den.x).abs() + (a.y - den.y).abs() == 1 ? 1 : 0) -
+        ((b.x - den.x).abs() + (b.y - den.y).abs() == 1 ? 1 : 0));
     for (final t in route) {
       for (var g = 0; g < 4 && !sameEdges(t.type, t.turns, t.def.solvedRot!); g++) {
         tap(t.x, t.y);
       }
     }
     expect(board.solved, isTrue);
+    for (var i = 0; i < 60 * 40 && scene.run.phase != RunPhase.escaped; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.phase, RunPhase.escaped);
+    expect(scene.run.starsCollected, 3);
     expect(scene.buttons.firstWhere((b) => b.id == 'next').visible, isTrue);
-    expect(board.joints, isNotEmpty);
 
-    // a hold rotates counter-clockwise, and fixed pieces refuse
+    // a hold rotates counter-clockwise
     game.startGame(1);
     await game.ready();
     final s2 = game.gameScene!;

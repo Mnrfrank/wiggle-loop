@@ -49,6 +49,8 @@ abstract final class Palette {
   static const snake = Color(0xFF8BE04E);
   static const snakeBelly = Color(0xFFD6F7A6);
   static const snakeShade = Color(0xFF55A82C);
+  static const snakeHead = Color(0xFF9FEA6A);
+  static const trail = Color(0xFF7EE787); // Meadow skin trail (skins arrive in F-6)
 
   // UI
   static const ink = Color(0xFF233046);
