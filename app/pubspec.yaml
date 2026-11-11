@@ -21,6 +21,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: false
+  assets:
+    - assets/levels/fixtures.json
   fonts:
     # Both are variable fonts (OFL, see assets/fonts/OFL.txt); weights are
     # picked with FontVariation('wght', …) in lib/ui/theme.dart.

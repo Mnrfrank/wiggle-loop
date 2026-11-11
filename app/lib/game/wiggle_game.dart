@@ -2,12 +2,16 @@
 // The Flame game: a 1080x1920 portrait design space scaled to fit any screen
 // (no letterbox bars: the backdrop bleeds past the design rect to fill tall
 // phones and tablets), a fixed-step logic clock, and the current scene.
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
+import '../board/level_def.dart';
+import '../scenes/game_scene.dart';
 import '../scenes/title_scene.dart';
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
@@ -24,6 +28,15 @@ class WiggleGame extends FlameGame {
   /// Design-space rect actually visible on this screen (>= the 1080x1920 design).
   Rect visibleDesign = const Rect.fromLTWH(0, 0, kDesignW, kDesignH);
 
+  /// Cheaper effects (no halos/sparks) for slow devices; set by the frame
+  /// governor (F-7). New effects must respect it.
+  bool lowFx = false;
+
+  /// F-2: the reference levels exported from the web build.
+  List<LevelDef> levels = const [];
+
+  Component? _scene;
+
   @override
   Color backgroundColor() => Palette.skyBottom;
 
@@ -33,8 +46,33 @@ class WiggleGame extends FlameGame {
       ..anchor = Anchor.center
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
-    world.add(TitleScene());
+    levels = LevelDef.listFromJson(
+        jsonDecode(await rootBundle.loadString('assets/levels/fixtures.json')) as Map<String, dynamic>);
+    showTitle();
   }
+
+  void _show(Component scene) {
+    _scene?.removeFromParent();
+    _scene = scene;
+    world.add(scene);
+  }
+
+  void showTitle() => _show(TitleScene());
+  void startGame([int index = 0]) => _show(GameScene(levels, index: index));
+
+  GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
+
+  // ---- raw pointer input (hardware timestamps; see PressResolver) -----------
+  Offset _toDesign(Offset screen) {
+    final w = camera.globalToLocal(Vector2(screen.dx, screen.dy));
+    return Offset(w.x, w.y);
+  }
+
+  void pointerDown(int pointer, Offset screen, Duration ts) =>
+      gameScene?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerUp(int pointer, Offset screen, Duration ts) =>
+      gameScene?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerCancel(int pointer) => gameScene?.pointerCancel(pointer);
 
   @override
   void onGameResize(Vector2 size) {
