@@ -1,6 +1,9 @@
 # CLAUDE.md — Wiggle Loop
 
-Single-file HTML5 puzzle game (rotate-the-track + live snake) for Google Play via Capacitor.
+Puzzle game (rotate-the-track + live snake) for Google Play and the App Store.
+Two builds live in this repo:
+- **`app/` — Wiggle Loop 2, Flutter + Flame (approved 2026-11-11, the future).** One Dart codebase for Android + iOS; being ported step by step (Flutter roadmap below).
+- **`index.html` — v1 web build (Capacitor, `android/`).** Finished and verified; it is the *reference implementation* the port must match (same levels from the same seeds, same rules). Don't add features to it.
 Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the current module before coding.
 
 ## Design facts to remember (from the plan — never contradict these)
@@ -17,7 +20,16 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - Monetization rules: rewarded video = hint / slow-mo (50 % speed, 10 s) / rescue at grace bump / skip after 3 fails. Interstitials only after every 3rd win, ≥90 s apart, never after a fail. IAP: Remove Ads $2.99, skin packs $0.99–1.99, hint bundles.
 - Colour-blind safe: connection state communicated by glow and shape, never hue alone.
 
-## Hard constraints
+## Flutter app constraints (`app/`)
+- Flutter stable (CI pins `FLUTTER_VERSION`) + Flame. Dart code under `app/lib/`; keep packages minimal and justified.
+- Fixed-step logic (`FixedClock`, 1/120 s ticks) with interpolated drawing; portrait 1080×1920 design space fitted to the screen, the backdrop bleeds past it (no letterbox bars).
+- Look: **Candy base + neon glow** (palette/type tokens in `app/lib/ui/theme.dart`; fonts Fredoka + Nunito, OFL, bundled). Art = Blender-baked sprite atlases (F-5) + procedural glow; no Unity.
+- Determinism: the level generator must reproduce the web build's levels exactly (attempt counts, never time; port its PRNG bit-for-bit).
+- 60 fps on low-end Android: no blur mask filters per frame (layered strokes / pre-baked glow), cache static layers, respect a lowFx flag.
+- Same app id `com.wiggle.loop` and stable test key as v1 (installs as an update). CI: `.github/workflows/flutter-app.yml` (analyze + test, APK → `flutter-apk` release, unsigned iOS compile check, Android 14 emulator smoke test).
+- Banner comments per step: `// ===== F-2: CORE BOARD =====`. End of step: `flutter analyze` clean, `flutter test` green, CI green.
+
+## Hard constraints (v1 web build, `index.html`)
 - ONE file: `index.html`. Zero dependencies, no build step.
 - Canvas 2D. requestAnimationFrame with fixed-step logic, interpolated rendering.
 - Portrait 1080×1920 design space, scale-to-fit. Touch first; mouse must also work.
@@ -60,3 +72,12 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] P-2 UI + fun — ignition wave, star flyers, combos, ripples, shake, idle den snake, bottom-strip banners with painting progress, CONTINUE, coach, chapter celebration
 - [x] P-3 Known gaps — shape-guided picture finales (all 20 trace their painting) + six snake skins
 - [x] P-4 Every level — two-run battery per level (3★ route + lazy all-shortcuts route): 500/500 pass, pressure ceiling still 0.70, docs
+
+## Flutter roadmap (approved 2026-11-11 — Wiggle Loop 2 in `app/`)
+- [x] F-1 Project + CI — Flutter + Flame scaffold, candy/neon title scene, fixed-step clock, Android APK + iOS compile check + emulator smoke in CI
+- [ ] F-2 Core board — tile edge model, tap/long-press rotate, joint glow, BFS solve check
+- [ ] F-3 Snake + levels — live snake, trail painting, 500-level seeded generator ported bit-for-bit
+- [ ] F-4 Verification — 500-level escape battery in Dart, levels identical to the web build
+- [ ] F-5 Blender art — headless Blender (bpy) bakes tiles, snake, stars, critters into sprite atlases
+- [ ] F-6 Redesign — Candy base + neon glow: map-style home, juicy pops/combos, calm menus, gallery, Zen
+- [ ] F-7 Ship — audio, haptics, save, ads/IAP, emulator playtest, store builds

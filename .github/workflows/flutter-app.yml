@@ -1,0 +1,163 @@
+name: Flutter app (Android + iOS)
+
+# Wiggle Loop 2 — the Flutter + Flame rewrite in app/.
+#  test     analyze + unit/widget tests
+#  android  release APK (stable test key) -> "flutter-apk" release on main
+#  ios      compile check for iPhone (unsigned; signing needs an Apple account)
+#  smoke    installs the APK on an Android 14 emulator, launches it, screenshots,
+#           and fails on a crash
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/flutter-app.yml'
+      - '.github/scripts/flutter-smoke.sh'
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/flutter-app.yml'
+      - '.github/scripts/flutter-smoke.sh'
+
+permissions:
+  contents: write # publish the APK + smoke screenshots on releases
+
+concurrency:
+  group: flutter-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.9
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build APK
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Name + verify the APK
+        run: |
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/wiggle-loop-flutter.apk
+          APK=../dist/wiggle-loop-flutter.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|application-label:|launchable-activity|native-code"
+          du -h "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wiggle-loop-flutter-apk-${{ github.run_number }}
+          path: dist/wiggle-loop-flutter.apk
+          retention-days: 30
+      - name: Publish to the "flutter-apk" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f flutter-apk
+          git push -f origin flutter-apk
+          NOTES="Flutter build #${{ github.run_number }} from commit ${GITHUB_SHA::7} (Wiggle Loop 2 preview).
+
+          Install: download wiggle-loop-flutter.apk on your Android phone and open it.
+          It installs as an update over the web-based test build (same app id and key)."
+          if gh release view flutter-apk >/dev/null 2>&1; then
+            gh release edit flutter-apk --title "Wiggle Loop 2 (Flutter) — latest build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
+            gh release upload flutter-apk ../dist/wiggle-loop-flutter.apk --clobber
+          else
+            gh release create flutter-apk ../dist/wiggle-loop-flutter.apk --title "Wiggle Loop 2 (Flutter) — latest build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
+          fi
+
+  ios:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build for iPhone (unsigned)
+        run: flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+      - name: Package Runner.app
+        run: |
+          cd build/ios/iphoneos && zip -qry ../../../../wiggle-loop-ios-unsigned.zip Runner.app
+          ls -la ../../../../wiggle-loop-ios-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wiggle-loop-ios-unsigned-${{ github.run_number }}
+          path: wiggle-loop-ios-unsigned.zip
+          retention-days: 14
+
+  smoke:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wiggle-loop-flutter-apk-${{ github.run_number }}
+          path: dist
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/flutter-smoke.sh smoke
+      - name: Publish the smoke report
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p smoke && cd smoke && zip -qr ../flutter-smoke-api34.zip . && cd ..
+          gh release view playtest-report >/dev/null 2>&1 || \
+            gh release create playtest-report --target main --prerelease --title "Wiggle Loop — emulator playtest reports" --notes "Screenshots, screen recording, logcat and summary from the latest emulator playtests."
+          gh release upload playtest-report flutter-smoke-api34.zip --clobber

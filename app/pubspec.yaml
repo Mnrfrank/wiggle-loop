@@ -1,0 +1,32 @@
+name: wiggle_loop
+description: "Rotate the track, race the snake, reveal the picture."
+publish_to: 'none'
+
+# versionName+versionCode; CI overrides the code with --build-number.
+version: 2.0.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flame: ^1.38.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flame_test: ^2.3.1
+
+flutter:
+  uses-material-design: false
+  fonts:
+    # Both are variable fonts (OFL, see assets/fonts/OFL.txt); weights are
+    # picked with FontVariation('wght', …) in lib/ui/theme.dart.
+    - family: Fredoka
+      fonts:
+        - asset: assets/fonts/Fredoka.ttf
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf
