@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flutter/painting.dart' show TextPainter;
 
 import '../board/board_state.dart';
 import '../board/edges.dart';
@@ -31,6 +32,34 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   double escapedAt = -1, failedAt = -1;
   final Map<Tile, double> _clearedAt = {};
   final List<StarFlyer> flyers = [];
+  final List<(Offset, double)> _ripples = []; // (board pos, born)
+  final List<_Callout> _callouts = [];
+  final List<_Confetti> _confetti = [];
+
+  /// Level-1 coach: a hand taps this tile until the first rotation.
+  Tile? coachTile;
+
+  /// Tap ripple on a rotated tile.
+  void ripple(Tile t) => _ripples.add((Offset((t.x + 0.5) * tile, (t.y + 0.5) * tile), nowMs));
+
+  /// Combo callout ('Nice!' …) popping up over a tile.
+  void callout(Tile t, String text) =>
+      _callouts.add(_Callout(Offset((t.x + 0.5) * tile, (t.y + 0.2) * tile), textPainter(text, Fonts.display(tile * 0.34 + 18, color: Palette.white)), nowMs));
+
+  /// Escape confetti in the skin's trail colour + gold.
+  void confetti() {
+    final rnd = math.Random(nowMs.toInt());
+    final n = game.lowFx ? 24 : 90;
+    for (var i = 0; i < n; i++) {
+      _confetti.add(_Confetti(
+        Offset(rnd.nextDouble() * kBoardPx, -40 - rnd.nextDouble() * 200),
+        Offset((rnd.nextDouble() - 0.5) * 260, 300 + rnd.nextDouble() * 420),
+        rnd.nextDouble() * 6.28,
+        [game.skin.trail, Palette.star, Palette.white, game.skin.head][i % 4],
+        nowMs,
+      ));
+    }
+  }
   Picture? _static;
   double get tile => kBoardPx / board.grid;
 
@@ -45,6 +74,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _sparks.clear();
     _clearedAt.clear();
     flyers.clear();
+    _ripples.clear();
+    _callouts.clear();
+    _confetti.clear();
+    coachTile = null;
     solvedAt = -1;
     escapedAt = -1;
     failedAt = -1;
@@ -56,7 +89,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     switch (e) {
       case TileCleared(:final t):
         _clearedAt[t] = nowMs;
-        if (!game.lowFx) _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 5, Palette.snake);
+        if (!game.lowFx) _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 5, game.skin.trail);
       case StarPicked(:final t, :final slot):
         flyers.add(StarFlyer(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), slot, nowMs));
         _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 14, Palette.star);
@@ -404,6 +437,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.restore();
     _rings(canvas, T);
     _flyers(canvas, T);
+    _juice(canvas, T);
     for (final s in _sparks) {
       final k = (nowMs - s.born) / 450;
       final p = s.p + s.v * (k * 0.45);
@@ -453,8 +487,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    if (!game.lowFx) canvas.drawPath(path, st..strokeWidth = T * 0.34..color = Palette.trail.withValues(alpha: 0.22));
-    canvas.drawPath(path, st..strokeWidth = T * 0.19..color = Palette.trail);
+    if (!game.lowFx) canvas.drawPath(path, st..strokeWidth = T * 0.34..color = game.skin.trail.withValues(alpha: 0.22));
+    canvas.drawPath(path, st..strokeWidth = T * 0.19..color = game.skin.trail);
     canvas.drawPath(path, st..strokeWidth = T * 0.06..color = Palette.white.withValues(alpha: 0.6));
     if (r.phase == RunPhase.escaped && escapedAt >= 0) {
       // ignition WAVE: gold sweeps den -> exit along the painted route
@@ -480,7 +514,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (r == null || (r.phase != RunPhase.run && r.phase != RunPhase.failed)) return;
     final head = _head();
     const n = 30;
-    final body = Paint()..color = Palette.snake;
+    final body = Paint()..color = game.skin.body;
     final shade = Paint()..color = Palette.snakeShade;
     final belly = Paint()..color = Palette.snakeBelly;
     final shadeSoft = Paint()..color = Palette.snakeShade.withValues(alpha: 0.45);
@@ -497,7 +531,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final sp = game.sprites;
       if (sp != null) {
         canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
-        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: Palette.snake);
+        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: game.skin.body);
         continue;
       }
       canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
@@ -510,9 +544,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final hr = T * 0.17;
     canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
     if (game.sprites != null) {
-      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: Palette.snakeHead);
+      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: game.skin.head);
     } else {
-      canvas.drawCircle(hp, hr, Paint()..color = Palette.snakeHead);
+      canvas.drawCircle(hp, hr, Paint()..color = game.skin.head);
     }
     final scared = r.bumped || r.phase == RunPhase.failed;
     for (final sgn in [-1.0, 1.0]) {
@@ -541,6 +575,71 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       canvas.drawArc(rect, -math.pi / 2, sweep, false,
           st..strokeWidth = T * 0.09..color = Palette.neonGlow.withValues(alpha: 0.35));
       canvas.drawArc(rect, -math.pi / 2, sweep, false, st..strokeWidth = T * 0.035..color = Palette.trackLip);
+    }
+  }
+
+  void _juice(Canvas canvas, double T) {
+    _ripples.removeWhere((r) => nowMs - r.$2 > 380);
+    for (final (o, born) in _ripples) {
+      final k = (nowMs - born) / 380;
+      canvas.drawCircle(o, T * (0.2 + 0.32 * k), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = T * 0.035 * (1 - k)
+        ..color = Palette.white.withValues(alpha: 0.9 * (1 - k)));
+    }
+    _callouts.removeWhere((c) => nowMs - c.born > 900);
+    for (final c in _callouts) {
+      final k = (nowMs - c.born) / 900;
+      final pop = k < 0.2 ? 0.6 + 2 * k * 2 : 1.0;
+      final p = c.at.translate(0, -T * 0.5 * k);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.scale(pop, pop);
+      final a = k > 0.7 ? (1 - k) / 0.3 : 1.0;
+      final w = c.text.width + 50, h = c.text.height + 16;
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(0, 6), width: w, height: h), Radius.circular(h / 2)),
+          Paint()..color = Palette.playLip.withValues(alpha: a));
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: w, height: h), Radius.circular(h / 2)),
+          Paint()..color = Palette.play.withValues(alpha: a));
+      c.text.paint(canvas, Offset(-c.text.width / 2, -c.text.height / 2));
+      canvas.restore();
+    }
+    _confetti.removeWhere((c) => nowMs - c.born > 2600);
+    for (final c in _confetti) {
+      final s = (nowMs - c.born) / 1000;
+      final p = c.p + Offset(c.v.dx * s + math.sin(s * 4 + c.spin) * 30, c.v.dy * s + 200 * s * s);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(c.spin + s * 5);
+      canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: 22, height: 12),
+          Paint()..color = c.color.withValues(alpha: s > 2 ? (2.6 - s) / 0.6 : 1));
+      canvas.restore();
+    }
+    final ct = coachTile;
+    if (ct != null) {
+      // a candy hand taps the tile
+      final k = (nowMs % 1100) / 1100;
+      final press = k < 0.25 ? k / 0.25 : k < 0.5 ? 1 - (k - 0.25) / 0.25 : 0.0;
+      final o = Offset((ct.x + 0.62) * T, (ct.y + 0.66) * T + (1 - press) * T * 0.12);
+      if (press > 0.6) {
+        canvas.drawCircle(Offset((ct.x + 0.5) * T, (ct.y + 0.5) * T), T * 0.3, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..color = Palette.white);
+      }
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o.translate(0, T * 0.14), width: T * 0.26, height: T * 0.3), Radius.circular(T * 0.1)),
+          Paint()..color = Palette.white);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o.translate(-T * 0.04, -T * 0.06), width: T * 0.1, height: T * 0.3), Radius.circular(T * 0.05)),
+          Paint()..color = Palette.white);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o.translate(0, T * 0.08), width: T * 0.28, height: T * 0.44), Radius.circular(T * 0.12)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4
+            ..color = Palette.ink.withValues(alpha: 0.6));
+      final bub = textPainter('tap to rotate', Fonts.body(T * 0.12 + 14, color: Palette.ink, weight: 800));
+      final br = Rect.fromCenter(center: Offset((ct.x + 0.5) * T, (ct.y - 0.05) * T), width: bub.width + 40, height: bub.height + 18);
+      canvas.drawRRect(RRect.fromRectAndRadius(br, Radius.circular(br.height / 2)), Paint()..color = Palette.white);
+      bub.paint(canvas, br.center - Offset(bub.width / 2, bub.height / 2));
     }
   }
 
@@ -713,9 +812,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final head = o.translate(0, T * 0.02 + bob);
     c.drawCircle(head.translate(0, T * 0.03), T * 0.17, Paint()..color = Palette.snakeShade.withValues(alpha: 0.6));
     if (game.sprites != null) {
-      game.sprites!.draw(c, 'snake_ball', head, T * 0.34 / 0.84, tint: Palette.snakeHead);
+      game.sprites!.draw(c, 'snake_ball', head, T * 0.34 / 0.84, tint: game.skin.head);
     } else {
-      c.drawCircle(head, T * 0.17, Paint()..color = Palette.snake);
+      c.drawCircle(head, T * 0.17, Paint()..color = game.skin.body);
     }
     final blink = math.sin(nowMs / 700) > 0.94;
     for (final s in [-1.0, 1.0]) {
@@ -830,6 +929,20 @@ class _Spark {
 }
 
 /// A collected star flying from its tile to its HUD slot.
+class _Callout {
+  _Callout(this.at, this.text, this.born);
+  final Offset at;
+  final TextPainter text;
+  final double born;
+}
+
+class _Confetti {
+  _Confetti(this.p, this.v, this.spin, this.color, this.born);
+  final Offset p, v;
+  final double spin, born;
+  final Color color;
+}
+
 class StarFlyer {
   StarFlyer(this.from, this.slot, this.born);
   final Offset from;

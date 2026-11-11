@@ -13,7 +13,12 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
-import '../scenes/title_scene.dart';
+import '../meta/progress.dart';
+import '../meta/skins.dart';
+import '../meta/store.dart';
+import '../scenes/home_scene.dart';
+import '../scenes/menus.dart';
+import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
@@ -40,10 +45,17 @@ class WiggleGame extends FlameGame {
   /// Blender-baked sprites (F-5); null -> procedural fallback drawing.
   SpriteAtlas? sprites;
 
-  /// Level the player is on (in memory until the save lands in F-7).
+  /// Stars, unlocks, skins and settings (in memory until the save lands in F-7).
+  final Progress progress = Progress();
+  final Iap iap = Iap();
+  final Ads ads = Ads();
+  Skin get skin => skinById(progress.skin);
+
+  /// Last campaign level opened (the home map centres on it).
   int currentLevel = 0;
 
-  Component? _scene;
+  Screen? _scene;
+  Screen? get scene => _scene;
 
   @override
   Color backgroundColor() => Palette.skyBottom;
@@ -57,13 +69,18 @@ class WiggleGame extends FlameGame {
     sprites = await SpriteAtlas.load();
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
-    showTitle();
+    applySettings();
+    showHome();
     installBridge(() {
       final g = gameScene;
       return jsonEncode({
-        'scene': g == null ? 'title' : 'game',
+        'scene': _scene?.id,
+        'totalStars': progress.totalStars,
+        'unlocked': progress.unlocked,
         if (g != null) ...{
           'level': g.index,
+          'zen': g.zen,
+          'paused': g.paused,
           'phase': g.run.phase.name,
           'stars': g.run.starsCollected,
           'dist': g.run.dist,
@@ -75,17 +92,63 @@ class WiggleGame extends FlameGame {
     }, (i) {
       currentLevel = i;
       startGame(i);
+    }, (cmd) {
+      // play-test driver commands (web build only): complete:N, home, gallery, zen, skins, settings
+      final parts = cmd.split(':');
+      switch (parts[0]) {
+        case 'complete':
+          for (var i = 0; i < int.parse(parts[1]); i++) {
+            progress.complete(i, i % 5 == 0 ? 1 : i % 3 == 0 ? 2 : 3);
+          }
+        case 'home':
+          showHome();
+        case 'gallery':
+          showGallery();
+        case 'zen':
+          showZen();
+        case 'skins':
+          showSkins();
+        case 'settings':
+          showSettings();
+        case 'solve': // closes the route on the open level (driver shortcut)
+          gameScene?.board.applySolution();
+        case 'zenplay':
+          startGame(int.parse(parts[1]), zen: true);
+      }
     });
   }
 
-  void _show(Component scene) {
+  void _show(Screen scene) {
     _scene?.removeFromParent();
     _scene = scene;
     world.add(scene);
   }
 
-  void showTitle() => _show(TitleScene());
-  void startGame([int? index]) => _show(GameScene(index: index ?? currentLevel));
+  void showHome({int? focus}) => _show(HomeScene(focus: focus));
+  void showGallery() => _show(GalleryScene());
+  void showZen() => _show(ZenScene());
+  void showSkins() => _show(SkinsScene());
+  void showSettings() => _show(SettingsScene());
+  void startGame(int index, {bool zen = false}) {
+    if (!zen) currentLevel = index;
+    _show(GameScene(index: index, zen: zen));
+  }
+
+  /// Haptics respect the player's setting.
+  void haptic(Future<void> Function() fn) {
+    if (progress.haptics) fn();
+  }
+
+  void applySettings() => lowFx = progress.reduceFx;
+
+  /// Persistence arrives in F-7; every caller already marks the save points.
+  void saveProgress() {}
+
+  /// Android back: the current screen decides (false = let the system handle it).
+  bool handleBack() => _scene?.onBack() ?? false;
+
+  /// App went to the background: pause a running level.
+  void onAppHidden() => gameScene?.pause();
 
   GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
 
@@ -96,10 +159,12 @@ class WiggleGame extends FlameGame {
   }
 
   void pointerDown(int pointer, Offset screen, Duration ts) =>
-      gameScene?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+      _scene?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerMove(int pointer, Offset screen, Duration ts) =>
+      _scene?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerUp(int pointer, Offset screen, Duration ts) =>
-      gameScene?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
-  void pointerCancel(int pointer) => gameScene?.pointerCancel(pointer);
+      _scene?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerCancel(int pointer) => _scene?.pointerCancel(pointer);
 
   @override
   void onGameResize(Vector2 size) {

@@ -65,6 +65,24 @@ abstract final class Palette {
   static const nextLip = Color(0xFF22A873);
   static const hudBtn = Color(0xFFFFFFFF);
   static const hudBtnLip = Color(0xFFC9D8EE);
+
+  // F-6 menus
+  static const node = Color(0xFFFFFFFF);
+  static const nodeDone = Color(0xFF3FD69B);
+  static const nodeDoneLip = Color(0xFF22A873);
+  static const nodeLocked = Color(0xFFCFC7EE);
+  static const nodeLockedLip = Color(0xFFA79CD8);
+  static const road = Color(0xFFFFF3DD);
+  static const roadLip = Color(0xFFE4C9A2);
+  static const card = Color(0xFFFFFFFF);
+  static const cardLip = Color(0xFFD3DDF0);
+  static const canvasPaper = Color(0xFFFBF6EC);
+  static const ghost = Color(0xFFDCD4C6);
+  static const paper = Color(0xFFF3EDE2);
+  static const paperSun = Color(0xFFECE3D3);
+  static const zenInk = Color(0xFF2C3440);
+  static const zenAccent = Color(0xFFD9714F);
+  static const overlay = Color(0x99233046);
 }
 
 abstract final class Fonts {

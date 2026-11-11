@@ -20,8 +20,30 @@ class WiggleApp extends StatefulWidget {
   State<WiggleApp> createState() => _WiggleAppState();
 }
 
-class _WiggleAppState extends State<WiggleApp> {
+class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
   final WiggleGame game = WiggleGame();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // backgrounding mid-run pauses the level
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) game.onAppHidden();
+  }
+
+  // Android back button / gesture: the current screen decides
+  @override
+  Future<bool> didPopRoute() async => game.handleBack();
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +54,7 @@ class _WiggleAppState extends State<WiggleApp> {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (e) => game.pointerDown(e.pointer, e.localPosition, e.timeStamp),
+        onPointerMove: (e) => game.pointerMove(e.pointer, e.localPosition, e.timeStamp),
         onPointerUp: (e) => game.pointerUp(e.pointer, e.localPosition, e.timeStamp),
         onPointerCancel: (e) => game.pointerCancel(e.pointer),
         child: GameWidget<WiggleGame>(game: game),

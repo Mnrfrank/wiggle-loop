@@ -60,7 +60,15 @@ class CandyButton {
       RRect.fromLTRBR(-w / 2 + h * 0.3, top + h * 0.12, w / 2 - h * 0.3, top + h * 0.3, Radius.circular(h * 0.1)),
       Paint()..color = Palette.white.withValues(alpha: 0.28),
     );
-    if (icon != null) {
+    if (icon != null && label.isNotEmpty) {
+      // icon + label side by side (nav buttons)
+      final total = h * 0.5 + 16 + _text.width;
+      canvas.save();
+      canvas.translate(-total / 2 + h * 0.25, top + h / 2);
+      icon!(canvas, h * 0.5, textColor);
+      canvas.restore();
+      _text.paint(canvas, Offset(-total / 2 + h * 0.5 + 16, top + h / 2 - _text.height / 2));
+    } else if (icon != null) {
       canvas.save();
       canvas.translate(0, top + h / 2);
       icon!(canvas, h * 0.5, textColor);

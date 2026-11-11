@@ -1,0 +1,260 @@
+// ===== F-6: UI KIT =====
+// Screen base class (raw pointers with design coords), an inertial scroller
+// that tells taps from drags, vector icons (fonts carry no symbol glyphs),
+// candy cards and the painting renderer used by the gallery and banners.
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+
+import '../game/wiggle_game.dart';
+import '../levels/generator.dart' show pictureMapper;
+import 'theme.dart';
+
+/// Draws with a callback at a given priority (children render after their
+/// parent, so a screen paints its content in a layer above its backdrop).
+class PaintLayer extends Component {
+  PaintLayer(this.painter, {super.priority = 1});
+  final void Function(Canvas canvas) painter;
+  @override
+  void render(Canvas canvas) => painter(canvas);
+}
+
+/// A full-screen scene that receives raw pointer events in design space.
+abstract class Screen extends PositionComponent with HasGameReference<WiggleGame> {
+  Screen() : super(size: Vector2(kDesignW, kDesignH));
+
+  /// Stable name for play-test drivers (runtimeType is minified in release).
+  String get id;
+  void pointerDown(int pointer, Offset p, double ts) {}
+  void pointerMove(int pointer, Offset p, double ts) {}
+  void pointerUp(int pointer, Offset p, double ts) {}
+  void pointerCancel(int pointer) {}
+
+  /// System back (Android back button / gesture).
+  bool onBack() => false;
+}
+
+/// Vertical drag scrolling with inertia; [tapAt] reports a press that never
+/// turned into a drag. Offsets grow as the content moves up.
+class Scroller {
+  Scroller({this.min = 0, this.max = 0});
+  double min, max;
+  double offset = 0, _vel = 0;
+  double? _lastY;
+  double _startY = 0, _lastT = 0;
+  bool dragging = false;
+  int? _pointer;
+  Offset? _downAt;
+
+  void down(int pointer, Offset p, double ts) {
+    if (_pointer != null) return;
+    _pointer = pointer;
+    _downAt = p;
+    _lastY = p.dy;
+    _startY = p.dy;
+    _lastT = ts;
+    _vel = 0;
+    dragging = false;
+  }
+
+  void move(int pointer, Offset p, double ts) {
+    if (pointer != _pointer || _lastY == null) return;
+    if (!dragging && (p.dy - _startY).abs() > 24) dragging = true;
+    if (dragging) {
+      final dy = p.dy - _lastY!;
+      offset = (offset - dy).clamp(min - 120, max + 120);
+      final dt = math.max(1.0, ts - _lastT);
+      _vel = -dy / dt * 1000 * 0.8 + _vel * 0.2;
+    }
+    _lastY = p.dy;
+    _lastT = ts;
+  }
+
+  /// Returns the press point if this was a tap (not a drag), else null.
+  Offset? up(int pointer, Offset p) {
+    if (pointer != _pointer) return null;
+    _pointer = null;
+    final tap = dragging ? null : _downAt;
+    _lastY = null;
+    return tap;
+  }
+
+  void cancel(int pointer) {
+    if (pointer == _pointer) {
+      _pointer = null;
+      _lastY = null;
+    }
+  }
+
+  void update(double dt) {
+    if (_pointer != null) return;
+    offset += _vel * dt;
+    _vel *= math.pow(0.04, dt).toDouble();
+    if (_vel.abs() < 5) _vel = 0;
+    // spring back inside the bounds
+    if (offset < min) offset += (min - offset) * math.min(1, dt * 12);
+    if (offset > max) offset += (max - offset) * math.min(1, dt * 12);
+  }
+
+  void jumpTo(double v) {
+    offset = v.clamp(min, max);
+    _vel = 0;
+  }
+}
+
+// ---- candy shapes -------------------------------------------------------------
+void candyCard(Canvas c, Rect r, {Color face = Palette.card, Color lip = Palette.cardLip, double radius = 40, double depth = 12}) {
+  final rr = RRect.fromRectAndRadius(r, Radius.circular(radius));
+  c.drawRRect(rr.shift(Offset(0, depth)), Paint()..color = lip);
+  c.drawRRect(rr, Paint()..color = face);
+}
+
+void candyCircle(Canvas c, Offset o, double r, Color face, Color lip, {double depth = 10}) {
+  c.drawCircle(o.translate(0, depth), r, Paint()..color = lip);
+  c.drawCircle(o, r, Paint()..color = face);
+  c.drawOval(Rect.fromCenter(center: o.translate(-r * 0.15, -r * 0.45), width: r * 0.9, height: r * 0.32),
+      Paint()..color = Palette.white.withValues(alpha: 0.32));
+}
+
+Paint _stroke(Color c, double w) => Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeWidth = w
+  ..strokeCap = StrokeCap.round
+  ..strokeJoin = StrokeJoin.round
+  ..color = c;
+
+/// Vector icons, centred on the origin, [s] = icon size.
+abstract final class Icons2 {
+  static void lock(Canvas c, double s, Color color) {
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, s * 0.12), width: s * 0.62, height: s * 0.48),
+        Radius.circular(s * 0.1)), Paint()..color = color);
+    c.drawArc(Rect.fromCircle(center: Offset(0, -s * 0.12), radius: s * 0.2), math.pi, math.pi, false, _stroke(color, s * 0.1));
+  }
+
+  static void play(Canvas c, double s, Color color) {
+    c.drawPath(
+        Path()
+          ..moveTo(-s * 0.22, -s * 0.3)
+          ..lineTo(s * 0.32, 0)
+          ..lineTo(-s * 0.22, s * 0.3)
+          ..close(),
+        Paint()..color = color);
+  }
+
+  static void pause(Canvas c, double s, Color color) {
+    final p = Paint()..color = color;
+    for (final x in [-s * 0.16, s * 0.16]) {
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(x, 0), width: s * 0.17, height: s * 0.56),
+          Radius.circular(s * 0.06)), p);
+    }
+  }
+
+  static void gallery(Canvas c, double s, Color color) {
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: s * 0.78, height: s * 0.62),
+        Radius.circular(s * 0.08)), _stroke(color, s * 0.08));
+    c.drawPath(
+        Path()
+          ..moveTo(-s * 0.28, s * 0.2)
+          ..lineTo(-s * 0.06, -s * 0.06)
+          ..lineTo(s * 0.08, s * 0.08)
+          ..lineTo(s * 0.18, -s * 0.02)
+          ..lineTo(s * 0.3, s * 0.2),
+        _stroke(color, s * 0.07));
+    c.drawCircle(Offset(s * 0.17, -s * 0.15), s * 0.06, Paint()..color = color);
+  }
+
+  static void zen(Canvas c, double s, Color color) {
+    // a calm leaf
+    final p = Path()
+      ..moveTo(0, s * 0.36)
+      ..quadraticBezierTo(-s * 0.42, 0, 0, -s * 0.36)
+      ..quadraticBezierTo(s * 0.42, 0, 0, s * 0.36);
+    c.drawPath(p, _stroke(color, s * 0.08));
+    c.drawLine(Offset(0, s * 0.36), Offset(0, -s * 0.2), _stroke(color, s * 0.06));
+  }
+
+  static void skins(Canvas c, double s, Color color) {
+    // a little wiggle snake
+    final p = Path()..moveTo(-s * 0.34, s * 0.16);
+    p.cubicTo(-s * 0.2, -s * 0.2, 0, s * 0.3, s * 0.12, -s * 0.06);
+    c.drawPath(p, _stroke(color, s * 0.13));
+    c.drawCircle(Offset(s * 0.2, -s * 0.16), s * 0.13, Paint()..color = color);
+  }
+
+  static void gear(Canvas c, double s, Color color) {
+    final p = Paint()..color = color;
+    for (var i = 0; i < 8; i++) {
+      c.save();
+      c.rotate(i * math.pi / 4);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, -s * 0.3), width: s * 0.16, height: s * 0.18),
+          Radius.circular(s * 0.04)), p);
+      c.restore();
+    }
+    c.drawCircle(Offset.zero, s * 0.27, p);
+    c.drawCircle(Offset.zero, s * 0.1, Paint()..color = Palette.white);
+  }
+
+  static void home(Canvas c, double s, Color color) {
+    final p = Path()
+      ..moveTo(-s * 0.34, -s * 0.02)
+      ..lineTo(0, -s * 0.34)
+      ..lineTo(s * 0.34, -s * 0.02);
+    c.drawPath(p, _stroke(color, s * 0.09));
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(-s * 0.24, -s * 0.06, s * 0.24, s * 0.32), Radius.circular(s * 0.05)),
+        _stroke(color, s * 0.09));
+  }
+
+  static void check(Canvas c, double s, Color color) {
+    c.drawPath(
+        Path()
+          ..moveTo(-s * 0.26, 0)
+          ..lineTo(-s * 0.06, s * 0.2)
+          ..lineTo(s * 0.28, -s * 0.2),
+        _stroke(color, s * 0.13));
+  }
+}
+
+// ---- paintings ------------------------------------------------------------------
+/// Draws a chapter painting into [r]: the whole outline as a pale ghost, then
+/// the first [fraction] of its length in [color] (one fragment per completed
+/// level). Uses the same 'fit' mapping family as the finale ghosts.
+void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction, Color color,
+    {Color ghost = Palette.ghost, double width = 0.045}) {
+  final map = pictureMapper(pts, 'fit');
+  Offset at((double, double) p) {
+    final (u, v) = map(p);
+    return Offset(r.left + u * r.width, r.top + v * r.height);
+  }
+
+  final segs = <(Offset, Offset)>[];
+  var total = 0.0;
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1], b = pts[i];
+    if (a == null || b == null) continue;
+    final s = (at(a), at(b));
+    segs.add(s);
+    total += (s.$2 - s.$1).distance;
+  }
+  final w = r.shortestSide * width;
+  final g = _stroke(ghost, w);
+  for (final (a, b) in segs) {
+    c.drawLine(a, b, g);
+  }
+  if (fraction <= 0) return;
+  var left = total * fraction.clamp(0.0, 1.0);
+  final halo = _stroke(color.withValues(alpha: 0.3), w * 2.2);
+  final ink = _stroke(color, w * 1.25);
+  final path = Path();
+  for (final (a, b) in segs) {
+    if (left <= 0) break;
+    final len = (b - a).distance;
+    final end = len <= left ? b : Offset.lerp(a, b, left / len)!;
+    path
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(end.dx, end.dy);
+    left -= len;
+  }
+  c.drawPath(path, halo);
+  c.drawPath(path, ink);
+}
