@@ -25,7 +25,10 @@ class Tile {
 
   bool get fixed => def.fixed;
   bool get canRotate => type.rotatable && !def.fixed;
-  List<int> get edges => edgesOf(type, turns);
+
+  /// F-8 open ends: the den's and exit's open sides (null for every other tile).
+  List<int>? ports;
+  List<int> get edges => ports ?? edgesOf(type, turns);
   bool get onRoute => def.solvedRot != null;
 }
 
@@ -40,15 +43,18 @@ class Joint {
 enum RotateResult { rotated, blocked, locked }
 
 class BoardState {
-  BoardState(this.level)
+  /// [classicEnds]: the v1 single-edge den/exit (only for the web-parity tests).
+  BoardState(this.level, {this.classicEnds = false})
       : tiles = [
           for (var y = 0; y < level.grid; y++)
             [for (var x = 0; x < level.grid; x++) Tile(level.rows[y][x], x, y)],
         ] {
+    if (!classicEnds) _openEnds();
     recompute(0);
   }
 
   final LevelDef level;
+  final bool classicEnds;
   final List<List<Tile>> tiles;
 
   /// Tiles under the snake's body (F-3). They never rotate (occupied lock).
@@ -71,6 +77,67 @@ class BoardState {
       }
     }
     return null;
+  }
+
+  // ===== F-8: OPEN ENDS =====
+  /// The den and the exit open toward every neighbour the player can turn
+  /// (not rocks, fixed pieces or crosses, never off the board), plus their
+  /// original route side. So the snake may leave and arrive by any built side.
+  /// A neighbour already facing the den at load is turned away (deterministic),
+  /// so the snake never sets off before the first tap.
+  void _openEnds() {
+    for (final t in [den, exit]) {
+      // never toward a route tee/cross: a shortcut tee always opens 3 sides, so
+      // it would be forced to face the end and cut the 3-star route short. A
+      // decoy cross always faces back: fine at the exit, but at the den it
+      // would start the snake before the first tap.
+      bool opens(Tile? n) =>
+          n != null &&
+          n.canRotate &&
+          !(n.onRoute && (n.type == TileType.tee || n.type == TileType.cross)) &&
+          (n.type != TileType.cross || t == exit);
+      var p = edgesOf(t.type, t.turns);
+      for (var d = 0; d < 4; d++) {
+        if (opens(_nb(t, d))) p[d] = 1;
+      }
+      // at least two ways in/out: loosen what hems the end in, mildest first —
+      // a rock becomes a loose piece, a decoy cross by the den a tee, a
+      // pre-locked track unlocks. (Portals and one-way tracks are never touched.)
+      for (final pass in const [0, 1, 2]) {
+        for (var d = 0; d < 4 && p.reduce((a, b) => a + b) < 2; d++) {
+          final n = _nb(t, d);
+          if (n == null || p[d] == 1) continue;
+          final def = n.def;
+          CellDef? loose;
+          if (pass == 0 && n.type == TileType.rock) {
+            loose = CellDef(type: TileType.corner, scramble: (n.x + n.y) % 4);
+          } else if (pass == 1 && n.type == TileType.cross && !n.onRoute && !def.fixed) {
+            loose = CellDef(type: TileType.tee, scramble: n.turns);
+          } else if (pass == 2 && def.fixed && n.type.rotatable && def.oneWayDir == null && def.gateId == 0) {
+            loose = CellDef(type: n.type, scramble: n.turns, solvedRot: def.solvedRot, star: def.star,
+                keyId: def.keyId, rest: def.rest, variant: def.variant);
+          }
+          if (loose == null) continue;
+          tiles[n.y][n.x] = Tile(loose, n.x, n.y);
+          p[d] = 1;
+        }
+      }
+      t.ports = p;
+    }
+    final base = edgesOf(den.type, den.turns);
+    for (var d = 0; d < 4; d++) {
+      final n = _nb(den, d);
+      if (den.ports![d] == 0 || n == null || base[d] == 1) continue;
+      while (n.edges[Dir.opposite(d)] == 1) {
+        n.turns += 1;
+        n.from = n.turns.toDouble();
+      }
+    }
+  }
+
+  Tile? _nb(Tile t, int d) {
+    final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+    return (nx < 0 || ny < 0 || nx >= grid || ny >= grid) ? null : tiles[ny][nx];
   }
 
   /// Rotates [t] by [dir] quarter turns (+ clockwise). Fixed pieces and

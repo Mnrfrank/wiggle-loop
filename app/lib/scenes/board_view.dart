@@ -22,6 +22,7 @@ import '../ui/theme.dart';
 const double kBoardX = 60, kBoardY = 560, kBoardPx = 960;
 const double kRotMs = 120; // rotation snap
 const double kShakeMs = 260;
+const double kIgniteMs = 620; // F-8: ignition wave den -> exit (was 1300 ms, felt slow)
 
 class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   BoardView(this.board) : super(position: Vector2(kBoardX, kBoardY), size: Vector2.all(kBoardPx));
@@ -492,7 +493,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.drawPath(path, st..strokeWidth = T * 0.06..color = Palette.white.withValues(alpha: 0.6));
     if (r.phase == RunPhase.escaped && escapedAt >= 0) {
       // ignition WAVE: gold sweeps den -> exit along the painted route
-      final k = (nowMs - escapedAt) / 1300;
+      final k = (nowMs - escapedAt) / kIgniteMs;
       final w = r.total * (1 - math.pow(1 - math.min(1, k), 3));
       if (w > 0) {
         final ig = _routePath(w, T);
@@ -513,6 +514,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final r = run;
     if (r == null || (r.phase != RunPhase.run && r.phase != RunPhase.failed)) return;
     final head = _head();
+    // F-8: past the flag's centre the body is swallowed (nothing leaves the board)
+    final sink = r.segs.isNotEmpty && r.segs.last.t.type == TileType.exit ? r.total : double.infinity;
+    final gulp = head > sink ? (1 - (head - sink) / 0.5).clamp(0.0, 1.0) : 1.0;
     const n = 30;
     final body = Paint()..color = game.skin.body;
     final shade = Paint()..color = Palette.snakeShade;
@@ -521,6 +525,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     for (var i = n; i >= 0; i--) {
       final d = head - kBodyLen * i / n;
       if (d < 0) continue; // still in the burrow: nothing lingers in the den
+      if (d > sink) continue; // already inside the flag
       final p = _pt(d, T);
       final q = _pt(d + 0.03, T), b = _pt(d - 0.03, T);
       final tan = q - b, tl = tan.distance == 0 ? 1.0 : tan.distance;
@@ -541,7 +546,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final hp = _pt(head, T), hb = _pt(head - 0.05, T);
     final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
     final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
-    final hr = T * 0.17;
+    if (gulp <= 0) return;
+    final hr = T * 0.17 * gulp;
     canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
     if (game.sprites != null) {
       game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: game.skin.head);
@@ -695,10 +701,23 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   void _track(Canvas canvas, Tile t, double T, bool lit, double solvedPulse) {
+    final ports = t.ports;
+    if (ports == null) return _pipe(canvas, t, T, lit, solvedPulse, renderTurns(t) * math.pi / 2);
+    // F-8 open ends: one stub per open side; a side glows once it is joined
+    final base = t.type == TileType.den ? Dir.e : Dir.w;
+    for (var d = 0; d < 4; d++) {
+      if (ports[d] == 0) continue;
+      final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+      final nb = board.at(nx, ny);
+      final joined = lit && board.connected.contains(nb) && nb.edges[Dir.opposite(d)] == 1;
+      _pipe(canvas, t, T, joined, solvedPulse, (d - base) * math.pi / 2);
+    }
+  }
+
+  void _pipe(Canvas canvas, Tile t, double T, bool lit, double solvedPulse, double angle) {
     final h = T / 2;
     final sinceShake = nowMs - t.shakeAt;
     final shake = sinceShake < kShakeMs ? math.sin(sinceShake / 18) * T * 0.04 * (1 - sinceShake / kShakeMs) : 0.0;
-    final angle = renderTurns(t) * math.pi / 2;
     final w = T * 0.27;
     final sp = game.sprites;
     if (sp != null) {
@@ -783,7 +802,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void _markers(Canvas canvas, Tile t, double T) {
     final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
     final r = run;
-    if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T);
+    if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T, armed: (r?.armMs ?? 0) > 0);
     final sp = game.sprites;
     if (sp != null && t.def.star && !(r?.starCollected(t) ?? false)) {
       final bob = math.sin(nowMs / 420 + t.x + t.y) * T * 0.025;
@@ -807,8 +826,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (t.def.oneWayDir != null) _chevrons(canvas, o, T, t.def.oneWayDir!);
   }
 
-  void _snakePeek(Canvas c, Offset o, double T) {
-    final bob = math.sin(nowMs / 500) * T * 0.02;
+  void _snakePeek(Canvas c, Offset o, double T, {bool armed = false}) {
+    // armed (a side just joined): a quick eager bounce before it sets off
+    final bob = armed ? -math.sin(nowMs / 55).abs() * T * 0.06 : math.sin(nowMs / 500) * T * 0.02;
     final head = o.translate(0, T * 0.02 + bob);
     c.drawCircle(head.translate(0, T * 0.03), T * 0.17, Paint()..color = Palette.snakeShade.withValues(alpha: 0.6));
     if (game.sprites != null) {

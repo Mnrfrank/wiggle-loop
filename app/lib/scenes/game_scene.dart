@@ -586,7 +586,7 @@ class _Hud extends Component {
           }
         }
       case RunPhase.escaped:
-        final age = v.nowMs - v.escapedAt - 500;
+        final age = v.nowMs - v.escapedAt - 300; // card follows the quicker ignition wave
         if (age > 0) {
           if (s.zen) {
             _card(canvas, age, (c) {

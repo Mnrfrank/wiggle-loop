@@ -13,6 +13,9 @@ import 'edges.dart';
 const double kGraceMs = 1500; // grace bump at a dead edge (never break)
 const double kRestMs = 6000; // snake coils on a rest pad; tap it to resume early
 const double kBodyLen = 2.1; // tiles
+// F-8: with open ends, a piece being tapped round beside the den often faces it
+// for a moment; the snake only sets off once a side has stayed joined this long
+const double kArmMs = 650;
 const double kArcLen = math.pi / 4; // quarter arc through a tile, in tiles
 
 enum RunPhase { build, run, escaped, failed }
@@ -62,6 +65,7 @@ class SnakeRun {
   /// then strolls at a fixed 3 tiles/s (no pressure, no stars, no unlocks).
   final bool zen;
   double _solvedMs = 0;
+  double armMs = 0; // how long a den side has been joined (live start wind-up)
   double tilesPerSec;
   RunPhase phase = RunPhase.build;
   final List<Seg> segs = [];
@@ -124,6 +128,7 @@ class SnakeRun {
 
   int _chooseExit(Tile t, int entry) {
     final e = t.edges;
+    if (t.type == TileType.exit && !board.classicEnds) return -2; // F-8: sink into the flag
     if (t.type == TileType.portal) {
       if (entry == -1) {
         for (var d = 0; d < 4; d++) {
@@ -198,7 +203,9 @@ class SnakeRun {
     if (slowmoMs > 0) f *= 0.5;
     f *= math.min(1, 0.55 + 0.45 * dist); // emerge gently from the burrow
     final last = segs.isEmpty ? null : segs.last;
-    if (last != null && last.t.type == TileType.exit && dist > total - 1) f *= 1.25; // exit whip
+    if (last != null && last.t.type == TileType.exit && dist > total - 1) {
+      f *= dist > total ? 2.4 : 1.25; // exit whip, then a quick gulp into the flag
+    }
     return f;
   }
 
@@ -208,7 +215,10 @@ class SnakeRun {
         _solvedMs = board.solved ? _solvedMs + stepMs : 0;
         if (_solvedMs >= 400) start(); // a beat after the route closes
       } else if (denConnected()) {
-        start();
+        armMs += stepMs;
+        if (armMs >= kArmMs || board.classicEnds) start();
+      } else {
+        armMs = 0;
       }
       return;
     }
@@ -242,7 +252,7 @@ class SnakeRun {
     while (dist >= total) {
       final last = segs.last;
       if (last.t.type == TileType.exit) {
-        if (dist >= total + kBodyLen + 0.3) {
+        if (dist >= total + kBodyLen + (board.classicEnds ? 0.3 : 0)) {
           phase = RunPhase.escaped;
           board.occupied.clear();
           events.add(Escaped());
@@ -341,6 +351,7 @@ class SnakeRun {
     if (segs.isEmpty) return (board.den.x + 0.5, board.den.y + 0.5);
     if (d <= 0) return (segs[0].t.x + 0.5, segs[0].t.y + 0.5);
     if (d >= total) {
+      if (segs.last.exit == -2) return (endX, endY); // swallowed by the flag / portal
       final over = d - total;
       return (endX + Dir.dx[runoffDir] * over, endY + Dir.dy[runoffDir] * over);
     }
