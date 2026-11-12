@@ -546,9 +546,17 @@ class LevelTable {
   final Paintings paintings;
   final Map<int, LevelDef> _cache = {};
 
+  LevelDef level(int index) => _cache[index] ??= _generate(index);
+
   bool isCached(int index) => _cache.containsKey(index);
 
-  LevelDef level(int index) => _cache[index] ??= _generate(index);
+  /// Stores a level generated elsewhere (a background isolate): the same pure
+  /// function of the index, so the result is identical.
+  void store(int index, LevelDef def) => _cache[index] ??= def;
+
+  /// Generates campaign level [index] from [paintings] alone (no table state),
+  /// so it can run on a background isolate.
+  static LevelDef generateIn(Paintings paintings, int index) => LevelTable(paintings)._generate(index);
 
   LevelDef _generate(int index) {
     final chapter = index ~/ kLevelsPerChapter, li = index % kLevelsPerChapter;

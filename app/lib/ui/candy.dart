@@ -12,6 +12,18 @@ TextPainter textPainter(String text, TextStyle style, {double? maxWidth}) => Tex
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: maxWidth ?? double.infinity);
 
+/// Text drawn every frame (badges, counters, toasts, menu rows): laid out once
+/// and reused — a fresh TextPainter layout per frame is one of the costliest
+/// things a Flutter frame can do.
+final Map<(String, TextStyle, double?), TextPainter> _textCache = {};
+TextPainter cachedText(String text, TextStyle style, {double? maxWidth}) {
+  final key = (text, style, maxWidth);
+  final hit = _textCache[key];
+  if (hit != null) return hit;
+  if (_textCache.length > 400) _textCache.clear();
+  return _textCache[key] = textPainter(text, style, maxWidth: maxWidth);
+}
+
 /// A tappable candy pill. Fires on release inside its rect (menus/HUD).
 class CandyButton {
   CandyButton({

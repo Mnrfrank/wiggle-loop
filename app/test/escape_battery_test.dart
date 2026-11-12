@@ -105,19 +105,7 @@ void main() {
     final table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
     final b = BoardState(table.level(0));
-    final want = routeTurns(b, {for (var k = 0; k < b.level.meta!.detours.length; k++) k});
-    final first = b.level.meta!.path[1]; // the den's route neighbour: its tap sets the snake off
-    int last(Tile t) => t.x == first.x && t.y == first.y ? 1 : 0;
-    final order = want.keys.toList()..sort((a, c) => last(a) - last(c));
-    final steps = <Map<String, Object>>[];
-    for (final t in order) {
-      var k = 0;
-      while (k < 4 && !sameEdges(t.type, t.turns + k, want[t]!)) {
-        k++;
-      }
-      if (k == 0 || k == 4) continue;
-      steps.add({'x': t.x, 'y': t.y, if (k == 3) 'hold': true, if (k != 3) 'taps': k});
-    }
+    final steps = tapPlan(b, 3);
     final plan = {'grid': b.grid, 'steps': steps};
     final f = File('test/fixtures/playtest_level1.json');
     if (Platform.environment['WIGGLE_PIN_PLAYTEST'] == '1') f.writeAsStringSync(const JsonEncoder.withIndent(' ').convert(plan));

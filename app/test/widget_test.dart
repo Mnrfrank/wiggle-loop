@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
+import 'package:wiggle_loop/levels/generator.dart';
 import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
@@ -401,6 +404,41 @@ void main() {
     s2.pointerDown(7, p, 5000);
     s2.pointerUp(7, p, 5600);
     expect(t.turns, before - 1);
+  });
+
+  test('a level generated on a background isolate is identical to one made on demand', () async {
+    final table = LevelTable(LevelTable.parsePaintings(
+        jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
+    final paintings = table.paintings;
+    for (final i in [24, 26]) {
+      final bg = await Isolate.run(() => LevelTable.generateIn(paintings, i));
+      expect(bg.canonical(), table.level(i).canonical());
+    }
+  });
+
+  testWithGame<WiggleGame>('zen page: the home button goes home, back/swipe right return to the gallery', WiggleGame.new,
+      (game) async {
+    await game.ready();
+    Future<void> open() async {
+      game.showZen();
+      await game.ready();
+      expect(game.scene, isA<ZenScene>());
+    }
+
+    await open();
+    final zen = game.scene as ZenScene;
+    zen.pointerDown(1, const Offset(100, 150), 0); // the title-bar home button
+    zen.pointerUp(1, const Offset(100, 150), 0.05);
+    await game.ready();
+    expect(game.scene, isA<HomeScene>());
+    await open();
+    expect(game.scene!.onBack(), isTrue); // system back
+    await game.ready();
+    expect(game.scene, isA<GalleryScene>());
+    await open();
+    (game.scene as ZenScene).swipeRight();
+    await game.ready();
+    expect(game.scene, isA<GalleryScene>());
   });
 
   testWithGame<WiggleGame>('zen: the snake waits for the closed route and awards nothing', WiggleGame.new, (game) async {

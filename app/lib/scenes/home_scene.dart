@@ -57,6 +57,8 @@ class HomeScene extends Screen {
     _scroll.max = nodeContentY(kLevelCount - 1) - 900;
     _scroll.jumpTo(nodeContentY(focus ?? p.nextLevel) - 560);
     final next = p.nextLevel;
+    game.prefetchLevel(next);
+    game.prefetchAround(next);
     _buttons = [
       CandyButton(
           id: 'play',

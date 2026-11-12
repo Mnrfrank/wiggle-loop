@@ -16,6 +16,7 @@ import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
 import '../ui/candy.dart';
+import '../ui/kit.dart' show BakedLayer;
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
 
@@ -23,7 +24,7 @@ import '../ui/theme.dart';
 const double kBoardX = 60, kBoardY = 560, kBoardPx = 960;
 const double kRotMs = 120; // rotation snap
 const double kShakeMs = 260;
-const double kIgniteMs = 620;
+const double kIgniteMs = 620; // F-8: ignition wave den -> exit (was 1300 ms, felt slow)
 
 /// F-13: the boss race drawn on the tray rim (state set by the game scene).
 class RivalRace {
@@ -32,7 +33,7 @@ class RivalRace {
   double frac = 0; // share of the lap done
   bool won = false; // the Beetle crossed the line first
   bool lost = false; // the snake escaped first
-} // F-8: ignition wave den -> exit (was 1300 ms, felt slow)
+}
 
 class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   BoardView(this.board) : super(position: Vector2(kBoardX, kBoardY), size: Vector2.all(kBoardPx));
@@ -100,7 +101,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       ));
     }
   }
-  Picture? _static;
+  final BakedLayer _static = BakedLayer(); // tray, slabs, burrow, flag, obstacles
   double get tile => kBoardPx / board.grid;
 
   /// Sparks spawned at freshly matched joints.
@@ -110,7 +111,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void setBoard(BoardState b, SnakeRun r) {
     board = b;
     run = r;
-    _static = null;
+    _static.invalidate();
     _sparks.clear();
     _clearedAt.clear();
     flyers.clear();
@@ -125,7 +126,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     closeCallAt = -1e9;
   }
 
-  /// Reacts to the snake's logic events (visuals only; audio arrives in F-7).
+  /// Reacts to the snake's logic events (visuals only; the scene plays audio).
   void onRunEvent(RunEvent e) {
     final T = tile;
     switch (e) {
@@ -195,9 +196,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   // ---- static layer ---------------------------------------------------------
-  Picture _bake() {
-    final rec = PictureRecorder();
-    final c = Canvas(rec);
+  void _bake(Canvas c) {
     final T = tile;
     // tray: candy lavender with a chunky lip
     final tray = RRect.fromLTRBR(-24, -24, kBoardPx + 24, kBoardPx + 24, const Radius.circular(48));
@@ -207,7 +206,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (sp != null) {
       _bakeSprites(c, sp, T);
       _ghost(c);
-      return rec.endRecording();
+      return;
     }
     for (final row in board.tiles) {
       for (final t in row) {
@@ -247,7 +246,6 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         }
       }
     }
-    return rec.endRecording();
   }
 
   /// Static layer from the Blender atlas: slabs, burrow, flag, portals, pads,
@@ -449,15 +447,14 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void _badge(Canvas c, Offset o, double T, String text, Color color) {
     c.drawCircle(o, T * 0.11, Paint()..color = Palette.white);
     c.drawCircle(o, T * 0.09, Paint()..color = color);
-    final tp = textPainter(text, Fonts.body(T * 0.13, color: Palette.white, weight: 900));
+    final tp = cachedText(text, Fonts.body(T * 0.13, color: Palette.white, weight: 900));
     tp.paint(c, o - Offset(tp.width / 2, tp.height / 2));
   }
 
   // ---- per frame ------------------------------------------------------------
   @override
   void render(Canvas canvas) {
-    _static ??= _bake();
-    canvas.drawPicture(_static!);
+    _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), game.pixelScale, _bake);
     final T = tile;
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
     for (final row in board.tiles) {
@@ -467,6 +464,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _track(canvas, t, T, board.connected.contains(t), solvedPulse);
       }
     }
+    _batch?.flush(canvas); // every candy pipe in one draw call
     _pops(canvas, T);
     canvas.save();
     canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
@@ -509,29 +507,32 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     return Offset(x * T, y * T);
   }
 
-  /// Route from 0 to [dEnd] (pen lifts across the wormhole).
-  Path _routePath(double dEnd, double T) {
-    final p = Path();
-    var prev = _pt(0, T);
-    p.moveTo(prev.dx, prev.dy);
-    const step = 1 / 8;
-    for (double d = step; d <= dEnd + step - 0.001; d += step) {
-      final q = _pt(math.min(d, dEnd), T);
-      if ((q - prev).distance > T * 1.2) {
-        p.moveTo(q.dx, q.dy);
-      } else {
-        p.lineTo(q.dx, q.dy);
-      }
-      prev = q;
+  /// Route from 0 to [dEnd] (pen lifts across the wormhole). Built
+  /// incrementally: samples every 1/8 tile are committed once (the route behind
+  /// the head never changes), so a frame only copies the path and adds the tip.
+  Path _routePath(_RoutePath c, double dEnd, double T) {
+    final r = run!;
+    // a new run, a resize, or the head stepping back (snapped onto a rest pad): rebuild
+    if (!identical(c.run, r) || c.tile != T || c.segs > r.segs.length || c.k / 8 > dEnd + 1e-9) c.reset(r, T, _pt(0, T));
+    c.segs = r.segs.length;
+    while ((c.k + 1) / 8 <= dEnd) {
+      c.k++;
+      c.add(_pt(c.k / 8, T));
     }
-    return p;
+    if (c.k / 8 >= dEnd - 1e-9) return c.path;
+    final tip = Path.from(c.path);
+    final q = _pt(dEnd, T);
+    (q - c.prev).distance > T * 1.2 ? tip.moveTo(q.dx, q.dy) : tip.lineTo(q.dx, q.dy);
+    return tip;
   }
+
+  final _RoutePath _trailPath = _RoutePath(), _ignitePath = _RoutePath();
 
   void _trail(Canvas canvas, double T) {
     final r = run;
     if (r == null || r.phase == RunPhase.build) return;
     final head = math.min(_head(), r.total);
-    final path = _routePath(head, T);
+    final path = _routePath(_trailPath, head, T);
     final st = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -544,7 +545,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final k = (nowMs - escapedAt) / kIgniteMs;
       final w = r.total * (1 - math.pow(1 - math.min(1, k), 3));
       if (w > 0) {
-        final ig = _routePath(w, T);
+        final ig = _routePath(_ignitePath, w.toDouble(), T);
         final pulse = k >= 1 ? 0.07 * math.sin(nowMs / 180) : 0;
         if (!game.lowFx) canvas.drawPath(ig, st..strokeWidth = T * 0.5..color = Palette.star.withValues(alpha: 0.25 + pulse));
         canvas.drawPath(ig, st..strokeWidth = T * 0.24..color = Palette.star);
@@ -588,13 +589,14 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final sp = game.sprites;
       if (sp != null) {
         canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
-        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: bodyCol);
+        _batchFor(sp).add('snake_ball', c, rad * 2 / 0.84, tint: bodyCol);
         continue;
       }
       canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
       canvas.drawCircle(c, rad, body);
       canvas.drawCircle(c.translate(-rad * 0.25, -rad * 0.3), rad * 0.36, belly);
     }
+    _batch?.flush(canvas); // the whole body in one draw call
     final hp = _pt(head, T), hb = _pt(head - 0.05, T);
     final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
     final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
@@ -804,7 +806,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 4
             ..color = Palette.ink.withValues(alpha: 0.6));
-      final bub = textPainter('tap to rotate', Fonts.body(T * 0.12 + 14, color: Palette.ink, weight: 800));
+      final bub = cachedText('tap to rotate', Fonts.body(T * 0.12 + 14, color: Palette.ink, weight: 800));
       final br = Rect.fromCenter(center: Offset((ct.x + 0.5) * T, (ct.y - 0.05) * T), width: bub.width + 40, height: bub.height + 18);
       canvas.drawRRect(RRect.fromRectAndRadius(br, Radius.circular(br.height / 2)), Paint()..color = Palette.white);
       bub.paint(canvas, br.center - Offset(bub.width / 2, bub.height / 2));
@@ -894,7 +896,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _shape(canvas, t.type, h, _stroke(w * 1.4, Palette.neonGlow.withValues(alpha: 0.22 * boost)));
         canvas.restore();
       }
-      sp.draw(canvas, 'track_${_spriteShape(t.type)}_${lit ? 'lit' : 'off'}', o, T, angle: angle);
+      _batchFor(sp).add(_trackSprite(t.type, lit), o, T, angle: angle);
       return;
     }
     canvas.save();
@@ -922,11 +924,18 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.restore();
   }
 
-  static String _spriteShape(TileType t) => switch (t) {
-        TileType.den || TileType.portal => 'stub',
-        TileType.exit => 'exitstub',
-        _ => t.name,
-      };
+  static final Map<(TileType, bool), String> _trackNames = {};
+  static String _trackSprite(TileType t, bool lit) => _trackNames.putIfAbsent((t, lit), () {
+        final shape = switch (t) {
+          TileType.den || TileType.portal => 'stub',
+          TileType.exit => 'exitstub',
+          _ => t.name,
+        };
+        return 'track_${shape}_${lit ? 'lit' : 'off'}';
+      });
+
+  SpriteBatch? _batch;
+  SpriteBatch _batchFor(SpriteAtlas a) => identical(_batch?.atlas, a) ? _batch! : _batch = SpriteBatch(a);
 
   final Paint _sp = Paint()
     ..style = PaintingStyle.stroke
@@ -1038,7 +1047,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
               ..color = Palette.ink);
       }
       final zt = (nowMs / 1400 + t.y) % 1;
-      final z = textPainter('z', Fonts.body(T * 0.15, color: Palette.inkSoft.withValues(alpha: 1 - zt)));
+      final z = cachedText('z', Fonts.body(T * 0.15, color: Palette.inkSoft.withValues(alpha: ((1 - zt) * 10).round() / 10)));
       z.paint(c, o.translate(s * 0.9, -s * (0.9 + zt * 0.6)));
       return;
     }
@@ -1054,7 +1063,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
             ..color = Palette.ink);
     }
     final zt = (nowMs / 1400 + t.y) % 1;
-    final z = textPainter('z', Fonts.body(T * 0.15, color: Palette.inkSoft.withValues(alpha: 1 - zt)));
+    final z = cachedText('z', Fonts.body(T * 0.15, color: Palette.inkSoft.withValues(alpha: ((1 - zt) * 10).round() / 10)));
     z.paint(c, o.translate(s * 0.9, -s * (0.9 + zt * 0.6)));
   }
 
@@ -1090,7 +1099,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       ..style = PaintingStyle.stroke
       ..strokeWidth = T * 0.03
       ..color = Palette.key);
-    final tp = textPainter('$id', Fonts.body(T * 0.11, color: Palette.white, weight: 900));
+    final tp = cachedText('$id', Fonts.body(T * 0.11, color: Palette.white, weight: 900));
     tp.paint(c, p.translate(-tp.width / 2, T * 0.03 - tp.height / 2));
   }
 
@@ -1114,6 +1123,28 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 }
 
+/// A route path committed up to sample [k] (1/8 tile steps) for one run.
+class _RoutePath {
+  Object? run;
+  double tile = 0;
+  int k = 0, segs = 0;
+  Path path = Path();
+  Offset prev = Offset.zero;
+
+  void reset(Object r, double t, Offset start) {
+    run = r;
+    tile = t;
+    k = 0;
+    path = Path()..moveTo(start.dx, start.dy);
+    prev = start;
+  }
+
+  void add(Offset q) {
+    (q - prev).distance > tile * 1.2 ? path.moveTo(q.dx, q.dy) : path.lineTo(q.dx, q.dy);
+    prev = q;
+  }
+}
+
 class _Spark {
   _Spark(this.p, this.v, this.born, this.color);
   final Offset p, v;
@@ -1121,7 +1152,7 @@ class _Spark {
   final Color color;
 }
 
-/// A collected star flying from its tile to its HUD slot.
+/// One piece of the 3-star rain (a star or a confetti strip).
 class _Rain {
   _Rain(this.p, this.v, this.spin, this.star, this.color, this.born);
   final Offset p, v;
@@ -1144,6 +1175,7 @@ class _Confetti {
   final Color color;
 }
 
+/// A collected star flying from its tile to its HUD slot.
 class StarFlyer {
   StarFlyer(this.from, this.slot, this.born);
   final Offset from;

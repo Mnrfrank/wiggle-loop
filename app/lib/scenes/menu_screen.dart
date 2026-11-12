@@ -27,6 +27,7 @@ abstract class MenuScreen extends Screen {
   double get contentHeight;
   void paintContent(Canvas canvas); // content coords: y=0 at the top of the list
   void tapContent(Offset p) {} // content coords
+  void paintOverlay(Canvas canvas) {} // screen coords, over the list
   void goBack();
   void swipeLeft() {}
   void swipeRight() {}
@@ -113,6 +114,7 @@ abstract class MenuScreen extends Screen {
     _title.paint(canvas, Offset(540 - _title.width / 2, 110));
     _sub.paint(canvas, Offset(540 - _sub.width / 2, 215));
     _back.render(canvas);
+    paintOverlay(canvas);
   }
 
   @override

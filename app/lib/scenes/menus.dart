@@ -163,8 +163,17 @@ class ZenScene extends MenuScreen {
     }
   }
 
+  // the title-bar button shows a HOME icon, so it goes home (it used to drop
+  // you on the gallery); the system back button / a swipe right step back to
+  // the gallery the page was reached from
   @override
-  void goBack() => game.showGallery();
+  void goBack() => game.showHome();
+  @override
+  bool onBack() {
+    game.showGallery();
+    return true;
+  }
+
   @override
   void swipeRight() => game.showGallery();
 }
@@ -180,7 +189,7 @@ class SkinsScene extends MenuScreen {
   double _toastAt = -10;
 
   @override
-  double get contentHeight => ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 160;
+  double get contentHeight => ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 200; // room above the toast
 
   Rect _card(int i) => Rect.fromLTWH(i.isEven ? 50 : 560, (i ~/ 2) * (_ch + _gap) + 10, _cw, _ch);
 
@@ -213,7 +222,7 @@ class SkinsScene extends MenuScreen {
         ..strokeWidth = 16
         ..strokeCap = StrokeCap.round
         ..color = s.trail);
-      textPainter(s.name, Fonts.display(54, color: Palette.ink)).paint(canvas, Offset(r.left + 36, r.top + 320));
+      cachedText(s.name, Fonts.display(54, color: Palette.ink)).paint(canvas, Offset(r.left + 36, r.top + 320));
       final status = equipped
           ? 'Equipped'
           : owned
@@ -223,7 +232,7 @@ class SkinsScene extends MenuScreen {
                   : s.premium
                       ? 'Unlock · ${s.price}'
                       : '${s.stars} stars needed (${p.totalStars})';
-      textPainter(status, Fonts.body(36, color: equipped ? Palette.nodeDoneLip : Palette.inkSoft)).paint(canvas, Offset(r.left + 36, r.top + 392));
+      cachedText(status, Fonts.body(36, color: equipped ? Palette.nodeDoneLip : Palette.inkSoft)).paint(canvas, Offset(r.left + 36, r.top + 392));
       if (!owned) {
         canvas.save();
         canvas.translate(r.right - 60, r.top + 60);
@@ -236,13 +245,17 @@ class SkinsScene extends MenuScreen {
         canvas.restore();
       }
     }
-    if (_toast != null && t - _toastAt < 2.6) {
-      final y = ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 40;
-      final tp = textPainter(_toast!, Fonts.body(40, color: Palette.white, weight: 800), maxWidth: 900);
-      candyCard(canvas, Rect.fromCenter(center: Offset(540, y + 40), width: tp.width + 80, height: 100),
-          face: Palette.ink, lip: Palette.inkSoft, radius: 50, depth: 6);
-      tp.paint(canvas, Offset(540 - tp.width / 2, y + 40 - tp.height / 2));
-    }
+  }
+
+  // the toast stays on screen (it used to sit below the last card, out of view)
+  @override
+  void paintOverlay(Canvas canvas) {
+    if (_toast == null || t - _toastAt >= 2.6) return;
+    const y = 1780.0;
+    final tp = cachedText(_toast!, Fonts.body(40, color: Palette.white, weight: 800), maxWidth: 900);
+    candyCard(canvas, Rect.fromCenter(center: const Offset(540, y), width: tp.width + 80, height: tp.height + 50),
+        face: Palette.ink, lip: Palette.inkSoft, radius: 50, depth: 6);
+    tp.paint(canvas, Offset(540 - tp.width / 2, y - tp.height / 2));
   }
 
   @override
@@ -285,7 +298,7 @@ class SkinsScene extends MenuScreen {
 class SettingsScene extends MenuScreen {
   @override
   String get id => 'settings';
-  SettingsScene() : super('Settings', 'Wiggle Loop 2 · Flutter preview');
+  SettingsScene() : super('Settings', 'Sound, music, effects and purchases');
 
   static const double _rowH = 150;
   late final List<(String, String, bool Function(), void Function(bool))> _rows = [
@@ -307,8 +320,8 @@ class SettingsScene extends MenuScreen {
       final (name, sub, get, _) = _rows[i];
       final r = _row(i);
       candyCard(canvas, r, radius: 36, depth: 8);
-      textPainter(name, Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
-      textPainter(sub, Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
+      cachedText(name, Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
+      cachedText(sub, Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
       final on = get();
       final sw = Rect.fromCenter(center: Offset(r.right - 110, r.center.dy), width: 150, height: 80);
       canvas.drawRRect(RRect.fromRectAndRadius(sw, const Radius.circular(40)), Paint()..color = on ? Palette.nodeDone : Palette.nodeLocked);
@@ -333,14 +346,14 @@ class SettingsScene extends MenuScreen {
     }
     final tr = _row(_rows.length);
     candyCard(canvas, tr, radius: 36, depth: 8);
-    textPainter('Music track', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
-    textPainter('tap to change', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
-    final tn = textPainter(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: Palette.playLip));
+    cachedText('Music track', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
+    cachedText('tap to change', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
+    final tn = cachedText(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: Palette.playLip));
     tn.paint(canvas, Offset(tr.right - 50 - tn.width, tr.center.dy - tn.height / 2));
     final r = _row(_rows.length + 1);
     candyCard(canvas, r, radius: 36, depth: 8);
-    textPainter('Replay the tutorial', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
-    textPainter('shows the tap hint on level 1 again', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
+    cachedText('Replay the tutorial', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
+    cachedText('shows the tap hint on level 1 again', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
     // shop
     final pr = game.progress, prices = game.iap.prices;
     final shop = [
@@ -352,10 +365,10 @@ class SettingsScene extends MenuScreen {
       final (name, sub, price) = shop[k];
       final sr = _row(_rows.length + 2 + k);
       candyCard(canvas, sr, radius: 36, depth: 8);
-      textPainter(name, Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(sr.left + 40, sr.top + 26));
-      textPainter(sub, Fonts.body(32, color: Palette.inkSoft), maxWidth: 640).paint(canvas, Offset(sr.left + 40, sr.top + 92));
+      cachedText(name, Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(sr.left + 40, sr.top + 26));
+      cachedText(sub, Fonts.body(32, color: Palette.inkSoft), maxWidth: 640).paint(canvas, Offset(sr.left + 40, sr.top + 92));
       if (price.isNotEmpty) {
-        final tp = textPainter(price, Fonts.display(46, color: Palette.playLip));
+        final tp = cachedText(price, Fonts.display(46, color: Palette.playLip));
         tp.paint(canvas, Offset(sr.right - 50 - tp.width, sr.center.dy - tp.height / 2));
       }
     }

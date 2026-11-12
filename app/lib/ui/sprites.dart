@@ -3,7 +3,6 @@
 // one 256 px tile-sized frame per piece in assets/sprites/atlas.png, rects in
 // atlas.json. Every frame is drawn at tile size, centred on its tile.
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -59,5 +58,31 @@ class SpriteAtlas {
   }
 }
 
-/// Quarter turns -> radians.
-double turnsToAngle(double turns) => turns * math.pi / 2;
+/// Many sprites in ONE draw call (Canvas.drawAtlas): the snake's body balls,
+/// every track piece. Collect with [add], then [flush]; tints modulate like
+/// [SpriteAtlas.draw]'s tint.
+class SpriteBatch {
+  SpriteBatch(this.atlas);
+  final SpriteAtlas atlas;
+  final List<RSTransform> _xf = [];
+  final List<Rect> _src = [];
+  final List<Color> _tint = [];
+  final Paint _paint = Paint()..filterQuality = FilterQuality.medium;
+
+  void add(String name, Offset center, double size, {double angle = 0, Color tint = const Color(0xFFFFFFFF)}) {
+    final src = atlas.frames[name];
+    if (src == null) return;
+    _xf.add(RSTransform.fromComponents(
+        rotation: angle, scale: size / src.width, anchorX: src.width / 2, anchorY: src.height / 2, translateX: center.dx, translateY: center.dy));
+    _src.add(src);
+    _tint.add(tint);
+  }
+
+  void flush(Canvas c) {
+    if (_xf.isEmpty) return;
+    c.drawAtlas(atlas.image, _xf, _src, _tint, BlendMode.modulate, null, _paint);
+    _xf.clear();
+    _src.clear();
+    _tint.clear();
+  }
+}
