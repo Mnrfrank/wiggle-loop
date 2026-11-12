@@ -3,7 +3,6 @@
 // (no letterbox bars: the backdrop bleeds past the design rect to fill tall
 // phones and tablets), a fixed-step logic clock, and the current scene.
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -187,7 +186,7 @@ class WiggleGame extends FlameGame {
   void prefetchLevel(int i) {
     if (kIsWeb || i < 0 || i >= kLevelCount || table.isCached(i) || !_prefetching.add(i)) return;
     final paintings = table.paintings;
-    Isolate.run(() => LevelTable.generateIn(paintings, i))
+    generateInBackground(paintings, i)
         .then((d) => table.store(i, d))
         .catchError((Object e) => gameLog('prefetch $i failed: $e'))
         .whenComplete(() => _prefetching.remove(i));

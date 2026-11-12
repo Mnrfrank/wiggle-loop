@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -411,7 +410,7 @@ void main() {
         jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
     final paintings = table.paintings;
     for (final i in [24, 26]) {
-      final bg = await Isolate.run(() => LevelTable.generateIn(paintings, i));
+      final bg = await generateInBackground(paintings, i);
       expect(bg.canonical(), table.level(i).canonical());
     }
   });

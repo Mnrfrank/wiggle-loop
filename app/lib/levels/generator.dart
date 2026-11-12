@@ -7,6 +7,7 @@
 // Every random draw happens in the same order as the web build, so all 500
 // levels are identical (verified by test/level_generator_test.dart). Search
 // budgets are attempt COUNTS, never time.
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import '../board/edges.dart';
@@ -541,6 +542,13 @@ double pictureScore(LevelDef def, Set<int> pic) {
 }
 
 // ---- the level table -----------------------------------------------------------
+/// Generates campaign level [index] on a background isolate. TOP-LEVEL on
+/// purpose: the closure may capture only [paintings] and [index] (a closure
+/// made inside an instance method can drag `this` — the whole game — into
+/// the isolate message, which Android then tries to copy and rejects).
+Future<LevelDef> generateInBackground(Paintings paintings, int index) =>
+    Isolate.run(() => LevelTable.generateIn(paintings, index));
+
 class LevelTable {
   LevelTable(this.paintings);
   final Paintings paintings;
