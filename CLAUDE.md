@@ -92,7 +92,7 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 ## Fun roadmap (approved 2026-11-12 — one module per session, art + code each)
 - [x] F-9 Star choice everywhere — chapter 1 redesigned (5×5, two star detours, simple decoys): all 500 levels have real 0/1/2/3★ routes, proven by the snake; emulator plan computed in Dart
 - [x] F-10 Daily puzzle — one date-seeded level a day (`lib/meta/daily.dart`: same for everyone, offline; Mon Easy → Sun Hard from chapters 1-10 rules, own seed space), Blender calendar + streak-flame sprites, calendar badge beside PLAY + daily card (week strip, streak, reward), opens after 10 clears; clear = +1 hint, every 7th streak day +3; 366 days battery-tested (0-3★), 28 days pinned
-- [ ] F-11 Speed medals — bronze/silver/gold time targets per level (deterministic from route + par), timer, medals on map nodes and the escape card
+- [x] F-11 Speed medals — `lib/meta/medals.dart`: targets derived per level (3★-route snake time + 0.45/0.9/1.6 s per tap, +0/2/6 s, rounded up to 0.5 s), clock pauses with the game and on rest pads; timer chip (best reachable medal), medal on the win card + map nodes, best time/medal saved; Blender gold/silver/bronze medals; battery: gold WITH 3★ reachable on 500/500 at 0.45 s/tap, shortcuts always faster; fixed `routeTurns` quieting a decoy into the den
 - [ ] F-12 Power-ups — on-board pickups (e.g. apple, ghost piece, speed burst) with Blender art, rules that never break star fairness
 - [ ] F-13 Boss finales — a rival creature racing a second route on chapter finales
 - [ ] F-14 Chapter events — limited-time themed chapters with event skins

@@ -17,6 +17,7 @@ import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/scenes/menus.dart';
 import 'package:wiggle_loop/ui/kit.dart';
 import 'package:wiggle_loop/meta/daily.dart';
+import 'package:wiggle_loop/meta/medals.dart';
 import 'package:wiggle_loop/scenes/daily_panel.dart';
 
 void main() {
@@ -164,6 +165,42 @@ void main() {
     await clearDaily(0);
     expect(game.progress.daily.streakOn(day + 1), 2);
     expect(game.table.daily(day + 1).canonical(), isNot(game.table.daily(day).canonical()));
+  });
+
+  testWithGame<WiggleGame>('speed medals: the clock stops while paused; an escape records time + medal (F-11)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(3);
+    await game.ready();
+    final s = game.gameScene!;
+    expect(s.medals, isNotNull);
+    void frames(double sec) {
+      for (var i = 0; i < (sec * 60).round(); i++) {
+        game.update(1 / 60);
+      }
+    }
+
+    frames(1.0);
+    final t1 = s.playMs;
+    expect(t1, closeTo(1000, 20));
+    s.pause();
+    frames(2.0);
+    expect(s.playMs, t1, reason: 'paused: the medal clock waits');
+    s.onBack(); // resume
+    applyRoute(s.board, {for (var k = 0; k < s.level.meta!.detours.length; k++) k});
+    for (var i = 0; i < 60 * 120 && s.run.phase != RunPhase.escaped; i++) {
+      game.update(1 / 60);
+      if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+    }
+    expect(s.run.phase, RunPhase.escaped);
+    expect(s.run.starsCollected, 3);
+    expect(s.medalWon, Medal.gold, reason: 'built instantly: gold with all three stars');
+    expect(game.progress.medal[3], Medal.gold.index);
+    expect(game.progress.bestMs[3], closeTo(s.playMs, 1));
+    // the daily and Zen are never timed
+    game.startGame(3, zen: true);
+    await game.ready();
+    expect(game.gameScene!.medals, isNull);
   });
 
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {
