@@ -60,128 +60,146 @@
    256,
    256
   ],
-  "portal": [
+  "pickup_apple": [
    1042,
    262,
    256,
    256
   ],
-  "restpad": [
+  "pickup_bubble": [
    1302,
    262,
    256,
    256
   ],
-  "rock": [
+  "pickup_hourglass": [
    2,
+   522,
+   256,
+   256
+  ],
+  "portal": [
+   262,
+   522,
+   256,
+   256
+  ],
+  "restpad": [
+   522,
+   522,
+   256,
+   256
+  ],
+  "rock": [
+   782,
    522,
    256,
    256
   ],
   "signpost": [
-   262,
+   1042,
    522,
    256,
    256
   ],
   "slab_cream": [
-   522,
+   1302,
    522,
    256,
    256
   ],
   "slab_fixed": [
+   2,
    782,
-   522,
    256,
    256
   ],
   "slab_moss": [
-   1042,
-   522,
+   262,
+   782,
    256,
    256
   ],
   "snake_ball": [
-   1302,
    522,
+   782,
    256,
    256
   ],
   "star": [
-   2,
+   782,
    782,
    256,
    256
   ],
   "track_corner_lit": [
-   262,
+   1042,
    782,
    256,
    256
   ],
   "track_corner_off": [
-   522,
+   1302,
    782,
    256,
    256
   ],
   "track_cross_lit": [
-   782,
-   782,
-   256,
-   256
-  ],
-  "track_cross_off": [
-   1042,
-   782,
-   256,
-   256
-  ],
-  "track_exitstub_lit": [
-   1302,
-   782,
-   256,
-   256
-  ],
-  "track_exitstub_off": [
    2,
    1042,
    256,
    256
   ],
-  "track_straight_lit": [
+  "track_cross_off": [
    262,
    1042,
    256,
    256
   ],
-  "track_straight_off": [
+  "track_exitstub_lit": [
    522,
    1042,
    256,
    256
   ],
-  "track_stub_lit": [
+  "track_exitstub_off": [
    782,
    1042,
    256,
    256
   ],
-  "track_stub_off": [
+  "track_straight_lit": [
    1042,
    1042,
    256,
    256
   ],
-  "track_tee_lit": [
+  "track_straight_off": [
    1302,
    1042,
    256,
    256
   ],
-  "track_tee_off": [
+  "track_stub_lit": [
    2,
+   1302,
+   256,
+   256
+  ],
+  "track_stub_off": [
+   262,
+   1302,
+   256,
+   256
+  ],
+  "track_tee_lit": [
+   522,
+   1302,
+   256,
+   256
+  ],
+  "track_tee_off": [
+   782,
    1302,
    256,
    256

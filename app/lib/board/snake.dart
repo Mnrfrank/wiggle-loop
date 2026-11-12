@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'board_state.dart';
 import 'edges.dart';
+import 'pickups.dart';
 
 const double kGraceMs = 1500; // grace bump at a dead edge (never break)
 const double kRestMs = 6000; // snake coils on a rest pad; tap it to resume early
@@ -50,6 +51,13 @@ class TileCleared extends RunEvent {
 
 class Bumped extends RunEvent {}
 
+/// F-12: a power-up collected.
+class PickedUp extends RunEvent {
+  PickedUp(this.t, this.kind);
+  final Tile t;
+  final Pickup kind;
+}
+
 class Rested extends RunEvent {}
 
 class Escaped extends RunEvent {}
@@ -85,6 +93,14 @@ class SnakeRun {
   final Set<Tile> cleared = {};
   final List<RunEvent> events = [];
   double slowmoMs = 0; // rewarded slow-mo (50 % speed) remaining (F-7 wiring)
+
+  // F-12 power-ups
+  double bonusMs = 0; // apples: taken off the speed-medal clock
+  double hourglassMs = 0; // half speed remaining
+  bool shield = false; // bubble held: the next dead edge waits longer
+  double graceMs = kGraceMs; // grace of the current bump
+  final Set<Tile> _pickupsDone = {};
+  bool pickedUp(Tile t) => _pickupsDone.contains(t);
 
   bool get running => phase == RunPhase.run;
 
@@ -201,6 +217,7 @@ class SnakeRun {
   double speedFactor() {
     var f = 1.0;
     if (slowmoMs > 0) f *= 0.5;
+    if (hourglassMs > 0) f *= 0.5;
     f *= math.min(1, 0.55 + 0.45 * dist); // emerge gently from the burrow
     final last = segs.isEmpty ? null : segs.last;
     if (last != null && last.t.type == TileType.exit && dist > total - 1) {
@@ -224,6 +241,7 @@ class SnakeRun {
     }
     if (phase != RunPhase.run) return;
     if (slowmoMs > 0) slowmoMs = math.max(0, slowmoMs - stepMs);
+    if (hourglassMs > 0 && !resting) hourglassMs = math.max(0, hourglassMs - stepMs);
     _advance(stepMs);
     _collect();
     _markCleared();
@@ -280,10 +298,12 @@ class SnakeRun {
         if (!bumped) {
           bumped = true;
           bumpElapsed = 0;
+          graceMs = shield ? kBubbleGraceMs : kGraceMs; // a bubble pops into extra time
+          shield = false;
           events.add(Bumped());
         }
         bumpElapsed += stepMs;
-        if (bumpElapsed >= kGraceMs) {
+        if (bumpElapsed >= graceMs) {
           phase = RunPhase.failed;
           events.add(Failed());
         }
@@ -301,6 +321,18 @@ class SnakeRun {
         events.add(StarPicked(t, starsCollected++));
       }
       if (t.def.keyId != 0 && keysCollected.add(t.def.keyId)) events.add(KeyPicked(t));
+      final pk = board.pickups[t];
+      if (pk != null && _pickupsDone.add(t)) {
+        switch (pk) {
+          case Pickup.apple:
+            bonusMs += kAppleMs;
+          case Pickup.hourglass:
+            hourglassMs = kHourglassMs;
+          case Pickup.bubble:
+            shield = true;
+        }
+        events.add(PickedUp(t, pk));
+      }
     }
   }
 

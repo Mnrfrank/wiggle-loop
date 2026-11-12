@@ -11,6 +11,7 @@ import 'package:flutter/painting.dart' show TextPainter;
 
 import '../board/board_state.dart';
 import '../board/edges.dart';
+import '../board/pickups.dart';
 import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
@@ -100,6 +101,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         escapedAt = nowMs;
       case Failed():
         failedAt = nowMs;
+      case PickedUp(:final t, :final kind):
+        final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
+        _burst(o, 12, switch (kind) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow });
+        callout(t, switch (kind) { Pickup.apple => '-2 s', Pickup.hourglass => 'Slow!', Pickup.bubble => 'Shield!' });
       case Bumped():
       case Rested():
     }
@@ -560,13 +565,31 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       canvas.drawCircle(e, hr * 0.32, Paint()..color = Palette.white);
       canvas.drawCircle(e + u * (hr * 0.1), hr * (scared ? 0.1 : 0.17), Paint()..color = Palette.ink);
     }
+    // F-12: a held bubble shields the head; an hourglass rides above it while slow
+    if (r.shield) {
+      final br = hr * (1.9 + math.sin(nowMs / 160) * 0.06);
+      canvas.drawCircle(hp, br, Paint()..color = Palette.neonGlow.withValues(alpha: 0.16));
+      canvas.drawCircle(hp, br, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = T * 0.022
+        ..color = Palette.neonGlow.withValues(alpha: 0.8));
+      canvas.drawArc(Rect.fromCircle(center: hp, radius: br * 0.75), -2.6, 0.9, false, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = T * 0.02
+        ..strokeCap = StrokeCap.round
+        ..color = Palette.white.withValues(alpha: 0.9));
+    }
+    if (r.hourglassMs > 0 && game.sprites != null) {
+      game.sprites!.draw(canvas, Pickup.hourglass.sprite, hp.translate(0, -hr * 2.4), T * 0.5,
+          opacity: math.min(1, r.hourglassMs / 600));
+    }
   }
 
   void _rings(Canvas canvas, double T) {
     final r = run;
     if (r == null || r.phase != RunPhase.run || !(r.bumped || r.resting)) return;
     final hp = _pt(_head(), T);
-    final frac = r.bumped ? math.max(0.0, 1 - r.bumpElapsed / kGraceMs) : math.max(0.0, 1 - r.restElapsed / kRestMs);
+    final frac = r.bumped ? math.max(0.0, 1 - r.bumpElapsed / r.graceMs) : math.max(0.0, 1 - r.restElapsed / kRestMs);
     final rect = Rect.fromCircle(center: hp, radius: T * 0.33);
     final st = Paint()
       ..style = PaintingStyle.stroke
@@ -804,6 +827,17 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final r = run;
     if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T, armed: (r?.armMs ?? 0) > 0);
     final sp = game.sprites;
+    final pk = board.pickups[t];
+    if (pk != null && !(r?.pickedUp(t) ?? false)) {
+      // F-12: a power-up bobbing on its tile (procedural fallback: a coloured gem)
+      final bob = math.sin(nowMs / 380 + t.x * 2 + t.y) * T * 0.03;
+      if (sp != null) {
+        sp.draw(canvas, pk.sprite, o.translate(0, bob), T, scale: pk == Pickup.hourglass ? 1.0 : 0.72);
+      } else {
+        canvas.drawCircle(o.translate(0, bob), T * 0.16,
+            Paint()..color = switch (pk) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow });
+      }
+    }
     if (sp != null && t.def.star && !(r?.starCollected(t) ?? false)) {
       final bob = math.sin(nowMs / 420 + t.x + t.y) * T * 0.025;
       sp.draw(canvas, 'star', o.translate(0, bob), T, scale: 0.78);

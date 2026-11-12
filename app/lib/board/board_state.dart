@@ -4,6 +4,7 @@
 // it is unit-tested against the web build's own results (board_parity.json).
 import 'edges.dart';
 import 'level_def.dart';
+import 'pickups.dart';
 
 class Tile {
   Tile(this.def, this.x, this.y)
@@ -49,9 +50,15 @@ class BoardState {
           for (var y = 0; y < level.grid; y++)
             [for (var x = 0; x < level.grid; x++) Tile(level.rows[y][x], x, y)],
         ] {
-    if (!classicEnds) _openEnds();
+    if (!classicEnds) {
+      _openEnds();
+      pickupsFor(level).forEach((c, k) => pickups[tiles[c.y][c.x]] = k);
+    }
     recompute(0);
   }
+
+  /// F-12: power-ups lying on route tiles (the snake collects them).
+  final Map<Tile, Pickup> pickups = {};
 
   final LevelDef level;
   final bool classicEnds;

@@ -196,7 +196,7 @@ void main() {
     expect(s.run.starsCollected, 3);
     expect(s.medalWon, Medal.gold, reason: 'built instantly: gold with all three stars');
     expect(game.progress.medal[3], Medal.gold.index);
-    expect(game.progress.bestMs[3], closeTo(s.playMs, 1));
+    expect(game.progress.bestMs[3], closeTo(s.clockMs, 1));
     // the daily and Zen are never timed
     game.startGame(3, zen: true);
     await game.ready();

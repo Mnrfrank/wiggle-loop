@@ -59,6 +59,9 @@ class GameScene extends Screen {
   Medal medalWon = Medal.none;
   bool newBestTime = false;
   bool get timed => !zen && !daily;
+
+  /// The medal clock: play time minus apple bonuses (F-12).
+  double get clockMs => math.max(0, playMs - run.bonusMs);
   late BoardState board;
   late SnakeRun run;
   late BoardView view;
@@ -146,6 +149,14 @@ class GameScene extends Screen {
     medalWon = Medal.none;
     newBestTime = false;
     medals = timed ? medalTimes(level) : null;
+    // F-12: the first time a power-up kind shows up, say what it does
+    final fresh = {for (final k in board.pickups.values) if (!game.progress.seen.contains(k.name)) k};
+    if (fresh.isNotEmpty && !zen) {
+      game.progress.seen.addAll(fresh.map((k) => k.name));
+      game.saveProgress();
+      _toast('New! ${fresh.map((k) => k.title).join('  ·  ')}');
+      toastAt = view.nowMs + 600; // a beat after the board appears
+    }
     gameLog(daily ? 'daily $dailyDay start' : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
     if (!zen && !daily && index == 0 && !game.progress.coached) {
@@ -265,6 +276,9 @@ class GameScene extends Screen {
           game.audio.key();
         case Rested():
           game.audio.rest();
+        case PickedUp():
+          game.haptic(HapticFeedback.mediumImpact);
+          game.audio.key();
       }
     }
     run.events.clear();
@@ -282,8 +296,8 @@ class GameScene extends Screen {
     game.progress.wins++;
     final m = medals;
     if (m != null) {
-      medalWon = m.of(playMs / 1000);
-      final (faster, _) = game.progress.recordRun(index, playMs.round(), medalWon.index);
+      medalWon = m.of(clockMs / 1000);
+      final (faster, _) = game.progress.recordRun(index, clockMs.round(), medalWon.index);
       newBestTime = faster;
     }
     paintAfter = game.progress.chapterDone(ch);
@@ -678,7 +692,7 @@ class _Hud extends Component {
                 // F-11: the time, the medal it earned, and a pop for a new best
                 final m = s.medalWon;
                 _timeLine ??= textPainter(
-                    '${formatTime(s.playMs / 1000)}  ·  ${m == Medal.none ? 'no medal' : m.label}${s.newBestTime ? '  ·  best!' : ''}',
+                    '${formatTime(s.clockMs / 1000)}  ·  ${m == Medal.none ? 'no medal' : m.label}${s.newBestTime ? '  ·  best!' : ''}',
                     Fonts.body(36, color: m == Medal.none ? Palette.inkSoft : Palette.ink, weight: 900));
                 _timeLine!.paint(c, const Offset(-240, 48));
                 final sp = game.sprites;
@@ -762,7 +776,7 @@ class _Hud extends Component {
   /// F-11: the live speed clock beside the star slots, led by the best medal
   /// still within reach (it drops gold -> silver -> bronze as time runs).
   void _timerChip(Canvas canvas, GameScene s) {
-    final sec = s.playMs / 1000;
+    final sec = s.clockMs / 1000;
     final m = s.medals!.reachable(sec);
     final r = Rect.fromCenter(center: const Offset(880, 450), width: 250, height: 80);
     candyCard(canvas, r, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 40, depth: 6);

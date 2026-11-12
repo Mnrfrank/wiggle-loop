@@ -33,6 +33,9 @@ class Progress {
   /// F-11: best escape time (ms) and best speed medal (Medal.index) per level.
   final Map<int, int> bestMs = {}, medal = {};
 
+  /// F-12: power-ups already explained to the player (by name).
+  final Set<String> seen = {};
+
   static const String saveKey = 'wiggle2.progress.v1';
 
   Map<String, Object> toJson() => {
@@ -53,6 +56,7 @@ class Progress {
         'daily': daily.toJson(),
         'bestMs': {for (final e in bestMs.entries) '${e.key}': e.value},
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
+        'seen': seen.toList(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -93,6 +97,8 @@ class Progress {
 
       ints(j['bestMs'], p.bestMs, 1 << 30);
       ints(j['medal'], p.medal, 3);
+      final sn = j['seen'];
+      if (sn is List) p.seen.addAll(sn.whereType<String>());
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -124,6 +130,9 @@ class Progress {
     medal
       ..clear()
       ..addAll(o.medal);
+    seen
+      ..clear()
+      ..addAll(o.seen);
   }
 
   /// F-11: records an escape time; returns (new best time?, medal improved?).

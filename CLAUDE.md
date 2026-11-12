@@ -50,7 +50,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - End of every session: file runs with zero console errors; summarize changes in ≤5 bullets; tick the module below.
 - Game rules that must never break:
   - Tiles under the snake's body cannot rotate (occupied lock).
-  - Snake waits 1.5 s at a dead edge before failing (grace bump).
+  - Snake waits 1.5 s at a dead edge before failing (grace bump; 4.5 s once while holding a bubble power-up, F-12).
   - Every generated level is provably solvable (backwards generation + scramble validator).
 
 ## Module roadmap (plan §12)
@@ -93,7 +93,7 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 - [x] F-9 Star choice everywhere — chapter 1 redesigned (5×5, two star detours, simple decoys): all 500 levels have real 0/1/2/3★ routes, proven by the snake; emulator plan computed in Dart
 - [x] F-10 Daily puzzle — one date-seeded level a day (`lib/meta/daily.dart`: same for everyone, offline; Mon Easy → Sun Hard from chapters 1-10 rules, own seed space), Blender calendar + streak-flame sprites, calendar badge beside PLAY + daily card (week strip, streak, reward), opens after 10 clears; clear = +1 hint, every 7th streak day +3; 366 days battery-tested (0-3★), 28 days pinned
 - [x] F-11 Speed medals — `lib/meta/medals.dart`: targets derived per level (3★-route snake time + 0.45/0.9/1.6 s per tap, +0/2/6 s, rounded up to 0.5 s), clock pauses with the game and on rest pads; timer chip (best reachable medal), medal on the win card + map nodes, best time/medal saved; Blender gold/silver/bronze medals; battery: gold WITH 3★ reachable on 500/500 at 0.45 s/tap, shortcuts always faster; fixed `routeTurns` quieting a decoy into the den
-- [ ] F-12 Power-ups — on-board pickups (e.g. apple, ghost piece, speed burst) with Blender art, rules that never break star fairness
+- [x] F-12 Power-ups — `lib/board/pickups.dart`: apple (−2 s medal clock, ch2+), hourglass (half speed 5 s, ch4+), bubble (next dead edge waits 4.5 s, ch6+); deterministic overlay on plain route tiles (own seed, level hashes unchanged, none on finales/specials), first-sighting explainer, shield ring + hourglass over the head; Blender apple/hourglass/bubble; all batteries (0-3★, medals, daily) run with power-ups active
 - [ ] F-13 Boss finales — a rival creature racing a second route on chapter finales
 - [ ] F-14 Chapter events — limited-time themed chapters with event skins
 - [ ] F-15 Feel — colour shift near the exit, close-call slow-mo, full-screen 3★ confetti

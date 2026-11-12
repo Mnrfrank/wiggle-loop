@@ -427,6 +427,83 @@ def bake_medal(kind):
     render('medal_' + kind)
 
 
+# ===== F-12: POWER-UP ART =====
+def bake_apple():
+    reset(tilt_deg=28, sun_tilt_deg=30, sun_strength=2.3, ambient=0.42)
+    shadow_catcher(0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.26, location=(0, 0, 0.24), segments=48, ring_count=24)
+    o = bpy.context.active_object
+    for v in o.data.vertices:  # apple shape: dimpled top, slightly narrower bottom
+        r = math.hypot(v.co.x, v.co.y)
+        if v.co.z > 0:
+            v.co.z -= 0.09 * math.exp(-(r / 0.08) ** 2)
+        else:
+            v.co.x *= 0.92
+            v.co.y *= 0.92
+    o.scale = (1.05, 1.05, 0.92)
+    smooth(o).data.materials.append(mat('apple', '#ff4d6d', rough=0.2, coat=1.0))
+    stem = box(0.03, 0.03, 0.14, 0.5, mat('stem', '#7a5230', rough=0.7), bevel=0.01)
+    stem.rotation_euler = (0, math.radians(12), 0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.1, location=(0.1, 0.0, 0.5))
+    leaf = smooth(bpy.context.active_object)
+    leaf.scale = (1.1, 0.5, 0.18)
+    leaf.rotation_euler = (0, math.radians(-25), math.radians(15))
+    leaf.data.materials.append(mat('leaf', '#5ccf6a', rough=0.4, coat=0.6))
+    render('pickup_apple')
+
+
+def bake_hourglass():
+    reset(tilt_deg=40, sun_tilt_deg=30, sun_strength=2.2, ambient=0.45)
+    bpy.context.scene.camera.data.ortho_scale = 1.35  # tall piece: frame it whole
+    bpy.context.scene.camera.location.z += 0.25
+    bpy.context.scene.camera.location.y += 0.2
+    shadow_catcher(0)
+    wood = mat('hg_wood', '#b07a4a', rough=0.5, coat=0.4)
+    glass = mat('hg_glass', '#d8f3ff', rough=0.05, coat=1.0)
+    glass.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.25
+    sand = mat('hg_sand', '#ffc93c', rough=0.5, emission='#ffb300', emit_strength=0.5)
+    for z in (0.03, 0.57):
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=0.05, location=(0, 0, z), vertices=48)
+        smooth(bpy.context.active_object, bevel=0.012).data.materials.append(wood)
+    for z, flip in ((0.17, False), (0.43, True)):  # two glass bulbs meeting at the waist
+        bpy.ops.mesh.primitive_cone_add(radius1=0.15, radius2=0.025, depth=0.26, location=(0, 0, z), vertices=48)
+        c = smooth(bpy.context.active_object)
+        if flip:
+            c.rotation_euler = (math.radians(180), 0, 0)
+        c.data.materials.append(glass)
+    bpy.ops.mesh.primitive_cone_add(radius1=0.12, radius2=0.0, depth=0.12, location=(0, 0, 0.11), vertices=32)
+    smooth(bpy.context.active_object).data.materials.append(sand)  # sand heap below
+    bpy.ops.mesh.primitive_cone_add(radius1=0.075, radius2=0.025, depth=0.07, location=(0, 0, 0.35), vertices=32)
+    sb = smooth(bpy.context.active_object)
+    sb.rotation_euler = (math.radians(180), 0, 0)
+    sb.data.materials.append(sand)  # what is left above
+    for a in (0, 120, 240):
+        x, y = 0.17 * math.cos(math.radians(a)), 0.17 * math.sin(math.radians(a))
+        post = box(0.03, 0.03, 0.52, 0.3, wood, bevel=0.008)
+        post.location = (x, y, 0.3)
+    render('pickup_hourglass')
+
+
+def bake_bubble():
+    reset(tilt_deg=20, sun_tilt_deg=30, sun_strength=2.0, ambient=0.5)
+    shadow_catcher(0)
+    film = mat('bubble', '#8fe9ff', rough=0.02, coat=1.0, emission='#c9b6ff', emit_strength=0.35)
+    film.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.3
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.24, location=(0, 0, 0.26), segments=64, ring_count=32)
+    smooth(bpy.context.active_object).data.materials.append(film)
+    core = mat('bubble_core', '#3df2ff', rough=0.2, emission='#3df2ff', emit_strength=0.5)
+    core.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.35
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, location=(0, 0, 0.26), segments=48, ring_count=24)
+    smooth(bpy.context.active_object).data.materials.append(core)
+    hl_m = mat('bubble_hl', '#ffffff', emission='#ffffff', emit_strength=1.2)
+    for (x, y, z, r, sx) in ((-0.09, -0.16, 0.38, 0.05, 1.5), (0.1, -0.18, 0.18, 0.025, 1.0)):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=(x, y, z))
+        hl = smooth(bpy.context.active_object)
+        hl.scale = (sx, 0.6, 0.8)
+        hl.data.materials.append(hl_m)
+    render('pickup_bubble')
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
@@ -446,6 +523,9 @@ SPRITES = {
     'calendar': bake_calendar,
     'flame': bake_flame,
     **{f'medal_{k}': (lambda k=k: bake_medal(k)) for k in MEDALS},
+    'pickup_apple': bake_apple,
+    'pickup_hourglass': bake_hourglass,
+    'pickup_bubble': bake_bubble,
 }
 
 
