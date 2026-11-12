@@ -36,6 +36,9 @@ class Progress {
   /// F-12: power-ups already explained to the player (by name).
   final Set<String> seen = {};
 
+  /// F-13: chapters (0-based) whose boss race was won.
+  final Set<int> trophies = {};
+
   static const String saveKey = 'wiggle2.progress.v1';
 
   Map<String, Object> toJson() => {
@@ -57,6 +60,7 @@ class Progress {
         'bestMs': {for (final e in bestMs.entries) '${e.key}': e.value},
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
         'seen': seen.toList(),
+        'trophies': trophies.toList(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -99,6 +103,8 @@ class Progress {
       ints(j['medal'], p.medal, 3);
       final sn = j['seen'];
       if (sn is List) p.seen.addAll(sn.whereType<String>());
+      final tr = j['trophies'];
+      if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kChapters.length));
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -133,6 +139,9 @@ class Progress {
     seen
       ..clear()
       ..addAll(o.seen);
+    trophies
+      ..clear()
+      ..addAll(o.trophies);
   }
 
   /// F-11: records an escape time; returns (new best time?, medal improved?).

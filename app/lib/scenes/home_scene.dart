@@ -277,6 +277,9 @@ class HomeScene extends Screen {
       canvas.translate(r.right - 70, r.center.dy);
       Icons2.lock(canvas, 70, Palette.nodeLockedLip);
       canvas.restore();
+    } else if (p.trophies.contains(c) && game.sprites != null) {
+      // F-13: the chapter's boss trophy
+      game.sprites!.draw(canvas, 'trophy', Offset(r.right - 78, r.center.dy - 8), 150);
     }
   }
 
@@ -323,6 +326,9 @@ class HomeScene extends Screen {
           ..strokeJoin = StrokeJoin.round
           ..color = Palette.ink.withValues(alpha: k < s ? 0.85 : 0.3));
       }
+    }
+    if (i % kLevelsPerChapter == kLevelsPerChapter - 1 && p.trophies.contains(i ~/ kLevelsPerChapter) && game.sprites != null) {
+      game.sprites!.draw(canvas, 'trophy', o.translate(-r * 0.8, -r * 0.62), 96); // F-13: boss beaten
     }
     final md = p.medal[i] ?? 0;
     if (done && md > 0 && game.sprites != null) {

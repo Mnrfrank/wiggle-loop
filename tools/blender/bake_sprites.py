@@ -504,6 +504,67 @@ def bake_bubble():
     render('pickup_bubble')
 
 
+# ===== F-13: BOSS FINALE ART =====
+def bake_beetle():
+    """The rival Beetle seen from above, facing north (+Y). The shell is white:
+    the game tints it per chapter; legs, head and seam stay dark."""
+    reset(sun_tilt_deg=24, sun_strength=2.2, ambient=0.45)
+    shadow_catcher(0)
+    dark = mat('beetle_dark', '#2b3247', rough=0.4, coat=0.6)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.25, location=(0, -0.03, 0.12), segments=48, ring_count=24)
+    shell = smooth(bpy.context.active_object)
+    shell.scale = (0.85, 1.1, 0.55)
+    shell.data.materials.append(mat('beetle_shell', '#ffffff', rough=0.2, coat=1.0))
+    seam = box(0.018, 0.5, 0.02, 0.2, dark, bevel=0.005)
+    seam.location = (0, -0.05, 0.255)
+    for x, y in ((-0.08, -0.12), (0.08, -0.12), (-0.09, 0.04), (0.09, 0.04)):  # shell spots
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, location=(x, y, 0.245))
+        sp = smooth(bpy.context.active_object)
+        sp.scale = (1, 1, 0.35)
+        sp.data.materials.append(dark)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.11, location=(0, 0.27, 0.09))
+    smooth(bpy.context.active_object).data.materials.append(dark)
+    eye = mat('beetle_eye', '#ffffff', rough=0.3, emission='#ffffff', emit_strength=0.4)
+    for sx in (-0.05, 0.05):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.028, location=(sx, 0.34, 0.15))
+        smooth(bpy.context.active_object).data.materials.append(eye)
+    for sx in (-1, 1):
+        tube([(sx * 0.04, 0.35), (sx * 0.1, 0.43), (sx * 0.16, 0.45)], 0.012, dark, 0.14)  # antennae
+        for y in (-0.15, -0.02, 0.11):  # six little legs
+            tube([(sx * 0.17, y), (sx * 0.29, y - 0.04), (sx * 0.33, y - 0.09)], 0.016, dark, 0.05)
+    render('beetle')
+
+
+def bake_trophy():
+    reset(tilt_deg=62, sun_tilt_deg=30, sun_strength=2.3, ambient=0.45)
+    cam = bpy.context.scene.camera
+    cam.data.ortho_scale = 1.1
+    cam.location.z += 0.3
+    cam.location.y += 0.25
+    shadow_catcher(0)
+    gold = mat('trophy_gold', '#ffc93c', rough=0.18, coat=1.0, metallic=0.6)
+    inner = mat('trophy_inner', '#c98a12', rough=0.35, metallic=0.5)
+    base = mat('trophy_base', '#8a5cf0', rough=0.4, coat=0.6)
+    box(0.26, 0.2, 0.08, 0.04, base, bevel=0.025)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.035, depth=0.16, location=(0, 0, 0.16), vertices=32)
+    smooth(bpy.context.active_object).data.materials.append(gold)
+    bpy.ops.mesh.primitive_cone_add(radius1=0.06, radius2=0.19, depth=0.26, location=(0, 0, 0.37), vertices=48)
+    smooth(bpy.context.active_object, bevel=0.01).data.materials.append(gold)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.19, minor_radius=0.02, location=(0, 0, 0.5))
+    smooth(bpy.context.active_object).data.materials.append(gold)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.175, depth=0.01, location=(0, 0, 0.485), vertices=48)
+    bpy.context.active_object.data.materials.append(inner)
+    for sx in (-1, 1):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.07, minor_radius=0.02, location=(sx * 0.19, 0, 0.38))
+        h = smooth(bpy.context.active_object)
+        h.rotation_euler = (math.radians(90), 0, 0)
+        h.data.materials.append(gold)
+    st = star_mesh(0.07, 0.032, 0.03, mat('trophy_star', '#fff4c2', rough=0.2, emission='#fff0a0', emit_strength=0.5), 0)
+    st.rotation_euler = (math.radians(90 - 8), 0, 0)
+    st.location = (0, -0.14, 0.36)
+    render('trophy')
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
@@ -526,6 +587,8 @@ SPRITES = {
     'pickup_apple': bake_apple,
     'pickup_hourglass': bake_hourglass,
     'pickup_bubble': bake_bubble,
+    'beetle': bake_beetle,
+    'trophy': bake_trophy,
 }
 
 

@@ -23,7 +23,16 @@ import '../ui/theme.dart';
 const double kBoardX = 60, kBoardY = 560, kBoardPx = 960;
 const double kRotMs = 120; // rotation snap
 const double kShakeMs = 260;
-const double kIgniteMs = 620; // F-8: ignition wave den -> exit (was 1300 ms, felt slow)
+const double kIgniteMs = 620;
+
+/// F-13: the boss race drawn on the tray rim (state set by the game scene).
+class RivalRace {
+  RivalRace(this.shell);
+  final Color shell;
+  double frac = 0; // share of the lap done
+  bool won = false; // the Beetle crossed the line first
+  bool lost = false; // the snake escaped first
+} // F-8: ignition wave den -> exit (was 1300 ms, felt slow)
 
 class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   BoardView(this.board) : super(position: Vector2(kBoardX, kBoardY), size: Vector2.all(kBoardPx));
@@ -32,6 +41,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   SnakeRun? run;
   double nowMs = 0;
   double escapedAt = -1, failedAt = -1;
+  RivalRace? rival;
+  List<PathMetric>? _rim;
   final Map<Tile, double> _clearedAt = {};
   final List<StarFlyer> flyers = [];
   final List<(Offset, double)> _ripples = []; // (board pos, born)
@@ -442,6 +453,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _snake(canvas, T);
     canvas.restore();
     _rings(canvas, T);
+    _rivalRace(canvas);
     _flyers(canvas, T);
     _juice(canvas, T);
     for (final s in _sparks) {
@@ -582,6 +594,51 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (r.hourglassMs > 0 && game.sprites != null) {
       game.sprites!.draw(canvas, Pickup.hourglass.sprite, hp.translate(0, -hr * 2.4), T * 0.5,
           opacity: math.min(1, r.hourglassMs / 600));
+    }
+  }
+
+  /// F-13: the Beetle's lap round the rim: its glowing track so far, a finish
+  /// marker at the start line, and the Beetle itself (tinted per chapter).
+  void _rivalRace(Canvas canvas) {
+    final rv = rival;
+    if (rv == null) return;
+    final metric = (_rim ??= (Path()
+              ..addRRect(RRect.fromLTRBR(-12, -12, kBoardPx + 12, kBoardPx + 12, const Radius.circular(36))))
+            .computeMetrics()
+            .toList())
+        .first;
+    final len = metric.length;
+    // finish line: a little checkered gate where the lap starts and ends
+    final start = metric.getTangentForOffset(0)!;
+    for (var i = 0; i < 4; i++) {
+      canvas.drawRect(Rect.fromCenter(center: start.position.translate(-6 + (i % 2) * 12.0, -18 + i * 12.0), width: 12, height: 12),
+          Paint()..color = i.isEven ? Palette.ink : Palette.white);
+    }
+    final done = rv.frac * len;
+    if (done > 1) {
+      final trail = metric.extractPath(0, done);
+      if (!game.lowFx) {
+        canvas.drawPath(trail, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 18
+          ..strokeCap = StrokeCap.round
+          ..color = rv.shell.withValues(alpha: 0.25));
+      }
+      canvas.drawPath(trail, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round
+        ..color = rv.shell);
+    }
+    final tg = metric.getTangentForOffset(math.min(done, len - 0.01))!;
+    final hop = rv.won && !rv.lost ? -math.sin(nowMs / 120).abs() * 14 : 0.0; // it gloats
+    final at = tg.position.translate(0, hop);
+    final ang = math.atan2(tg.vector.dy, tg.vector.dx) + math.pi / 2;
+    final sp = game.sprites;
+    if (sp != null) {
+      sp.draw(canvas, 'beetle', at, 92, angle: ang, tint: rv.shell);
+    } else {
+      canvas.drawCircle(at, 26, Paint()..color = rv.shell);
     }
   }
 

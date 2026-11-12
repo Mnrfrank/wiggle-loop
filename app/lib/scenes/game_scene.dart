@@ -20,6 +20,7 @@ import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
 import '../meta/daily.dart';
 import '../meta/medals.dart';
+import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -60,6 +61,12 @@ class GameScene extends Screen {
   bool newBestTime = false;
   bool get timed => !zen && !daily;
 
+  /// F-13: the boss race on chapter finales — the Beetle's lap time (ms),
+  /// null elsewhere; whether it already crossed the line; the race result.
+  double? rivalMs;
+  bool rivalDone = false;
+  bool? rivalBeaten;
+
   /// The medal clock: play time minus apple bonuses (F-12).
   double get clockMs => math.max(0, playMs - run.bonusMs);
   late BoardState board;
@@ -84,7 +91,7 @@ class GameScene extends Screen {
   bool slowmoUsed = false;
   List<(int, int)>? _lazy; // the tiles the snake runs over on the solved board, in order
   String? toast;
-  double toastAt = -1e9;
+  double toastLeft = 0; // ms left on screen, counted in clamped frame steps
 
   LevelDef get level => daily ? game.table.daily(dailyDay!) : game.table.level(index);
 
@@ -149,13 +156,17 @@ class GameScene extends Screen {
     medalWon = Medal.none;
     newBestTime = false;
     medals = timed ? medalTimes(level) : null;
+    rivalMs = medals != null && isBossLevel(level) ? rivalSeconds(medals!, level.chapter) * 1000 : null;
+    rivalDone = false;
+    rivalBeaten = null;
+    view.rival = rivalMs == null ? null : RivalRace(rivalShell(level.chapter));
+    if (rivalMs != null) _pendingToast = 'Boss race! Beat the $kRivalName round the rim';
     // F-12: the first time a power-up kind shows up, say what it does
     final fresh = {for (final k in board.pickups.values) if (!game.progress.seen.contains(k.name)) k};
     if (fresh.isNotEmpty && !zen) {
       game.progress.seen.addAll(fresh.map((k) => k.name));
       game.saveProgress();
-      _toast('New! ${fresh.map((k) => k.title).join('  ·  ')}');
-      toastAt = view.nowMs + 600; // a beat after the board appears
+      _pendingToast = 'New! ${fresh.map((k) => k.title).join('  ·  ')}';
     }
     gameLog(daily ? 'daily $dailyDay start' : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
@@ -245,9 +256,23 @@ class GameScene extends Screen {
   // ---- fixed-step logic --------------------------------------------------------
   void _tick(double step) {
     if (paused || celebrating) return;
+    if (_pendingToast != null) {
+      _toast(_pendingToast!);
+      _pendingToast = null;
+    }
     final before = run.phase;
     if (timed && (before == RunPhase.build || before == RunPhase.run) && !run.resting) playMs += step * 1000;
     run.step(step * 1000);
+    final rm = rivalMs;
+    if (rm != null && !rivalDone && run.phase != RunPhase.escaped) {
+      view.rival!.frac = (clockMs / rm).clamp(0.0, 1.0);
+      if (clockMs >= rm) {
+        rivalDone = true;
+        view.rival!.won = true;
+        _toast('The $kRivalName finished its lap first!');
+        gameLog('level ${index + 1} rival finished first');
+      }
+    }
     for (final e in run.events) {
       view.onRunEvent(e);
       switch (e) {
@@ -300,6 +325,13 @@ class GameScene extends Screen {
       final (faster, _) = game.progress.recordRun(index, clockMs.round(), medalWon.index);
       newBestTime = faster;
     }
+    final rm = rivalMs;
+    if (rm != null) {
+      rivalBeaten = clockMs <= rm;
+      view.rival!.lost = rivalBeaten!;
+      if (rivalBeaten!) game.progress.trophies.add(level.chapter - 1);
+      gameLog('level ${index + 1} rival ${rivalBeaten! ? 'beaten' : 'won'}');
+    }
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
@@ -322,9 +354,13 @@ class GameScene extends Screen {
   }
 
   // ---- rewarded helpers ---------------------------------------------------------
+  /// A toast queued during level setup: shown on the first game tick, once the
+  /// board is up (loading can stall the view clock past a short toast).
+  String? _pendingToast;
+
   void _toast(String m) {
     toast = m;
-    toastAt = view.nowMs;
+    toastLeft = 2600;
   }
 
   void _rewarded(String placement, void Function() reward) {
@@ -514,6 +550,7 @@ class GameScene extends Screen {
 
   @override
   void update(double dt) {
+    if (toastLeft > 0) toastLeft -= math.min(dt, 0.05) * 1000; // a slow frame never eats a toast
     if (!paused && !celebrating) {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
@@ -551,7 +588,7 @@ class _Hud extends Component {
   final GameScene scene;
   late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
-  TextPainter? _painted, _skinToast, _dailyDone, _dailyLine, _timeLine;
+  TextPainter? _painted, _skinToast, _dailyDone, _dailyLine, _timeLine, _rivalLine;
   final Map<String, TextPainter> _clock = {};
 
   void relayout() {
@@ -577,6 +614,7 @@ class _Hud extends Component {
         Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
     _dailyLine = null;
     _timeLine = null;
+    _rivalLine = null;
     final hints = scene.zen
         ? const ['Close the whole route —', 'then the snake strolls out. No rush.']
         : ds != null
@@ -711,6 +749,18 @@ class _Hud extends Component {
             candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
             _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
           }
+          final rb = s.rivalBeaten;
+          if (rb != null) {
+            // F-13: the boss race result, under the skin toast if both show
+            _rivalLine ??= textPainter(rb ? 'You beat the $kRivalName! Trophy won' : 'The $kRivalName won the race — try again!',
+                Fonts.body(40, color: Palette.ink, weight: 900));
+            final w = _rivalLine!.width + (rb ? 190 : 90);
+            final r = Rect.fromCenter(center: const Offset(540, 1470), width: w, height: 104); // above the win card
+            candyCard(canvas, r, face: rb ? Palette.star : Palette.hudBtn, lip: rb ? Palette.starLip : Palette.hudBtnLip, radius: 52, depth: 8);
+            final sp = game.sprites;
+            if (rb && sp != null) sp.draw(canvas, 'trophy', Offset(r.left + 70, r.center.dy - 6), 130);
+            _rivalLine!.paint(canvas, Offset(r.right - 45 - _rivalLine!.width, r.center.dy - _rivalLine!.height / 2));
+          }
         }
       case RunPhase.failed:
         final age = v.nowMs - v.failedAt - 400;
@@ -740,7 +790,7 @@ class _Hud extends Component {
       }
     }
     final ts = s.toast;
-    if (ts != null && v.nowMs - s.toastAt < 2600) {
+    if (ts != null && s.toastLeft > 0) {
       final tp = textPainter(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
       final r = Rect.fromCenter(center: const Offset(540, 470), width: tp.width + 70, height: tp.height + 40);
       candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);

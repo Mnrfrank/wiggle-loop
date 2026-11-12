@@ -203,6 +203,43 @@ void main() {
     expect(game.gameScene!.medals, isNull);
   });
 
+  testWithGame<WiggleGame>('boss finale: beat the Beetle for the trophy; lose and the level still counts (F-13)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    Future<GameScene> race({required double waitSec}) async {
+      game.startGame(24); // chapter 1 finale
+      await game.ready();
+      final s = game.gameScene!;
+      expect(s.rivalMs, isNotNull);
+      expect(s.view.rival, isNotNull);
+      for (var i = 0; i < (waitSec * 60).round(); i++) {
+        game.update(1 / 60); // dawdle before building
+      }
+      applyRoute(s.board, {for (var k = 0; k < s.level.meta!.detours.length; k++) k});
+      for (var i = 0; i < 60 * 300 && s.run.phase != RunPhase.escaped; i++) {
+        game.update(1 / 60);
+        if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      }
+      expect(s.run.phase, RunPhase.escaped);
+      return s;
+    }
+
+    var s = await race(waitSec: 0);
+    expect(s.rivalBeaten, isTrue);
+    expect(game.progress.trophies, contains(0));
+    game.progress.trophies.clear();
+    s = await race(waitSec: s.rivalMs! / 1000 + 1); // let the Beetle finish its lap first
+    expect(s.rivalDone, isTrue);
+    expect(s.view.rival!.won, isTrue);
+    expect(s.rivalBeaten, isFalse);
+    expect(game.progress.trophies, isEmpty);
+    expect(game.progress.isDone(24), isTrue, reason: 'losing the race never fails the level');
+    // ordinary levels have no race
+    game.startGame(23);
+    await game.ready();
+    expect(game.gameScene!.rivalMs, isNull);
+  });
+
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {
     final p = Progress();
     expect(p.isUnlocked(0), isTrue);
