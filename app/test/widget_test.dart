@@ -16,6 +16,8 @@ import 'package:wiggle_loop/scenes/home_scene.dart';
 import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/scenes/menus.dart';
 import 'package:wiggle_loop/ui/kit.dart';
+import 'package:wiggle_loop/meta/daily.dart';
+import 'package:wiggle_loop/scenes/daily_panel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -108,6 +110,60 @@ void main() {
       expect(game.handleBack(), isTrue);
       await game.ready();
     }
+  });
+
+  testWithGame<WiggleGame>('daily puzzle: locked until 10 clears, then a clear grows the streak and pays a hint (F-10)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    final day = dayNumber(DateTime(2026, 11, 12));
+    game.today = () => day;
+    // the calendar badge opens the card; before 10 clears it only offers "close"
+    var home = game.scene! as HomeScene;
+    home.pointerDown(1, kDailyBadge, 0);
+    home.pointerUp(1, kDailyBadge, 60);
+    expect(home.daily.open, isTrue);
+    expect([for (final b in home.daily.buttons) b.id], ['dailyclose']);
+    expect(game.handleBack(), isTrue, reason: 'back closes the card first');
+    expect(home.daily.open, isFalse);
+
+    for (var i = 0; i < kDailyUnlockAfter; i++) {
+      game.progress.complete(i, 3);
+    }
+    final hints = game.progress.hints;
+    Future<void> clearDaily(int stars) async {
+      game.startDaily();
+      await game.ready();
+      final s = game.gameScene!;
+      expect(s.daily, isTrue);
+      final take = starChoices(s.level)[stars]!;
+      applyRoute(s.board, take);
+      for (var i = 0; i < 60 * 90 && s.run.phase != RunPhase.escaped; i++) {
+        game.update(1 / 60);
+      }
+      expect(s.run.phase, RunPhase.escaped);
+      expect(s.run.starsCollected, stars);
+      expect(s.buttons.firstWhere((b) => b.id == 'next').visible, isTrue);
+      s.buttons.firstWhere((b) => b.id == 'next').onTap(); // DONE -> the map, daily card open
+      await game.ready();
+    }
+
+    await clearDaily(2);
+    home = game.scene! as HomeScene;
+    expect(home.daily.open, isTrue);
+    expect(game.progress.daily.best[day], 2);
+    expect(game.progress.daily.streakOn(day), 1);
+    expect(game.progress.hints, hints + kDailyHint);
+    expect(game.progress.best.length, kDailyUnlockAfter, reason: 'the daily never touches campaign progress');
+    expect(game.progress.unlocked, kDailyUnlockAfter + 1);
+
+    await clearDaily(3); // a replay improves the stars but pays nothing
+    expect(game.progress.daily.best[day], 3);
+    expect(game.progress.hints, hints + kDailyHint);
+
+    game.today = () => day + 1; // tomorrow: a new puzzle, the streak grows
+    await clearDaily(0);
+    expect(game.progress.daily.streakOn(day + 1), 2);
+    expect(game.table.daily(day + 1).canonical(), isNot(game.table.daily(day).canonical()));
   });
 
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {

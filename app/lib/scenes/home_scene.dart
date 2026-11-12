@@ -15,6 +15,7 @@ import '../ui/backdrop.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
+import 'daily_panel.dart';
 
 const double _step = 165; // content distance between nodes
 const double _section = 300; // extra space for each chapter header
@@ -27,8 +28,11 @@ double nodeX(int i) => 540 + 280 * math.sin(i * 0.72);
 class HomeScene extends Screen {
   @override
   String get id => 'home';
-  HomeScene({this.focus});
+  HomeScene({this.focus, this.openDaily = false});
   final int? focus; // level to centre on (default: the next level to play)
+  final bool openDaily; // F-10: come back from the daily puzzle with its card open
+  late final DailyPanel daily;
+  bool _badgeDown = false;
 
   final Scroller _scroll = Scroller(upward: true); // F-8: content follows the finger
   late final List<CandyButton> _buttons;
@@ -68,6 +72,8 @@ class HomeScene extends Screen {
           textColor: Palette.ink,
           onTap: game.showSettings),
     ];
+    daily = DailyPanel(game);
+    if (openDaily) daily.show();
     _logo = textPainter('Wiggle Loop', Fonts.display(76, color: Palette.ink));
     _stars = textPainter('${p.totalStars}', Fonts.display(52, color: Palette.ink));
     addAll([Backdrop(), PaintLayer(_paint)]);
@@ -88,9 +94,27 @@ class HomeScene extends Screen {
   double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
 
   // ---- input ---------------------------------------------------------------------
+  List<CandyButton> get _active => daily.open ? daily.buttons : _buttons;
+
   @override
   void pointerDown(int pointer, Offset p, double ts) {
-    for (final b in _buttons) {
+    if (daily.open) {
+      for (final b in daily.buttons) {
+        if (b.hit(p) && _btnPointer == null) {
+          _pressed = b..down = true;
+          _btnPointer = pointer;
+          return;
+        }
+      }
+      if (daily.tapOutside(p)) daily.close();
+      return;
+    }
+    if (daily.hitBadge(p) && _btnPointer == null) {
+      _badgeDown = true;
+      _btnPointer = pointer;
+      return;
+    }
+    for (final b in _active) {
       if (b.hit(p) && _btnPointer == null) {
         _pressed = b..down = true;
         _btnPointer = pointer;
@@ -108,6 +132,15 @@ class HomeScene extends Screen {
 
   @override
   void pointerUp(int pointer, Offset p, double ts) {
+    if (pointer == _btnPointer && _badgeDown) {
+      _badgeDown = false;
+      _btnPointer = null;
+      if (daily.hitBadge(p)) {
+        game.uiFeedback();
+        daily.show();
+      }
+      return;
+    }
     if (pointer == _btnPointer) {
       final b = _pressed!..down = false;
       _pressed = null;
@@ -126,6 +159,7 @@ class HomeScene extends Screen {
   void pointerCancel(int pointer) {
     _scroll.cancel(pointer);
     if (pointer == _btnPointer) {
+      _badgeDown = false;
       _pressed?.down = false;
       _pressed = null;
       _btnPointer = null;
@@ -163,6 +197,7 @@ class HomeScene extends Screen {
   void update(double dt) {
     _t += dt;
     _scroll.update(dt);
+    daily.update(dt);
     for (final b in _buttons) {
       b.update(dt);
     }
@@ -184,6 +219,8 @@ class HomeScene extends Screen {
     canvas.restore();
     _topBar(canvas);
     _bottomBar(canvas);
+    daily.renderBadge(canvas);
+    daily.renderCard(canvas, v);
   }
 
   void _road(Canvas canvas) {
@@ -335,5 +372,11 @@ class HomeScene extends Screen {
   }
 
   @override
-  bool onBack() => false; // home is the root: let the system close the app
+  bool onBack() {
+    if (daily.open) {
+      daily.close();
+      return true;
+    }
+    return false; // home is the root: let the system close the app
+  }
 }

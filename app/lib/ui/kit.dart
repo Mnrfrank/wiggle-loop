@@ -228,6 +228,12 @@ abstract final class Icons2 {
         Paint()..color = color);
   }
 
+  static void close(Canvas c, double s, Color color) {
+    final st = _stroke(color, s * 0.13);
+    c.drawLine(Offset(-s * 0.22, -s * 0.22), Offset(s * 0.22, s * 0.22), st);
+    c.drawLine(Offset(s * 0.22, -s * 0.22), Offset(-s * 0.22, s * 0.22), st);
+  }
+
   static void check(Canvas c, double s, Color color) {
     c.drawPath(
         Path()

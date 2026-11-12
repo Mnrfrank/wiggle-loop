@@ -19,6 +19,7 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - The reveal: snake paints its trail onto crossed tiles; on escape the route ignites as a fragment of the chapter painting (gallery assembles level-by-level). Snake skins change trail colour, so cosmetics change the paintings.
 - Levels are deterministic from seed (backwards generation, plan §7). Finales (each chapter's level 25) are shape-guided picture routes: the painting is rasterized onto the grid (`pictureMapper` 'fill' then 'fit'), the route walker prefers those cells, the best of N valid candidates by coverage/precision wins, and the same mapping draws a dashed ghost under the tiles. Search budgets are attempt COUNTS, never time — levels must be identical on every device.
 - Skins: 4 unlock by total stars (0/60/180/400), 2 premium via `IAP.purchase(sku, onGrant)`; the equipped skin's trail colour paints the trail, ignition confetti and gallery paintings.
+- Daily puzzle (F-10): never touches campaign progress/stars/unlocks; streak survives until the end of the next day; replays only improve the day's stars; a puzzle finished just after midnight still counts.
 - Monetization rules: rewarded video = hint / slow-mo (50 % speed, 10 s) / rescue at grace bump / skip after 3 fails. Interstitials only after every 3rd win, ≥90 s apart, never after a fail. IAP: Remove Ads $2.99, skin packs $0.99–1.99, hint bundles.
 - Colour-blind safe: connection state communicated by glow and shape, never hue alone.
 
@@ -90,7 +91,7 @@ swipe from the gallery and awards NO stars · clean save reset (new save key) at
 
 ## Fun roadmap (approved 2026-11-12 — one module per session, art + code each)
 - [x] F-9 Star choice everywhere — chapter 1 redesigned (5×5, two star detours, simple decoys): all 500 levels have real 0/1/2/3★ routes, proven by the snake; emulator plan computed in Dart
-- [ ] F-10 Daily puzzle — one date-seeded level a day (same for everyone, offline), calendar card on the map, streak flame, small daily reward
+- [x] F-10 Daily puzzle — one date-seeded level a day (`lib/meta/daily.dart`: same for everyone, offline; Mon Easy → Sun Hard from chapters 1-10 rules, own seed space), Blender calendar + streak-flame sprites, calendar badge beside PLAY + daily card (week strip, streak, reward), opens after 10 clears; clear = +1 hint, every 7th streak day +3; 366 days battery-tested (0-3★), 28 days pinned
 - [ ] F-11 Speed medals — bronze/silver/gold time targets per level (deterministic from route + par), timer, medals on map nodes and the escape card
 - [ ] F-12 Power-ups — on-board pickups (e.g. apple, ghost piece, speed burst) with Blender art, rules that never break star fairness
 - [ ] F-13 Boss finales — a rival creature racing a second route on chapter finales
