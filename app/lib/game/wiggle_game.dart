@@ -8,20 +8,31 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
+import '../meta/ad_rules.dart';
+import '../meta/ads.dart';
+import '../meta/audio.dart';
+import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
-import '../meta/store.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
+
+/// One-line game events in the device log (`adb logcat -s flutter`), read by
+/// the emulator play-test driver.
+void gameLog(String msg) {
+  // ignore: avoid_print
+  print('[wiggle] $msg');
+}
 
 class WiggleGame extends FlameGame {
   /// Shared logic clock; scenes read [FixedClock.alpha] to interpolate drawing.
@@ -47,8 +58,12 @@ class WiggleGame extends FlameGame {
 
   /// Stars, unlocks, skins and settings (in memory until the save lands in F-7).
   final Progress progress = Progress();
+  final GameAudio audio = GameAudio();
   final Iap iap = Iap();
   final Ads ads = Ads();
+  final AdRules adRules = AdRules();
+  double _clockSec = 0;
+  double get nowSec => _clockSec;
   Skin get skin => skinById(progress.skin);
 
   /// Last campaign level opened (the home map centres on it).
@@ -69,6 +84,10 @@ class WiggleGame extends FlameGame {
     sprites = await SpriteAtlas.load();
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
+    await _loadProgress();
+    await audio.init();
+    ads.init(); // async: ads preload in the background
+    iap.init(_grantSku);
     applySettings();
     showHome();
     installBridge(() {
@@ -134,21 +153,78 @@ class WiggleGame extends FlameGame {
     _show(GameScene(index: index, zen: zen));
   }
 
+  /// A completed (or restored) store purchase.
+  void _grantSku(String sku) {
+    switch (sku) {
+      case Sku.removeAds:
+        progress.adsRemoved = true;
+      case Sku.skinAurora:
+        progress.purchased.add('aurora');
+      case Sku.skinGilded:
+        progress.purchased.add('gilded');
+      case Sku.hints10:
+        progress.hints += 10;
+    }
+    gameLog('granted $sku');
+    saveProgress();
+  }
+
+  /// After a campaign WIN: an interstitial if the rules allow (never after a fail).
+  void maybeInterstitial() {
+    if (adRules.interstitialDue(wins: progress.wins, nowSec: nowSec, adsRemoved: progress.adsRemoved)) {
+      adRules.interstitialShown(nowSec);
+      ads.showInterstitial();
+    }
+  }
+
   /// Haptics respect the player's setting.
   void haptic(Future<void> Function() fn) {
     if (progress.haptics) fn();
   }
 
-  void applySettings() => lowFx = progress.reduceFx;
+  /// Button press feedback: haptic tick + UI pop.
+  void uiFeedback() {
+    haptic(HapticFeedback.selectionClick);
+    audio.ui();
+  }
 
-  /// Persistence arrives in F-7; every caller already marks the save points.
-  void saveProgress() {}
+  void applySettings() {
+    lowFx = progress.reduceFx || autoLowFx;
+    audio
+      ..sound = progress.sound
+      ..music = progress.music
+      ..track = progress.track;
+    audio.applyMusic();
+  }
+
+  SharedPreferences? _prefs;
+
+  Future<void> _loadProgress() async {
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      final raw = _prefs!.getString(Progress.saveKey);
+      if (raw != null) progress.copyFrom(Progress.fromJson(jsonDecode(raw) as Map<String, dynamic>));
+      gameLog('loaded progress unlocked=${progress.unlocked} stars=${progress.totalStars}');
+    } catch (e) {
+      gameLog('save unavailable ($e): playing from memory');
+    }
+  }
+
+  /// Writes the save (small JSON; called at the few moments progress changes).
+  void saveProgress() {
+    _prefs?.setString(Progress.saveKey, jsonEncode(progress.toJson()));
+  }
 
   /// Android back: the current screen decides (false = let the system handle it).
   bool handleBack() => _scene?.onBack() ?? false;
 
   /// App went to the background: pause a running level.
-  void onAppHidden() => gameScene?.pause();
+  void onAppHidden() {
+    gameScene?.pause();
+    audio.pauseAll();
+  }
+
+  void onAppShown() => audio.resumeAll();
 
   GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
 
@@ -180,8 +256,33 @@ class WiggleGame extends FlameGame {
     visibleDesign = Rect.fromLTWH((kDesignW - w) / 2, (kDesignH - h) / 2, w, h);
   }
 
+  // ---- adaptive quality governor (60 fps on low-end phones) -------------------
+  // If frames average slower than ~45 fps over a 3 s window, switch to lowFx
+  // (no halos, fewer sparks/confetti) for the rest of the session.
+  double _govTime = 0, _govSum = 0;
+  int _govFrames = 0;
+  bool autoLowFx = false;
+
+  void _govern(double dt) {
+    if (lowFx || dt <= 0 || dt > 0.25) return; // skip pauses / resume spikes
+    _govTime += dt;
+    _govSum += dt;
+    _govFrames++;
+    if (_govTime >= 3) {
+      final avg = _govSum / _govFrames;
+      if (avg > 1 / 45) {
+        lowFx = autoLowFx = true;
+        gameLog('governor: ${(1 / avg).round()} fps -> lowFx');
+      }
+      _govTime = _govSum = 0;
+      _govFrames = 0;
+    }
+  }
+
   @override
   void update(double dt) {
+    _clockSec += dt;
+    _govern(dt);
     clock.advance(dt, (step) {
       for (final t in List.of(_tickers)) {
         t(step);

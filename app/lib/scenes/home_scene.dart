@@ -113,7 +113,7 @@ class HomeScene extends Screen {
       _pressed = null;
       _btnPointer = null;
       if (b.hit(p)) {
-        game.haptic(HapticFeedback.selectionClick);
+        game.uiFeedback();
         b.onTap();
       }
       return;

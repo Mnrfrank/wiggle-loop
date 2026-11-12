@@ -11,10 +11,13 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../board/board_state.dart';
+import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/press.dart';
 import '../board/snake.dart';
 import '../levels/chapters.dart';
+import '../game/wiggle_game.dart' show gameLog;
+import '../meta/ad_rules.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -28,6 +31,9 @@ const Set<int> kTightStarts = {208, 313, 423, 99, 152, 176, 466, 483, 497};
 
 /// Early traps per level (this session): after one, the next attempt shows the tip.
 final Map<int, int> _earlyFails = {};
+
+/// Traps per level (this session): 'skip (ad)' is offered after 3.
+final Map<int, int> _fails = {};
 
 const _comboWords = ['Nice!', 'Great!', 'Sweet!', 'Wiggly!', 'On fire!'];
 
@@ -57,6 +63,10 @@ class GameScene extends Screen {
   double _lastJointAt = -1e9;
   int _combo = 0;
   bool tip = false;
+  bool slowmoUsed = false;
+  List<(int, int)>? _lazy; // the tiles the snake runs over on the solved board, in order
+  String? toast;
+  double toastAt = -1e9;
 
   LevelDef get level => game.table.level(index);
 
@@ -81,7 +91,17 @@ class GameScene extends Screen {
           lip: Palette.nextLip,
           onTap: _next)
         ..visible = false,
-      CandyButton(id: 'retry', rect: const Rect.fromLTWH(330, 1790, 420, 124), label: 'RETRY', fontSize: 70, onTap: () => _load(index))
+      CandyButton(id: 'retry', rect: const Rect.fromLTWH(100, 1790, 420, 124), label: 'RETRY', fontSize: 70, onTap: () => _load(index))
+        ..visible = false,
+      CandyButton(id: 'rescue', rect: const Rect.fromLTWH(560, 1790, 420, 124), label: 'RESCUE', fontSize: 60, icon: Icons2.video,
+          face: Palette.next, lip: Palette.nextLip, onTap: _rescue)
+        ..visible = false,
+      CandyButton(id: 'skipad', rect: const Rect.fromLTWH(770, 1600, 220, 84), label: 'SKIP', fontSize: 40, icon: Icons2.video,
+          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _skip)
+        ..visible = false,
+      hud('hint', const Rect.fromLTWH(618, 120, 124, 120), Icons2.bulb, _hint),
+      CandyButton(id: 'slowmo', rect: const Rect.fromLTWH(760, 1800, 270, 96), label: 'Slow-mo', fontSize: 40, icon: Icons2.video,
+          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _slowmo)
         ..visible = false,
     ];
     _pauseButtons = [
@@ -107,6 +127,7 @@ class GameScene extends Screen {
   }
 
   void _setupLevel() {
+    gameLog('level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
     if (!zen && index == 0 && !game.progress.coached) {
       final p = level.meta!.path;
@@ -123,6 +144,8 @@ class GameScene extends Screen {
     paused = false;
     result = null;
     celebrating = false;
+    slowmoUsed = false;
+    _lazy = null;
     _combo = 0;
     _hud.relayout();
     _syncButtons();
@@ -141,9 +164,11 @@ class GameScene extends Screen {
       }
       return;
     }
+    game.maybeInterstitial(); // wins only: never after a fail
     if (result?.chapterDone ?? false) {
       celebrating = true;
       celebrateAt = view.nowMs;
+      game.audio.chapter();
       view.confetti();
       game.haptic(HapticFeedback.heavyImpact);
       return;
@@ -168,9 +193,16 @@ class GameScene extends Screen {
         case 'next':
           b.visible = p == RunPhase.escaped;
         case 'retry':
+        case 'rescue':
           b.visible = p == RunPhase.failed;
+        case 'skipad':
+          b.visible = p == RunPhase.failed && !zen && AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
           b.visible = p == RunPhase.build || p == RunPhase.run;
+        case 'hint':
+          b.visible = zen ? p == RunPhase.build && !board.solved : p == RunPhase.build || p == RunPhase.run;
+        case 'slowmo':
+          b.visible = !zen && p == RunPhase.run && !slowmoUsed;
       }
     }
   }
@@ -185,20 +217,29 @@ class GameScene extends Screen {
       switch (e) {
         case StarPicked():
           game.haptic(HapticFeedback.mediumImpact);
-        case TileCleared():
+          game.audio.star();
+        case TileCleared(:final n):
           game.haptic(HapticFeedback.selectionClick);
+          game.audio.note(n);
         case Bumped():
           game.haptic(HapticFeedback.heavyImpact);
+          game.audio.bump();
           _shake(10, 160);
         case Failed():
           game.haptic(HapticFeedback.heavyImpact);
+          game.audio.fail();
           _shake(26, 420);
           if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
+          _fails[index] = (_fails[index] ?? 0) + 1;
+          gameLog('level ${index + 1} trapped after ${run.cleared.length} tiles');
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
+          game.audio.escape();
           _onEscape();
         case KeyPicked():
+          game.audio.key();
         case Rested():
+          game.audio.rest();
       }
     }
     run.events.clear();
@@ -206,15 +247,120 @@ class GameScene extends Screen {
   }
 
   void _onEscape() {
+    gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ''}');
     if (!game.progress.reduceFx) view.confetti();
     if (zen) return; // zen replays award nothing (v2 rule)
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected);
+    game.progress.wins++;
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
   }
+
+  // ---- rewarded helpers ---------------------------------------------------------
+  void _toast(String m) {
+    toast = m;
+    toastAt = view.nowMs;
+  }
+
+  void _rewarded(String placement, void Function() reward) {
+    final wasPaused = paused;
+    paused = true; // the snake waits while the video plays
+    game.ads.showRewarded(placement, () {
+      paused = wasPaused;
+      reward();
+      _syncButtons();
+    }, onUnavailable: () {
+      paused = wasPaused;
+      _toast('No video available right now — try again soon');
+    });
+  }
+
+  List<(int, int)> _lazyRoute() {
+    if (_lazy != null) return _lazy!;
+    final b = BoardState(level)..applySolution();
+    final r = SnakeRun(b);
+    for (var n = 0; n < 120 * 900 && r.phase != RunPhase.escaped && r.phase != RunPhase.failed; n++) {
+      r.step(1000 / 60);
+      r.resting = false;
+    }
+    return _lazy = [for (final sg in r.segs) (sg.t.x, sg.t.y)];
+  }
+
+  /// Turns one route tile (the next wrong one the snake will reach) to its
+  /// solution with the normal rotation animation. Returns it, or null.
+  Tile? _fixNext({int from = 0}) {
+    for (final (x, y) in _lazyRoute().skip(from)) {
+      final t = board.at(x, y);
+      if (!t.canRotate || board.occupied.contains(t) || t.def.solvedRot == null) continue;
+      for (final k in const [1, -1, 2]) {
+        if (!sameEdges(t.type, t.turns, t.def.solvedRot!) && sameEdges(t.type, t.turns + k, t.def.solvedRot!)) {
+          final (r, fresh) = board.rotate(t, k, view.nowMs, view.renderTurns(t));
+          if (r == RotateResult.rotated) {
+            view.ripple(t);
+            if (view.coachTile != null) {
+              view.coachTile = null;
+              game.progress.coached = true;
+            }
+            if (fresh.isNotEmpty) view.onFreshJoints(fresh);
+            return t;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  void _hint() {
+    void use() {
+      final t = _fixNext();
+      if (t == null) {
+        _toast('Nothing to fix — the route ahead is right!');
+        return;
+      }
+      game.progress.hints--;
+      game.saveProgress();
+      view.callout(t, 'Hint!');
+      game.audio.click();
+    }
+
+    if (game.progress.hints > 0) {
+      use();
+    } else {
+      _rewarded('hint', () {
+        game.progress.hints++;
+        use();
+      });
+    }
+  }
+
+  void _slowmo() => _rewarded('slowmo', () {
+        slowmoUsed = true;
+        run.slowmoMs = AdRules.slowmoMs;
+        _toast('Slow-mo: half speed for 10 s');
+      });
+
+  void _rescue() => _rewarded('rescue', () {
+        // fix the track ahead of the parked snake, then let it go on
+        var fixed = 0;
+        for (var k = 0; k < 4 && _fixNext() != null; k++) {
+          fixed++;
+        }
+        if (fixed == 0) board.applySolution(); // blocked by something rotation can't fix
+        run.revive();
+        _syncButtons();
+        gameLog('level ${index + 1} rescued');
+      });
+
+  void _skip() => _rewarded('skip', () {
+        game.progress.unlocked = math.max(game.progress.unlocked, math.min(index + 2, kLevelCount));
+        game.saveProgress();
+        _fails.remove(index);
+        gameLog('level ${index + 1} skipped');
+        _load(math.min(index + 1, kLevelCount - 1));
+      });
 
   void _shake(double amp, double ms) {
     if (game.progress.reduceFx) return;
@@ -259,7 +405,7 @@ class GameScene extends Screen {
       _pressedButton = null;
       _buttonPointer = null;
       if (b.hit(p)) {
-        game.haptic(HapticFeedback.selectionClick);
+        game.uiFeedback();
         b.onTap();
       }
       return;
@@ -287,6 +433,7 @@ class GameScene extends Screen {
       return;
     }
     game.haptic(HapticFeedback.selectionClick);
+    game.audio.tick();
     view.ripple(t);
     if (view.coachTile != null) {
       view.coachTile = null;
@@ -295,6 +442,7 @@ class GameScene extends Screen {
     }
     if (fresh.isNotEmpty) {
       game.haptic(HapticFeedback.lightImpact);
+      game.audio.click(); // every new edge match clicks (plan §2)
       view.onFreshJoints(fresh);
       _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
       _lastJointAt = view.nowMs;
@@ -402,8 +550,8 @@ class _Hud extends Component {
   @override
   void render(Canvas canvas) {
     final s = scene, v = s.view, run = s.run, game = s.game;
-    _title.paint(canvas, Offset(470 - _title.width / 2, 140));
-    _sub.paint(canvas, Offset(470 - _sub.width / 2, 222));
+    _title.paint(canvas, Offset(540 - _title.width / 2, 262));
+    _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
     if (!s.zen) {
       for (var i = 0; i < 3; i++) {
         final c = BoardView.starSlot(i) + const Offset(kBoardX, kBoardY);
@@ -465,7 +613,7 @@ class _Hud extends Component {
           final ns = s.result?.newSkin;
           if (ns != null) {
             _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Palette.ink, weight: 900));
-            final r = Rect.fromCenter(center: const Offset(540, 330), width: _skinToast!.width + 90, height: 96);
+            final r = Rect.fromCenter(center: const Offset(540, 172), width: _skinToast!.width + 90, height: 96);
             candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
             _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
           }
@@ -481,6 +629,28 @@ class _Hud extends Component {
     }
     for (final b in s.buttons) {
       b.render(canvas, pulse: b.id == 'next' ? math.sin(v.nowMs / 260) * 0.03 : 0);
+      if (b.id == 'hint' && b.visible) {
+        // hint count badge (a video badge when out of hints)
+        final o = Offset(b.rect.right - 14, b.rect.top + 18);
+        canvas.drawCircle(o, 26, Paint()..color = Palette.play);
+        final h = game.progress.hints;
+        if (h > 0) {
+          final tp = textPainter('$h', Fonts.body(30, color: Palette.white, weight: 900));
+          tp.paint(canvas, o - Offset(tp.width / 2, tp.height / 2));
+        } else {
+          canvas.save();
+          canvas.translate(o.dx, o.dy);
+          Icons2.video(canvas, 30, Palette.white);
+          canvas.restore();
+        }
+      }
+    }
+    final ts = s.toast;
+    if (ts != null && v.nowMs - s.toastAt < 2600) {
+      final tp = textPainter(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
+      final r = Rect.fromCenter(center: const Offset(540, 470), width: tp.width + 70, height: tp.height + 40);
+      candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);
+      tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
     final vis = game.visibleDesign;
     if (s.paused) {

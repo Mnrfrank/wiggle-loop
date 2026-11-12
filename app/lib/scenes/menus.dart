@@ -6,6 +6,8 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
+import '../meta/audio.dart';
+import '../meta/monetization_config.dart';
 import '../meta/skins.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
@@ -252,12 +254,12 @@ class SkinsScene extends MenuScreen {
         game.saveProgress();
       } else if (s.premium) {
         game.iap.purchase(s.sku!, () {
-          pr.purchased.add(s.id);
-          pr.skin = s.id;
+          pr.skin = s.id; // granted (and saved) by the store listener; equip it
           game.saveProgress();
+        }, onError: (m) {
+          _toast = m;
+          _toastAt = t;
         });
-        _toast = game.iap.enabled ? null : 'The store opens in the full release';
-        _toastAt = t;
       } else {
         _toast = 'Collect ${s.stars - pr.totalStars} more stars to unlock ${s.name}';
         _toastAt = t;
@@ -279,14 +281,15 @@ class SettingsScene extends MenuScreen {
 
   static const double _rowH = 150;
   late final List<(String, String, bool Function(), void Function(bool))> _rows = [
-    ('Music', 'calm ambient tracks (sound arrives in F-7)', () => game.progress.music, (v) => game.progress.music = v),
-    ('Sound effects', 'clicks, pops and notes (F-7)', () => game.progress.sound, (v) => game.progress.sound = v),
+    ('Music', 'calm ambient loops', () => game.progress.music, (v) => game.progress.music = v),
+    ('Sound effects', 'clicks, pops and rising trail notes', () => game.progress.sound, (v) => game.progress.sound = v),
     ('Haptics', 'a tick on every rotation', () => game.progress.haptics, (v) => game.progress.haptics = v),
     ('Reduce effects', 'fewer sparks and glows on slow phones', () => game.progress.reduceFx, (v) => game.progress.reduceFx = v),
   ];
 
   @override
-  double get contentHeight => (_rows.length + 2) * (_rowH + 24) + 40;
+  double get contentHeight => (_rows.length + 6) * (_rowH + 24) + 40;
+  String? _note;
 
   Rect _row(int i) => Rect.fromLTWH(50, i * (_rowH + 24) + 10, 980, _rowH);
 
@@ -320,10 +323,34 @@ class SettingsScene extends MenuScreen {
       }
       canvas.restore();
     }
-    final r = _row(_rows.length);
+    final tr = _row(_rows.length);
+    candyCard(canvas, tr, radius: 36, depth: 8);
+    textPainter('Music track', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
+    textPainter('tap to change', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
+    final tn = textPainter(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: Palette.playLip));
+    tn.paint(canvas, Offset(tr.right - 50 - tn.width, tr.center.dy - tn.height / 2));
+    final r = _row(_rows.length + 1);
     candyCard(canvas, r, radius: 36, depth: 8);
     textPainter('Replay the tutorial', Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
     textPainter('shows the tap hint on level 1 again', Fonts.body(32, color: Palette.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
+    // shop
+    final pr = game.progress, prices = game.iap.prices;
+    final shop = [
+      ('Remove ads', pr.adsRemoved ? 'thank you — no more ad breaks' : 'no ad breaks between levels', pr.adsRemoved ? 'owned' : prices[Sku.removeAds] ?? r'$2.99'),
+      ('10 hints', 'you have ${pr.hints} hints', prices[Sku.hints10] ?? r'$0.99'),
+      ('Restore purchases', _note ?? 'after reinstalling or on a new phone', ''),
+    ];
+    for (var k = 0; k < shop.length; k++) {
+      final (name, sub, price) = shop[k];
+      final sr = _row(_rows.length + 2 + k);
+      candyCard(canvas, sr, radius: 36, depth: 8);
+      textPainter(name, Fonts.display(50, color: Palette.ink)).paint(canvas, Offset(sr.left + 40, sr.top + 26));
+      textPainter(sub, Fonts.body(32, color: Palette.inkSoft), maxWidth: 640).paint(canvas, Offset(sr.left + 40, sr.top + 92));
+      if (price.isNotEmpty) {
+        final tp = textPainter(price, Fonts.display(46, color: Palette.playLip));
+        tp.paint(canvas, Offset(sr.right - 50 - tp.width, sr.center.dy - tp.height / 2));
+      }
+    }
   }
 
   @override
@@ -339,6 +366,29 @@ class SettingsScene extends MenuScreen {
       }
     }
     if (_row(_rows.length).contains(p)) {
+      game.progress
+        ..track = (game.progress.track + 1) % GameAudio.tracks.length
+        ..music = true;
+      game.applySettings();
+      game.saveProgress();
+      game.uiFeedback();
+      return;
+    }
+    void err(String m) => _note = m;
+    if (_row(_rows.length + 2).contains(p) && !game.progress.adsRemoved) {
+      game.iap.purchase(Sku.removeAds, () {}, onError: err);
+      return;
+    }
+    if (_row(_rows.length + 3).contains(p)) {
+      game.iap.purchase(Sku.hints10, () {}, onError: err);
+      return;
+    }
+    if (_row(_rows.length + 4).contains(p)) {
+      game.iap.restore();
+      _note = game.iap.available ? 'restoring…' : 'The store is not available right now';
+      return;
+    }
+    if (_row(_rows.length + 1).contains(p)) {
       game.progress.coached = false;
       game.saveProgress();
       game.startGame(0);

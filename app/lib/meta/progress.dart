@@ -1,7 +1,8 @@
-// ===== F-6: PLAYER PROGRESS =====
+// ===== F-6/F-7: PLAYER PROGRESS + SAVE =====
 // Best stars per completed level, linear unlocks, owned/equipped skins and
-// settings. Lives in memory for now; F-7 persists it (and adds a JSON
-// round-trip test). Zen replays never touch it (v2 rule).
+// settings. Saved as JSON in shared_preferences under a versioned key (v2 was
+// a clean reset in the web build; the Flutter app starts its own key).
+// Zen replays never touch it (v2 rule).
 import '../levels/chapters.dart';
 import 'skins.dart';
 
@@ -22,6 +23,82 @@ class Progress {
   final Set<String> purchased = {};
   bool coached = false; // level-1 tap coach shown
   bool music = true, sound = true, haptics = true, reduceFx = false;
+  int track = 0; // ambient music track (0..2)
+  bool adsRemoved = false; // 'Remove Ads' purchase
+  int wins = 0; // campaign escapes (interstitial cadence)
+  int hints = 3; // free hints to start; more from rewarded videos or the hint pack
+
+  static const String saveKey = 'wiggle2.progress.v1';
+
+  Map<String, Object> toJson() => {
+        'v': 1,
+        'best': {for (final e in best.entries) '${e.key}': e.value},
+        'unlocked': unlocked,
+        'skin': skin,
+        'purchased': purchased.toList(),
+        'coached': coached,
+        'music': music,
+        'sound': sound,
+        'haptics': haptics,
+        'reduceFx': reduceFx,
+        'track': track,
+        'adsRemoved': adsRemoved,
+        'wins': wins,
+        'hints': hints,
+      };
+
+  /// Restores from [j]; anything missing or malformed keeps its default (a
+  /// corrupt save must never crash the game).
+  static Progress fromJson(Map<String, dynamic> j) {
+    final p = Progress();
+    try {
+      final b = j['best'];
+      if (b is Map) {
+        for (final e in b.entries) {
+          final i = int.tryParse('${e.key}'), s = e.value;
+          if (i != null && i >= 0 && i < kLevelCount && s is num) p.best[i] = s.toInt().clamp(0, 3);
+        }
+      }
+      final u = j['unlocked'];
+      if (u is num) p.unlocked = u.toInt().clamp(1, kLevelCount);
+      if (j['skin'] is String) p.skin = j['skin'] as String;
+      final pu = j['purchased'];
+      if (pu is List) p.purchased.addAll(pu.whereType<String>());
+      bool flag(String k, bool d) => j[k] is bool ? j[k] as bool : d;
+      p.coached = flag('coached', false);
+      p.music = flag('music', true);
+      p.sound = flag('sound', true);
+      p.haptics = flag('haptics', true);
+      p.reduceFx = flag('reduceFx', false);
+      p.adsRemoved = flag('adsRemoved', false);
+      if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
+      if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
+      if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
+    } catch (_) {
+      // keep whatever parsed so far
+    }
+    return p;
+  }
+
+  void copyFrom(Progress o) {
+    best
+      ..clear()
+      ..addAll(o.best);
+    unlocked = o.unlocked;
+    skin = o.skin;
+    purchased
+      ..clear()
+      ..addAll(o.purchased);
+    coached = o.coached;
+    music = o.music;
+    sound = o.sound;
+    haptics = o.haptics;
+    reduceFx = o.reduceFx;
+    track = o.track;
+    adsRemoved = o.adsRemoved;
+    wins = o.wins;
+    hints = o.hints;
+  }
 
   int get totalStars => best.values.fold(0, (a, b) => a + b);
   bool isUnlocked(int i) => i < unlocked;

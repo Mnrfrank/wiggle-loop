@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flame_test/flame_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/snake.dart';
+import 'package:wiggle_loop/meta/ad_rules.dart';
 import 'package:wiggle_loop/meta/progress.dart';
 import 'package:wiggle_loop/meta/skins.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
@@ -13,6 +17,42 @@ import 'package:wiggle_loop/scenes/menus.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('save: progress survives a JSON round trip; corrupt saves fall back safely', () {
+    final p = Progress()
+      ..complete(0, 3)
+      ..complete(1, 2)
+      ..skin = 'ember'
+      ..purchased.add('aurora')
+      ..haptics = false
+      ..track = 2
+      ..coached = true;
+    final q = Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect(q.best, p.best);
+    expect(q.unlocked, 3);
+    expect(q.skin, 'ember');
+    expect(q.purchased, {'aurora'});
+    expect(q.haptics, isFalse);
+    expect(q.track, 2);
+    expect(q.coached, isTrue);
+    final bad = Progress.fromJson({'best': {'x': 'y', '7': 99, '-3': 1}, 'unlocked': 'lots', 'track': 99});
+    expect(bad.best, {7: 3});
+    expect(bad.unlocked, 1);
+    expect(bad.track, 2);
+  });
+
+  testWithGame<WiggleGame>('save: an escape is written and loads back on the next launch', WiggleGame.new, (game) async {
+    await game.ready();
+    game.progress.complete(0, 3);
+    game.saveProgress();
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(Progress.saveKey);
+    expect(raw, isNotNull);
+    final restored = Progress.fromJson(jsonDecode(raw!) as Map<String, dynamic>);
+    expect(restored.starsOf(0), 3);
+    expect(restored.isUnlocked(1), isTrue);
+  });
 
   group('FixedClock', () {
     test('runs whole ticks only and carries the remainder', () {
@@ -185,5 +225,52 @@ void main() {
     expect(scene.run.dist, d);
     expect(game.handleBack(), isTrue); // back closes the pause menu
     expect(scene.paused, isFalse);
+  });
+
+  test('ad rules: interstitial every 3rd win, >= 90 s apart, never with Remove Ads', () {
+    final r = AdRules();
+    expect(r.interstitialDue(wins: 1, nowSec: 10, adsRemoved: false), isFalse);
+    expect(r.interstitialDue(wins: 3, nowSec: 10, adsRemoved: false), isTrue);
+    r.interstitialShown(10);
+    expect(r.interstitialDue(wins: 6, nowSec: 60, adsRemoved: false), isFalse); // too soon
+    expect(r.interstitialDue(wins: 6, nowSec: 101, adsRemoved: false), isTrue);
+    expect(r.interstitialDue(wins: 9, nowSec: 999, adsRemoved: true), isFalse);
+    expect(AdRules.skipOffered(2), isFalse);
+    expect(AdRules.skipOffered(3), isTrue);
+  });
+
+  testWithGame<WiggleGame>('hint fixes the next wrong route tile; rescue revives a trapped snake', WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(1);
+    await game.ready();
+    final scene = game.scene as GameScene;
+    final hintsBefore = game.progress.hints;
+    final hintBtn = scene.buttons.firstWhere((b) => b.id == 'hint');
+    scene.pointerDown(3, hintBtn.rect.center, 100);
+    scene.pointerUp(3, hintBtn.rect.center, 140);
+    expect(game.progress.hints, hintsBefore - 1);
+    // the hinted tile is the den neighbour: the snake sets off
+    for (var i = 0; i < 60 * 10 && scene.run.phase != RunPhase.failed; i++) {
+      game.update(1 / 60);
+    }
+    expect(scene.run.phase, RunPhase.failed); // nothing else built: trapped
+    final rescue = scene.buttons.firstWhere((b) => b.id == 'rescue');
+    expect(rescue.visible, isTrue);
+    scene.pointerDown(4, rescue.rect.center, 200);
+    scene.pointerUp(4, rescue.rect.center, 240); // test ads grant at once
+    expect(scene.run.phase, RunPhase.run);
+  });
+
+  testWithGame<WiggleGame>('governor: sustained slow frames switch on lowFx', WiggleGame.new, (game) async {
+    await game.ready();
+    expect(game.lowFx, isFalse);
+    for (var i = 0; i < 100; i++) {
+      game.update(1 / 60);
+    }
+    expect(game.lowFx, isFalse);
+    for (var i = 0; i < 120; i++) {
+      game.update(1 / 25);
+    }
+    expect(game.lowFx, isTrue);
   });
 }
