@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/board/edges.dart';
+import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/meta/ad_rules.dart';
 import 'package:wiggle_loop/meta/progress.dart';
@@ -147,16 +148,15 @@ void main() {
       ts += 200;
     }
 
-    // route tiles first, the den neighbour last (a smart player builds ahead)
+    // the 3-star route (every star detour walked); route tiles first, the den
+    // neighbour last (a smart player builds ahead)
     final den = board.level.den;
-    final route = [
-      for (final row in board.tiles)
-        for (final t in row)
-          if (t.canRotate && t.onRoute) t,
-    ]..sort((a, b) => ((a.x - den.x).abs() + (a.y - den.y).abs() == 1 ? 1 : 0) -
-        ((b.x - den.x).abs() + (b.y - den.y).abs() == 1 ? 1 : 0));
+    final want = routeTurns(board, {for (var k = 0; k < board.level.meta!.detours.length; k++) k});
+    final route = want.keys.toList()
+      ..sort((a, b) => ((a.x - den.x).abs() + (a.y - den.y).abs() == 1 ? 1 : 0) -
+          ((b.x - den.x).abs() + (b.y - den.y).abs() == 1 ? 1 : 0));
     for (final t in route) {
-      for (var g = 0; g < 4 && !sameEdges(t.type, t.turns, t.def.solvedRot!); g++) {
+      for (var g = 0; g < 4 && !sameEdges(t.type, t.turns, want[t]!); g++) {
         tap(t.x, t.y);
       }
     }
