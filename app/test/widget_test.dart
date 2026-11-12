@@ -17,6 +17,7 @@ import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/scenes/menus.dart';
 import 'package:wiggle_loop/ui/kit.dart';
 import 'package:wiggle_loop/meta/daily.dart';
+import 'package:wiggle_loop/meta/events.dart';
 import 'package:wiggle_loop/meta/medals.dart';
 import 'package:wiggle_loop/scenes/daily_panel.dart';
 
@@ -238,6 +239,40 @@ void main() {
     game.startGame(23);
     await game.ready();
     expect(game.gameScene!.rivalMs, isNull);
+  });
+
+  testWithGame<WiggleGame>('events: 10 levels in a row, NEXT walks them, the 10th wins the event skin (F-14)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    game.today = () => dayNumber(DateTime(2026, 11, 12)); // Pumpkin Patch is on
+    for (var i = 0; i < kDailyUnlockAfter; i++) {
+      game.progress.complete(i, 3);
+    }
+    expect(game.progress.owns(skinById('pumpkin')), isFalse);
+    game.startEvent(0);
+    await game.ready();
+    final s = game.gameScene!;
+    for (var lv = 0; lv < kEventLevels; lv++) {
+      expect(s.event?.id, 'pumpkin');
+      expect(s.eventLevel, lv);
+      expect(s.medals, isNull, reason: 'events are not timed');
+      applyRoute(s.board, {for (var k = 0; k < s.level.meta!.detours.length; k++) k});
+      for (var i = 0; i < 60 * 300 && s.run.phase != RunPhase.escaped; i++) {
+        game.update(1 / 60);
+        if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      }
+      expect(s.run.phase, RunPhase.escaped, reason: 'event level ${lv + 1}');
+      expect(s.run.starsCollected, 3);
+      final next = s.buttons.firstWhere((b) => b.id == 'next');
+      expect(next.label, lv == kEventLevels - 1 ? 'DONE' : 'NEXT');
+      if (lv < kEventLevels - 1) next.onTap();
+    }
+    expect(s.eventSkinWon?.id, 'pumpkin');
+    expect(game.progress.owns(skinById('pumpkin')), isTrue);
+    expect(game.progress.best.length, kDailyUnlockAfter, reason: 'events never touch campaign progress');
+    s.buttons.firstWhere((b) => b.id == 'next').onTap(); // DONE -> the map, event card open
+    await game.ready();
+    expect((game.scene! as HomeScene).events.open, isTrue);
   });
 
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {

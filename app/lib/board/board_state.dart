@@ -93,6 +93,20 @@ class BoardState {
   /// A neighbour already facing the den at load is turned away (deterministic),
   /// so the snake never sets off before the first tap.
   void _openEnds() {
+    // Loose pieces the 3-star route must turn away from a closed shortcut
+    // tee: they may not be asked to turn away from the den/exit too (some
+    // can't do both, which made 3 stars impossible — found by the F-14 battery).
+    final quietNeeded = <Tile, int>{}; // loose piece -> direction of its tee
+    final m = level.meta;
+    if (m != null) {
+      int dirTo(Cell a, Cell b) => b.x - a.x == 1 ? Dir.e : b.x - a.x == -1 ? Dir.w : b.y - a.y == 1 ? Dir.s : Dir.n;
+      for (final dt in m.detours) {
+        final c = m.path[dt.bi];
+        final extra = 6 - dirTo(c, m.path[dt.bi - 1]) - dirTo(c, m.path[dt.bi + 1]) - dirTo(c, m.path[dt.ri]);
+        final n = _nb(tiles[c.y][c.x], extra);
+        if (n != null && !n.onRoute) quietNeeded[n] = Dir.opposite(extra);
+      }
+    }
     for (final t in [den, exit]) {
       // never toward a route tee/cross: a shortcut tee always opens 3 sides, so
       // it would be forced to face the end and cut the 3-star route short. A
@@ -102,6 +116,7 @@ class BoardState {
           n != null &&
           n.canRotate &&
           !(n.onRoute && (n.type == TileType.tee || n.type == TileType.cross)) &&
+          !quietNeeded.containsKey(n) &&
           (n.type != TileType.cross || t == exit);
       var p = edgesOf(t.type, t.turns);
       for (var d = 0; d < 4; d++) {
@@ -110,7 +125,7 @@ class BoardState {
       // at least two ways in/out: loosen what hems the end in, mildest first —
       // a rock becomes a loose piece, a decoy cross by the den a tee, a
       // pre-locked track unlocks. (Portals and one-way tracks are never touched.)
-      for (final pass in const [0, 1, 2]) {
+      for (final pass in const [0, 1, 2, 3]) {
         for (var d = 0; d < 4 && p.reduce((a, b) => a + b) < 2; d++) {
           final n = _nb(t, d);
           if (n == null || p[d] == 1) continue;
@@ -123,6 +138,10 @@ class BoardState {
           } else if (pass == 2 && def.fixed && n.type.rotatable && def.oneWayDir == null && def.gateId == 0) {
             loose = CellDef(type: n.type, scramble: n.turns, solvedRot: def.solvedRot, star: def.star,
                 keyId: def.keyId, rest: def.rest, variant: def.variant);
+          } else if (pass == 3 && quietNeeded.containsKey(n)) {
+            // a piece that can turn away from both the end and its tee at once
+            final toEnd = Dir.opposite(d), toTee = quietNeeded[n]!;
+            loose = CellDef(type: toEnd == Dir.opposite(toTee) ? TileType.straight : TileType.corner, scramble: n.turns);
           }
           if (loose == null) continue;
           tiles[n.y][n.x] = Tile(loose, n.x, n.y);

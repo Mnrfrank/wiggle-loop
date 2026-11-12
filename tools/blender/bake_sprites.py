@@ -565,6 +565,80 @@ def bake_trophy():
     render('trophy')
 
 
+# ===== F-14: EVENT EMBLEMS =====
+def bake_event_pumpkin():
+    reset(tilt_deg=28, sun_tilt_deg=30, sun_strength=2.3, ambient=0.42)
+    shadow_catcher(0)
+    skin = mat('pumpkin', '#ff8a3d', rough=0.3, coat=0.9)
+    for i in range(8):  # ribbed lobes around the middle
+        a = i * math.pi / 4
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.17, location=(0.11 * math.cos(a), 0.11 * math.sin(a), 0.2), segments=32, ring_count=16)
+        lobe = smooth(bpy.context.active_object)
+        lobe.scale = (1.0, 1.0, 1.05)
+        lobe.data.materials.append(skin)
+    stem = box(0.06, 0.06, 0.13, 0.4, mat('pstem', '#5c8a3a', rough=0.6), bevel=0.02)
+    stem.rotation_euler = (math.radians(-10), math.radians(8), 0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.09, location=(0.1, 0.05, 0.42))
+    leaf = smooth(bpy.context.active_object)
+    leaf.scale = (1.2, 0.55, 0.15)
+    leaf.data.materials.append(mat('pleaf', '#7cc35a', rough=0.5))
+    render('event_pumpkin')
+
+
+def bake_event_snow():
+    reset(sun_tilt_deg=24, sun_strength=2.2, ambient=0.5)
+    shadow_catcher(0)
+    ice = mat('ice', '#bfeeff', rough=0.12, coat=1.0, emission='#9fe3ff', emit_strength=0.25)
+    for i in range(6):
+        a = i * math.pi / 3
+        ca, sa = math.cos(a), math.sin(a)
+        tube([(0, 0), (0.36 * ca, 0.36 * sa)], 0.035, ice, 0.08)
+        for f in (0.18, 0.27):  # little side branches
+            bx, by = f * ca, f * sa
+            for side in (-1, 1):
+                b2 = a + side * math.radians(45)
+                tube([(bx, by), (bx + 0.09 * math.cos(b2), by + 0.09 * math.sin(b2))], 0.022, ice, 0.08)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.07, location=(0, 0, 0.09))
+    smooth(bpy.context.active_object).data.materials.append(ice)
+    render('event_snow')
+
+
+def bake_event_blossom():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.2, ambient=0.45)
+    shadow_catcher(0)
+    petal = mat('petal', '#ffb3d1', rough=0.35, coat=0.6)
+    for i in range(5):
+        a = math.pi / 2 + i * 2 * math.pi / 5
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.15, location=(0.17 * math.cos(a), 0.17 * math.sin(a), 0.07), segments=32, ring_count=16)
+        p = smooth(bpy.context.active_object)
+        p.scale = (1.0, 0.85, 0.3)
+        p.rotation_euler = (0, 0, a)
+        p.data.materials.append(petal)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.09, location=(0, 0, 0.11))
+    c = smooth(bpy.context.active_object)
+    c.scale = (1, 1, 0.6)
+    c.data.materials.append(mat('pistil', '#ffc93c', rough=0.4, emission='#ffb300', emit_strength=0.2))
+    render('event_blossom')
+
+
+def bake_event_sunny():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.2, ambient=0.5)
+    shadow_catcher(0)
+    sun = mat('sunface', '#ffd23f', rough=0.25, coat=1.0, emission='#ffb300', emit_strength=0.35)
+    ray = mat('sunray', '#ff9f3d', rough=0.3, coat=0.8, emission='#ff7a1f', emit_strength=0.25)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.21, location=(0, 0, 0.14), segments=48, ring_count=24)
+    o = smooth(bpy.context.active_object)
+    o.scale = (1, 1, 0.65)
+    o.data.materials.append(sun)
+    for i in range(10):
+        a = i * math.pi / 5
+        bpy.ops.mesh.primitive_cone_add(radius1=0.06, radius2=0.0, depth=0.13, location=(0.31 * math.cos(a), 0.31 * math.sin(a), 0.1), vertices=24)
+        r = smooth(bpy.context.active_object)
+        r.rotation_euler = (0, math.radians(90), a)
+        r.data.materials.append(ray)
+    render('event_sunny')
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
@@ -589,6 +663,10 @@ SPRITES = {
     'pickup_bubble': bake_bubble,
     'beetle': bake_beetle,
     'trophy': bake_trophy,
+    'event_pumpkin': bake_event_pumpkin,
+    'event_snow': bake_event_snow,
+    'event_blossom': bake_event_blossom,
+    'event_sunny': bake_event_sunny,
 }
 
 

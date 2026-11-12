@@ -5,6 +5,7 @@
 // Zen replays never touch it (v2 rule).
 import '../levels/chapters.dart';
 import 'daily.dart';
+import 'events.dart';
 import 'skins.dart';
 
 class CompleteResult {
@@ -39,6 +40,10 @@ class Progress {
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
 
+  /// F-14: best stars per event level ('event.season.i') and event skins won.
+  final Map<String, int> eventBest = {};
+  final Set<String> eventSkins = {};
+
   static const String saveKey = 'wiggle2.progress.v1';
 
   Map<String, Object> toJson() => {
@@ -61,6 +66,8 @@ class Progress {
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
         'seen': seen.toList(),
         'trophies': trophies.toList(),
+        'eventBest': eventBest,
+        'eventSkins': eventSkins.toList(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -105,6 +112,14 @@ class Progress {
       if (sn is List) p.seen.addAll(sn.whereType<String>());
       final tr = j['trophies'];
       if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kChapters.length));
+      final eb = j['eventBest'];
+      if (eb is Map) {
+        for (final e in eb.entries) {
+          if (e.value is num) p.eventBest['${e.key}'] = (e.value as num).toInt().clamp(0, 3);
+        }
+      }
+      final es = j['eventSkins'];
+      if (es is List) p.eventSkins.addAll(es.whereType<String>());
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -142,6 +157,29 @@ class Progress {
     trophies
       ..clear()
       ..addAll(o.trophies);
+    eventBest
+      ..clear()
+      ..addAll(o.eventBest);
+    eventSkins
+      ..clear()
+      ..addAll(o.eventSkins);
+  }
+
+  /// F-14: event levels done this season.
+  int eventDone(GameEvent e, int season) {
+    var n = 0;
+    for (var i = 0; i < kEventLevels; i++) {
+      if (eventBest.containsKey(eventKey(e, season, i))) n++;
+    }
+    return n;
+  }
+
+  /// Records an event level clear; returns the skin newly won (all 10 done).
+  Skin? completeEvent(GameEvent e, int season, int i, int stars) {
+    final k = eventKey(e, season, i);
+    eventBest[k] = (eventBest[k] ?? -1) < stars ? stars : eventBest[k]!;
+    if (eventDone(e, season) == kEventLevels && eventSkins.add(e.skin)) return skinById(e.skin);
+    return null;
   }
 
   /// F-11: records an escape time; returns (new best time?, medal improved?).
@@ -199,7 +237,11 @@ class Progress {
   /// F-10: the daily puzzle opens after [kDailyUnlockAfter] campaign clears.
   bool get dailyOpen => best.length >= kDailyUnlockAfter;
 
-  bool owns(Skin s) => s.premium ? purchased.contains(s.id) : totalStars >= s.stars;
+  bool owns(Skin s) => s.event != null
+      ? eventSkins.contains(s.id)
+      : s.premium
+          ? purchased.contains(s.id)
+          : totalStars >= s.stars;
 
   CompleteResult complete(int level, int stars) {
     final first = !best.containsKey(level);

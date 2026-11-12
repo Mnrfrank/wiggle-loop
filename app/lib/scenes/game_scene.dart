@@ -19,6 +19,8 @@ import '../levels/chapters.dart';
 import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
 import '../meta/daily.dart';
+import '../meta/events.dart';
+import '../meta/skins.dart';
 import '../meta/medals.dart';
 import '../meta/rival.dart';
 import '../meta/progress.dart';
@@ -43,7 +45,18 @@ const _comboWords = ['Nice!', 'Great!', 'Sweet!', 'Wiggly!', 'On fire!'];
 class GameScene extends Screen {
   @override
   String get id => 'game';
-  GameScene({int index = 0, this.zen = false, this.dailyDay}) : index = dailyDay != null ? dailyIndex(dailyDay) : index;
+  GameScene({int index = 0, this.zen = false, this.dailyDay, this.event, this.eventSeason = 0, this.eventLevel = 0})
+      : index = dailyDay != null
+            ? dailyIndex(dailyDay)
+            : event != null
+                ? eventIndex(event, eventLevel)
+                : index;
+
+  /// F-14: an event level (null in the campaign, Zen and the daily).
+  final GameEvent? event;
+  final int eventSeason;
+  int eventLevel;
+  Skin? eventSkinWon;
 
   int index;
   final bool zen;
@@ -59,7 +72,7 @@ class GameScene extends Screen {
   MedalTimes? medals; // campaign levels only
   Medal medalWon = Medal.none;
   bool newBestTime = false;
-  bool get timed => !zen && !daily;
+  bool get timed => !zen && !daily && event == null;
 
   /// F-13: the boss race on chapter finales — the Beetle's lap time (ms),
   /// null elsewhere; whether it already crossed the line; the race result.
@@ -93,7 +106,11 @@ class GameScene extends Screen {
   String? toast;
   double toastLeft = 0; // ms left on screen, counted in clamped frame steps
 
-  LevelDef get level => daily ? game.table.daily(dailyDay!) : game.table.level(index);
+  LevelDef get level => daily
+      ? game.table.daily(dailyDay!)
+      : event != null
+          ? game.table.event(event!, eventSeason, eventLevel)
+          : game.table.level(index);
 
   @override
   Future<void> onLoad() async {
@@ -110,7 +127,7 @@ class GameScene extends Screen {
       CandyButton(
           id: 'next',
           rect: const Rect.fromLTWH(560, 1790, 420, 124),
-          label: daily ? 'DONE' : 'NEXT',
+          label: daily || (event != null && eventLevel == kEventLevels - 1) ? 'DONE' : 'NEXT',
           fontSize: 70,
           face: Palette.next,
           lip: Palette.nextLip,
@@ -168,9 +185,13 @@ class GameScene extends Screen {
       game.saveProgress();
       _pendingToast = 'New! ${fresh.map((k) => k.title).join('  ·  ')}';
     }
-    gameLog(daily ? 'daily $dailyDay start' : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
+    gameLog(daily
+        ? 'daily $dailyDay start'
+        : event != null
+            ? 'event ${event!.id} ${eventLevel + 1} start'
+            : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
-    if (!zen && !daily && index == 0 && !game.progress.coached) {
+    if (!zen && !daily && event == null && index == 0 && !game.progress.coached) {
       final p = level.meta!.path;
       view.coachTile = board.at(p[1].x, p[1].y);
     }
@@ -178,13 +199,14 @@ class GameScene extends Screen {
 
   void _load(int i) {
     index = i;
-    if (!zen && !daily) game.currentLevel = i;
+    if (!zen && !daily && event == null) game.currentLevel = i;
     board = BoardState(level);
     run = SnakeRun(board, zen: zen);
     view.setBoard(board, run);
     paused = false;
     result = null;
     dailyResult = null;
+    eventSkinWon = null;
     celebrating = false;
     slowmoUsed = false;
     _lazy = null;
@@ -194,7 +216,7 @@ class GameScene extends Screen {
     _setupLevel();
   }
 
-  void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel, daily: daily);
+  void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel, daily: daily, event: event != null);
 
   void _next() {
     if (zen) {
@@ -209,6 +231,16 @@ class GameScene extends Screen {
     game.maybeInterstitial(); // wins only: never after a fail
     if (daily) {
       game.showHome(daily: true); // back to the map with the daily card open
+      return;
+    }
+    if (event != null) {
+      if (eventLevel < kEventLevels - 1) {
+        eventLevel++;
+        _load(eventIndex(event!, eventLevel));
+        _buttons.firstWhere((b) => b.id == 'next').label = eventLevel == kEventLevels - 1 ? 'DONE' : 'NEXT';
+      } else {
+        game.showHome(event: true);
+      }
       return;
     }
     if (result?.chapterDone ?? false) {
@@ -242,7 +274,7 @@ class GameScene extends Screen {
         case 'rescue':
           b.visible = p == RunPhase.failed;
         case 'skipad':
-          b.visible = p == RunPhase.failed && !zen && !daily && AdRules.skipOffered(_fails[index] ?? 0);
+          b.visible = p == RunPhase.failed && !zen && !daily && event == null && AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
           b.visible = p == RunPhase.build || p == RunPhase.run;
         case 'hint':
@@ -312,6 +344,7 @@ class GameScene extends Screen {
 
   void _onEscape() {
     if (daily) return _onDailyEscape();
+    if (event != null) return _onEventEscape();
     gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ' time=${(playMs / 1000).toStringAsFixed(1)}'}');
     if (!game.progress.reduceFx) view.confetti();
     if (zen) return; // zen replays award nothing (v2 rule)
@@ -335,6 +368,18 @@ class GameScene extends Screen {
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
+  }
+
+  /// F-14: an event clear records its stars; the 10th one wins the skin.
+  void _onEventEscape() {
+    eventSkinWon = game.progress.completeEvent(event!, eventSeason, eventLevel, run.starsCollected);
+    game.progress.wins++;
+    _earlyFails.remove(index);
+    game.saveProgress();
+    if (!game.progress.reduceFx) view.confetti();
+    if (eventSkinWon != null) game.audio.chapter();
+    gameLog('event ${event!.id} ${eventLevel + 1} escaped stars=${run.starsCollected}'
+        '${eventSkinWon != null ? ' skin=${eventSkinWon!.id}' : ''}');
   }
 
   /// F-10: a daily clear records the day, grows the streak and grants hints
@@ -596,10 +641,13 @@ class _Hud extends Component {
     final finale = l.meta?.picture ?? false;
     final ink = scene.zen ? Palette.zenInk : Palette.ink;
     final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
+    final ev = scene.event;
     _title = textPainter(
         ds != null
             ? 'Daily puzzle · ${ds.shortDate}'
-            : scene.zen
+            : ev != null
+                ? '${ev.name} · ${scene.eventLevel + 1}/$kEventLevels'
+                : scene.zen
                 ? 'Zen · ${l.chapter}-${l.level}'
                 : finale
                     ? 'Chapter ${l.chapter} · Finale'
@@ -608,7 +656,9 @@ class _Hud extends Component {
     _sub = textPainter(
         ds != null
             ? '${ds.weekdayName}  ·  ${ds.label}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
-            : scene.zen
+            : ev != null
+                ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
+                : scene.zen
                 ? 'the snake waits for the whole route'
                 : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
         Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
@@ -620,7 +670,9 @@ class _Hud extends Component {
         : ds != null
             // daily: one puzzle for everyone today; the chapter's twist, named for today
             ? ['Today\'s puzzle — the same for every player', ...l.hints.take(1).map((h) => h.replaceFirst('New: ', 'Today: '))]
-            : l.hints;
+            : ev != null
+                ? [ev.tagline, 'Finish all $kEventLevels for the ${skinById(ev.skin).name} skin']
+                : l.hints;
     _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(42, color: ink), maxWidth: 960)];
     _escaped = textPainter('Escaped!', Fonts.display(76, color: Palette.ink));
     _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Palette.inkSoft));
@@ -711,6 +763,8 @@ class _Hud extends Component {
             });
           } else if (s.daily) {
             _card(canvas, age, h: 220, cy: 1675, (c) => _dailyCard(c, s, age));
+          } else if (s.event != null) {
+            _card(canvas, age, h: 220, cy: 1675, (c) => _eventCard(c, s, age));
           } else {
             _card(canvas, age, h: 220, cy: 1675, (c) {
               // the chapter painting gains this level's fragment
@@ -742,7 +796,7 @@ class _Hud extends Component {
               _starRow(c, const Offset(250, -30), 38, run.starsCollected, age);
             });
           }
-          final ns = s.result?.newSkin;
+          final ns = s.result?.newSkin ?? s.eventSkinWon;
           if (ns != null) {
             _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Palette.ink, weight: 900));
             final r = Rect.fromCenter(center: const Offset(540, 172), width: _skinToast!.width + 90, height: 96);
@@ -845,6 +899,32 @@ class _Hud extends Component {
       return textPainter(formatTime(txt), Fonts.display(40, color: Palette.ink));
     });
     t.paint(canvas, Offset(r.left + 84, r.center.dy - t.height / 2));
+  }
+
+  /// F-14: the event win card — the event emblem, how many of its levels are
+  /// done (a pip row), and the stars.
+  void _eventCard(Canvas c, GameScene s, double age) {
+    final e = s.event!, game = s.game;
+    final sp = game.sprites;
+    if (sp != null) sp.draw(c, e.emblem, const Offset(-360, 0), 190);
+    _dailyDone ??= textPainter('Escaped!', Fonts.display(70, color: Palette.ink));
+    _dailyDone!.paint(c, const Offset(-230, -90));
+    final done = game.progress.eventDone(e, s.eventSeason);
+    _dailyLine ??= textPainter(done == kEventLevels ? 'Event complete!' : '$done / $kEventLevels done',
+        Fonts.body(38, color: Palette.inkSoft, weight: 800));
+    _dailyLine!.paint(c, const Offset(-230, 0));
+    for (var i = 0; i < kEventLevels; i++) {
+      final on = game.progress.eventBest.containsKey(eventKey(e, s.eventSeason, i));
+      final o = Offset(-218 + i * 34.0, 70);
+      c.drawCircle(o, 12, Paint()..color = on ? Palette.next : Palette.nodeLocked);
+      if (i == s.eventLevel) {
+        c.drawCircle(o, 16, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..color = Palette.play);
+      }
+    }
+    _starRow(c, const Offset(250, -30), 38, s.run.starsCollected, age);
   }
 
   /// F-10: the daily win card — the calendar with today's date, the streak
