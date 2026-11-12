@@ -6,6 +6,9 @@ import 'package:wiggle_loop/board/board_state.dart';
 import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/level_def.dart';
 import 'package:wiggle_loop/board/press.dart';
+import 'package:wiggle_loop/board/snake.dart';
+import 'package:wiggle_loop/levels/chapters.dart';
+import 'package:wiggle_loop/levels/generator.dart';
 
 List<LevelDef> loadFixtures() =>
     LevelDef.listFromJson(jsonDecode(File('assets/levels/fixtures.json').readAsStringSync()) as Map<String, dynamic>);
@@ -40,7 +43,7 @@ void main() {
     for (final p in parity) {
       final idx = (p['index'] as num).toInt();
       test('level ${idx + 1}', () {
-        final board = BoardState(levels[idx]!);
+        final board = BoardState(levels[idx]!, classicEnds: true); // v1 single-side ends
         for (final s in p['states'] as List) {
           final turns = s['turns'] as List;
           for (var y = 0; y < board.grid; y++) {
@@ -130,6 +133,81 @@ void main() {
       expect(p.up(2, 'b', 30), (null, 0));
       expect(p.up(1, 'c', 50), (null, 0));
       expect(p.active, isFalse);
+    });
+  });
+
+  // ===== F-8: OPEN ENDS =====
+  group('open ends (den + exit open on every free side)', () {
+    // 4x4: den (0,1) -> exit (3,1) along row 1, or the long way round row 2
+    const rock = CellDef(type: TileType.rock, fixed: true);
+    LevelDef twoWays() => LevelDef(
+          index: 0, chapter: 1, level: 1, grid: 4, speed: 0.5, title: 't', hints: const [], painting: '',
+          den: const Cell(0, 1), exit: const Cell(3, 1),
+          rows: const [
+            [rock, rock, rock, rock],
+            [
+              CellDef(type: TileType.den, fixed: true),
+              CellDef(type: TileType.straight, solvedRot: 1),
+              CellDef(type: TileType.straight, solvedRot: 1),
+              CellDef(type: TileType.exit, fixed: true),
+            ],
+            [
+              CellDef(type: TileType.corner),
+              CellDef(type: TileType.straight, scramble: 1),
+              CellDef(type: TileType.straight, scramble: 1),
+              CellDef(type: TileType.corner, scramble: 3),
+            ],
+            [rock, rock, rock, rock],
+          ],
+        );
+
+    test('the snake may leave and arrive by a side that is not the original one', () {
+      final b = BoardState(twoWays());
+      expect(b.den.ports, [0, 1, 1, 0]);
+      expect(b.exit.ports, [0, 0, 1, 1]);
+      final c = b.at(0, 2);
+      expect(c.edges[Dir.n], 0, reason: 'a piece facing the den at load is turned away');
+      while (!b.solved) {
+        b.rotate(c, 1, 0, c.turns.toDouble());
+      }
+      final run = SnakeRun(b);
+      for (var n = 0; n < 120 * 60 && run.phase != RunPhase.escaped && run.phase != RunPhase.failed; n++) {
+        run.step(1000 / 120);
+        final (x, y) = run.point(run.dist);
+        expect(x >= 0 && y >= 0 && x <= 4 && y <= 4, isTrue, reason: 'the snake never leaves the board');
+      }
+      expect(run.phase, RunPhase.escaped);
+      expect(run.segs.first.exit, Dir.s, reason: 'left the den downward');
+      expect(run.segs.last.entry, Dir.s, reason: 'entered the flag from below');
+      final (fx, fy) = run.point(run.total + 5);
+      expect((fx, fy), (3.5, 1.5), reason: 'swallowed at the flag centre');
+    });
+
+    test('all 500 levels: never live at load, at least 2 sides except portal corners', () {
+      final table = LevelTable(LevelTable.parsePaintings(
+          jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
+      final short = <int>[];
+      for (var i = 0; i < kLevelCount; i++) {
+        final b = BoardState(table.level(i));
+        expect(b.connected.length, 1, reason: 'level ${i + 1}: den already joined at load');
+        for (final t in [b.den, b.exit]) {
+          if (t.ports!.reduce((a, c) => a + c) >= 2) continue;
+          short.add(i + 1);
+          final hemmed = [
+            for (var d = 0; d < 4; d++)
+              if (t.x + Dir.dx[d] >= 0 && t.y + Dir.dy[d] >= 0 && t.x + Dir.dx[d] < b.grid && t.y + Dir.dy[d] < b.grid)
+                b.at(t.x + Dir.dx[d], t.y + Dir.dy[d]),
+          ];
+          expect(hemmed.any((n) => n.type == TileType.portal), isTrue, reason: 'level ${i + 1}: only a portal corner may stay single');
+        }
+      }
+      expect(short.length, lessThanOrEqualTo(9), reason: '$short');
+    });
+
+    test('v1 parity mode keeps the single-side ends', () {
+      final b = BoardState(twoWays(), classicEnds: true);
+      expect(b.den.ports, isNull);
+      expect(b.den.edges, [0, 1, 0, 0]);
     });
   });
 }

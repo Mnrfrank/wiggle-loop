@@ -30,7 +30,7 @@ class HomeScene extends Screen {
   HomeScene({this.focus});
   final int? focus; // level to centre on (default: the next level to play)
 
-  final Scroller _scroll = Scroller();
+  final Scroller _scroll = Scroller(upward: true); // F-8: content follows the finger
   late final List<CandyButton> _buttons;
   CandyButton? _pressed;
   int? _btnPointer;

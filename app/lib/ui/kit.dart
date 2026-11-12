@@ -38,8 +38,11 @@ abstract class Screen extends PositionComponent with HasGameReference<WiggleGame
 /// Vertical drag scrolling with inertia; [tapAt] reports a press that never
 /// turned into a drag. Offsets grow as the content moves up.
 class Scroller {
-  Scroller({this.min = 0, this.max = 0});
+  /// [upward]: content y grows UP the screen (the home map's road), so a drag
+  /// must move the offset the other way to keep the content under the finger.
+  Scroller({this.min = 0, this.max = 0, this.upward = false});
   double min, max;
+  final bool upward;
   double offset = 0, _vel = 0;
   double? _lastY;
   double _startY = 0, _lastT = 0;
@@ -62,7 +65,7 @@ class Scroller {
     if (pointer != _pointer || _lastY == null) return;
     if (!dragging && (p.dy - _startY).abs() > 24) dragging = true;
     if (dragging) {
-      final dy = p.dy - _lastY!;
+      final dy = (p.dy - _lastY!) * (upward ? -1 : 1);
       offset = (offset - dy).clamp(min - 120, max + 120);
       final dt = math.max(1.0, ts - _lastT);
       _vel = -dy / dt * 1000 * 0.8 + _vel * 0.2;

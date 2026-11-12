@@ -14,6 +14,7 @@ import 'package:wiggle_loop/scenes/board_view.dart';
 import 'package:wiggle_loop/scenes/home_scene.dart';
 import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/scenes/menus.dart';
+import 'package:wiggle_loop/ui/kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -225,6 +226,25 @@ void main() {
     expect(scene.run.dist, d);
     expect(game.handleBack(), isTrue); // back closes the pause menu
     expect(scene.paused, isFalse);
+  });
+
+  test('scrolling: content follows the finger on lists and on the upward map (F-8)', () {
+    // list: content y grows down the screen (screenY = top + y - offset)
+    final list = Scroller(max: 5000);
+    list.down(1, const Offset(500, 1000), 0);
+    list.move(1, const Offset(500, 1300), 50); // finger drags DOWN 300
+    expect(list.offset, lessThan(0), reason: 'list content moves down (shows what is above)');
+    // map: content y grows UP (screenY = bottom - (y - offset)), level 1 at the bottom
+    final map = Scroller(max: 5000, upward: true)..jumpTo(1000);
+    map.down(1, const Offset(500, 1000), 0);
+    map.move(1, const Offset(500, 1300), 50);
+    const dragged = 300;
+    expect(map.offset, closeTo(1000 + dragged, 1), reason: 'map content moves down with the finger');
+    map.up(1, const Offset(500, 1300));
+    for (var i = 0; i < 60; i++) {
+      map.update(1 / 60);
+    }
+    expect(map.offset, greaterThan(1000 + dragged), reason: 'a fling keeps going the same way');
   });
 
   test('ad rules: interstitial every 3rd win, >= 90 s apart, never with Remove Ads', () {
