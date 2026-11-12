@@ -13,6 +13,41 @@ import 'theme.dart';
 
 /// Draws with a callback at a given priority (children render after their
 /// parent, so a screen paints its content in a layer above its backdrop).
+/// A static layer rendered ONCE into a bitmap at the screen's real pixel
+/// density, then drawn each frame as a single image (a replayed Picture still
+/// re-rasterises every shape — hill paths, tile slabs — on every frame).
+/// Re-bakes when its bounds or the pixel density change.
+class BakedLayer {
+  Image? _img;
+  Rect _rect = Rect.zero;
+  double _scale = 0;
+  final Paint _paint = Paint()..filterQuality = FilterQuality.low;
+
+  void invalidate() {
+    _img?.dispose();
+    _img = null;
+  }
+
+  void draw(Canvas c, Rect rect, double scale, void Function(Canvas c) paint) {
+    if (_img == null || rect != _rect || (scale - _scale).abs() > 1e-3) {
+      invalidate();
+      final rec = PictureRecorder();
+      final rc = Canvas(rec)
+        ..scale(scale)
+        ..translate(-rect.left, -rect.top);
+      paint(rc);
+      final pic = rec.endRecording();
+      _img = pic.toImageSync((rect.width * scale).ceil(), (rect.height * scale).ceil());
+      pic.dispose();
+      _rect = rect;
+      _scale = scale;
+    }
+    final img = _img!;
+    c.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+        Rect.fromLTWH(rect.left, rect.top, img.width / scale, img.height / scale), _paint);
+  }
+}
+
 class PaintLayer extends Component {
   PaintLayer(this.painter, {super.priority = 1});
   final void Function(Canvas canvas) painter;
@@ -256,30 +291,60 @@ abstract final class Icons2 {
 /// Draws a chapter painting into [r]: the whole outline as a pale ghost, then
 /// the first [fraction] of its length in [color] (one fragment per completed
 /// level). Uses the same 'fit' mapping family as the finale ghosts.
+/// Paintings sit still on the map and in the gallery, so each is recorded
+/// once into a Picture (in its own box) and replayed; only animated ones (the
+/// escape banner's growing fragment, the chapter celebration) pass
+/// `still: false` and rebuild their coloured stroke per frame.
 void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction, Color color,
-    {Color ghost = Palette.ghost, double width = 0.045}) {
-  final map = pictureMapper(pts, 'fit');
-  Offset at((double, double) p) {
-    final (u, v) = map(p);
-    return Offset(r.left + u * r.width, r.top + v * r.height);
+    {Color ghost = Palette.ghost, double width = 0.045, bool still = true}) {
+  final f = fraction.clamp(0.0, 1.0);
+  c.save();
+  c.translate(r.left, r.top);
+  if (still) {
+    final key = (pts, r.width, r.height, f, color, ghost, width);
+    var pic = _paintingPics[key];
+    if (pic == null) {
+      if (_paintingPics.length > 80) _paintingPics.clear();
+      final rec = PictureRecorder();
+      _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width);
+      pic = _paintingPics[key] = rec.endRecording();
+    }
+    c.drawPicture(pic);
+  } else {
+    _drawPainting(c, r.size, pts, f, color, ghost, width);
   }
+  c.restore();
+}
 
-  final segs = <(Offset, Offset)>[];
-  var total = 0.0;
-  for (var i = 1; i < pts.length; i++) {
-    final a = pts[i - 1], b = pts[i];
-    if (a == null || b == null) continue;
-    final s = (at(a), at(b));
-    segs.add(s);
-    total += (s.$2 - s.$1).distance;
-  }
-  final w = r.shortestSide * width;
+final Map<Object, Picture> _paintingPics = {};
+final Map<Object, (List<(Offset, Offset)>, double)> _paintingSegs = {};
+
+void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width) {
+  final (segs, total) = _paintingSegs.putIfAbsent((pts, size), () {
+    final map = pictureMapper(pts, 'fit');
+    Offset at((double, double) p) {
+      final (u, v) = map(p);
+      return Offset(u * size.width, v * size.height);
+    }
+
+    final segs = <(Offset, Offset)>[];
+    var total = 0.0;
+    for (var i = 1; i < pts.length; i++) {
+      final a = pts[i - 1], b = pts[i];
+      if (a == null || b == null) continue;
+      final s = (at(a), at(b));
+      segs.add(s);
+      total += (s.$2 - s.$1).distance;
+    }
+    return (segs, total);
+  });
+  final w = size.shortestSide * width;
   final g = _stroke(ghost, w);
   for (final (a, b) in segs) {
     c.drawLine(a, b, g);
   }
   if (fraction <= 0) return;
-  var left = total * fraction.clamp(0.0, 1.0);
+  var left = total * fraction;
   final halo = _stroke(color.withValues(alpha: 0.3), w * 2.2);
   final ink = _stroke(color, w * 1.25);
   final path = Path();

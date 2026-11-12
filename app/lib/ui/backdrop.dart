@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 
 import '../game/wiggle_game.dart';
+import 'kit.dart' show BakedLayer;
 import 'theme.dart';
 
 // ---- candy sky, drifting clouds, rolling hills ----------------------------
@@ -45,20 +46,28 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
     c.drawRRect(RRect.fromLTRBR(x - 40 * s, y - 10 * s, x + 150 * s, y + 44 * s, Radius.circular(28 * s)), _cloud);
   }
 
+  // sky + hills never move: baked once into a screen-resolution bitmap (shared
+  // by every scene); only the clouds drift over it (they never reach the hills)
+  static final BakedLayer _baked = BakedLayer();
+
+  void _paintStatic(Canvas c) {
+    c.drawRect(game.visibleDesign, _sky);
+    c.drawPath(_back, _hillBack);
+    c.save();
+    c.translate(0, 18);
+    c.drawPath(_front, _hillShade);
+    c.restore();
+    c.drawPath(_front, _hillFront);
+  }
+
   @override
   void render(Canvas canvas) {
     final v = game.visibleDesign;
-    canvas.drawRect(v, _sky);
+    _baked.draw(canvas, v, game.pixelScale, _paintStatic);
     final w = v.width + 400;
     _drawCloud(canvas, v.left + (120 + _t * 14) % w - 200, 120, 1.0);
     _drawCloud(canvas, v.left + (700 + _t * 9) % w - 200, 560, 0.75);
     _drawCloud(canvas, v.left + (380 + _t * 6) % w - 200, 1250, 0.6);
-    canvas.drawPath(_back, _hillBack);
-    canvas.save();
-    canvas.translate(0, 18);
-    canvas.drawPath(_front, _hillShade);
-    canvas.restore();
-    canvas.drawPath(_front, _hillFront);
   }
 }
 

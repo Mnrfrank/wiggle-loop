@@ -83,3 +83,25 @@ void applyRoute(BoardState b, Set<int> take) {
   });
   b.recompute(0);
 }
+
+/// Player taps that build the route for [stars] stars on [b] as it stands now:
+/// (x, y, taps clockwise) or a hold (one counter-clockwise turn), with the den's
+/// route neighbour LAST so the live snake only sets off once all is built. Used
+/// by the play-test drivers (emulator plan, web bridge).
+List<Map<String, Object>> tapPlan(BoardState b, int stars) {
+  final take = starChoices(b.level)[stars] ?? {for (var k = 0; k < b.level.meta!.detours.length; k++) k};
+  final want = routeTurns(b, take);
+  final first = b.level.meta!.path[1];
+  int last(Tile t) => t.x == first.x && t.y == first.y ? 1 : 0;
+  final order = want.keys.toList()..sort((a, c) => last(a) - last(c));
+  final steps = <Map<String, Object>>[];
+  for (final t in order) {
+    var k = 0;
+    while (k < 4 && !sameEdges(t.type, t.turns + k, want[t]!)) {
+      k++;
+    }
+    if (k == 0 || k == 4) continue;
+    steps.add({'x': t.x, 'y': t.y, if (k == 3) 'hold': true, if (k != 3) 'taps': k});
+  }
+  return steps;
+}

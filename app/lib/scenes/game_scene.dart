@@ -200,6 +200,7 @@ class GameScene extends Screen {
   void _load(int i) {
     index = i;
     if (!zen && !daily && event == null) game.currentLevel = i;
+    if (!daily && event == null) game.prefetchAround(i);
     board = BoardState(level);
     run = SnakeRun(board, zen: zen);
     view.setBoard(board, run);
@@ -800,7 +801,7 @@ class _Hud extends Component {
               final g = 1 - math.pow(1 - grow, 3).toDouble();
               final frac = (s.paintBefore + (s.paintAfter - s.paintBefore) * g) / kLevelsPerChapter;
               final pts = game.table.paintings[s.level.painting];
-              if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail);
+              if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail, still: grow >= 1);
               _escaped.paint(c, Offset(-240, -86));
               _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Palette.inkSoft));
               _painted!.paint(c, Offset(-240, 2));
@@ -859,7 +860,7 @@ class _Hud extends Component {
         canvas.drawCircle(o, 26, Paint()..color = Palette.play);
         final h = game.progress.hints;
         if (h > 0) {
-          final tp = textPainter('$h', Fonts.body(30, color: Palette.white, weight: 900));
+          final tp = cachedText('$h', Fonts.body(30, color: Palette.white, weight: 900));
           tp.paint(canvas, o - Offset(tp.width / 2, tp.height / 2));
         } else {
           canvas.save();
@@ -888,7 +889,7 @@ class _Hud extends Component {
     }
     final ts = s.toast;
     if (ts != null && s.toastLeft > 0) {
-      final tp = textPainter(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
+      final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
       final r = Rect.fromCenter(center: const Offset(540, 470), width: tp.width + 70, height: tp.height + 40);
       candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
@@ -911,7 +912,7 @@ class _Hud extends Component {
       final pts = game.table.paintings[s.level.painting];
       // the finished painting draws itself in, stroke by stroke
       final k = math.min(1.0, (v.nowMs - s.celebrateAt) / 1600);
-      if (pts != null) drawPainting(canvas, art.deflate(70), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.03);
+      if (pts != null) drawPainting(canvas, art.deflate(70), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.03, still: k >= 1);
       canvas.drawRRect(RRect.fromRectAndRadius(art.deflate(6), const Radius.circular(36)), Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 10
@@ -982,7 +983,7 @@ class _Hud extends Component {
     } else {
       candyCard(c, Rect.fromCenter(center: at, width: 150, height: 140), radius: 22, depth: 6);
     }
-    final dn = textPainter('${ds.date.day}', Fonts.display(64, color: Palette.ink));
+    final dn = cachedText('${ds.date.day}', Fonts.display(64, color: Palette.ink));
     dn.paint(c, at.translate(-dn.width / 2, -dn.height / 2 + 14));
     _dailyDone ??= textPainter('Daily done!', Fonts.display(70, color: Palette.ink));
     _dailyDone!.paint(c, const Offset(-230, -90));

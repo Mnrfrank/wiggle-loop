@@ -8,10 +8,12 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
+import '../levels/chapters.dart' show kLevelCount, kLevelsPerChapter;
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
 import '../board/routes.dart';
@@ -46,6 +48,14 @@ class WiggleGame extends FlameGame {
   void addTicker(void Function(double step) t) => _tickers.add(t);
   void removeTicker(void Function(double step) t) => _tickers.remove(t);
 
+  /// Physical pixels per design unit (camera zoom x device pixel ratio): the
+  /// resolution static layers are baked at so they stay crisp.
+  double get pixelScale {
+    final views = PlatformDispatcher.instance.views;
+    final dpr = views.isEmpty ? 1.0 : views.first.devicePixelRatio;
+    return (camera.viewfinder.zoom * dpr).clamp(0.25, 4.0);
+  }
+
   /// Design-space rect actually visible on this screen (>= the 1080x1920 design).
   Rect visibleDesign = const Rect.fromLTWH(0, 0, kDesignW, kDesignH);
 
@@ -59,7 +69,7 @@ class WiggleGame extends FlameGame {
   /// Blender-baked sprites (F-5); null -> procedural fallback drawing.
   SpriteAtlas? sprites;
 
-  /// Stars, unlocks, skins and settings (in memory until the save lands in F-7).
+  /// Stars, unlocks, skins and settings (saved with shared_preferences).
   final Progress progress = Progress();
   final GameAudio audio = GameAudio();
   final Iap iap = Iap();
@@ -92,7 +102,9 @@ class WiggleGame extends FlameGame {
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
     await _loadProgress();
-    await audio.init();
+    // audio loads in the background: preparing ~40 sound players takes seconds
+    // on a slow phone and must never hold back the first screen
+    audio.init().then((_) => audio.applyMusic());
     ads.init(); // async: ads preload in the background
     iap.init(_grantSku);
     applySettings();
@@ -105,6 +117,7 @@ class WiggleGame extends FlameGame {
         'unlocked': progress.unlocked,
         if (g != null) ...{
           'level': g.index,
+          'grid': g.board.grid,
           'zen': g.zen,
           'paused': g.paused,
           'phase': g.run.phase.name,
@@ -117,6 +130,7 @@ class WiggleGame extends FlameGame {
         },
         'streak': progress.daily.streakOn(today()),
         'hints': progress.hints,
+        if (_bridgePlan != null) 'plan': _bridgePlan,
       });
     }, (i) {
       currentLevel = i;
@@ -152,11 +166,38 @@ class WiggleGame extends FlameGame {
           startDaily();
         case 'event': // F-14: event level N (1-based) of the running event
           startEvent(int.parse(parts[1]) - 1);
+        case 'plan': // taps for an N-star route on the open level (real-tap driver)
+          _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
         case 'day': // pin the calendar to day N (play-test driver)
           final d = int.parse(parts[1]);
           today = () => d;
       }
     });
+  }
+
+  List<Map<String, Object>>? _bridgePlan;
+
+  // ---- background level generation ---------------------------------------------
+  // A chapter finale searches many candidate routes for its picture (up to ~0.8 s
+  // on a fast desktop, seconds on a cheap phone): the levels the player is about
+  // to open are generated on a background isolate so NEXT / PLAY never freeze.
+  // Same pure function of the index, so the levels are identical. (Web has no
+  // isolates: it generates on demand as before.)
+  final Set<int> _prefetching = {};
+
+  void prefetchLevel(int i) {
+    if (kIsWeb || i < 0 || i >= kLevelCount || table.isCached(i) || !_prefetching.add(i)) return;
+    final paintings = table.paintings;
+    generateInBackground(paintings, i)
+        .then((d) => table.store(i, d))
+        .catchError((Object e) => gameLog('prefetch $i failed: $e'))
+        .whenComplete(() => _prefetching.remove(i));
+  }
+
+  /// The next level and this chapter's finale (the slow one) are made ahead.
+  void prefetchAround(int i) {
+    prefetchLevel(i + 1);
+    prefetchLevel((i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1);
   }
 
   void _show(Screen scene) {
@@ -249,7 +290,7 @@ class WiggleGame extends FlameGame {
   }
 
   /// Android back: the current screen decides (false = let the system handle it).
-  bool handleBack() => _scene?.onBack() ?? false;
+  bool handleBack() => _scene == null ? false : (_input?.onBack() ?? true); // ignored mid-load
 
   /// App went to the background: pause a running level.
   void onAppHidden() {
@@ -267,13 +308,17 @@ class WiggleGame extends FlameGame {
     return Offset(w.x, w.y);
   }
 
+  /// The scene, once loaded: a tap that lands while a new scene is still
+  /// loading (a quick double tap on a menu) must not reach its late fields.
+  Screen? get _input => (_scene?.isLoaded ?? false) ? _scene : null;
+
   void pointerDown(int pointer, Offset screen, Duration ts) =>
-      _scene?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+      _input?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerMove(int pointer, Offset screen, Duration ts) =>
-      _scene?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+      _input?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerUp(int pointer, Offset screen, Duration ts) =>
-      _scene?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
-  void pointerCancel(int pointer) => _scene?.pointerCancel(pointer);
+      _input?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerCancel(int pointer) => _input?.pointerCancel(pointer);
 
   @override
   void onGameResize(Vector2 size) {

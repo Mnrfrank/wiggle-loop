@@ -1,70 +1,104 @@
 // ===== F-7: AUDIO =====
 // Procedurally synthesised effects + three ambient loops
-// (tools/audio/synth_audio.py) played with flame_audio. Rotation ticks and
-// joint clicks use low-latency pools; trail notes rise along the pentatonic
-// scale as the snake clears tiles. Respects the Sound / Music settings, pauses
-// with the app. Never throws: a device without audio just plays silently.
+// (tools/audio/synth_audio.py). Every effect has a few PRELOADED low-latency
+// players reused round-robin (creating a player per sound stalled frames on
+// Android, one hitch per cleared tile); effects ask for no audio focus so they
+// never interrupt the music. Trail notes rise along the pentatonic scale as the
+// snake clears tiles. Respects the Sound / Music settings, pauses with the app.
+// Never throws: a device without audio just plays silently.
 import 'dart:io' show Platform;
 
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 
+/// One effect: [n] players with the clip loaded once, played in turn.
+class _Voice {
+  _Voice(this.players);
+  final List<AudioPlayer> players;
+  int _next = 0;
+
+  void play() {
+    final p = players[_next];
+    _next = (_next + 1) % players.length;
+    // a low-latency player stays "playing" until stopped: stop, then restart
+    p.stop().then((_) => p.resume()).catchError((_) {});
+  }
+}
+
 class GameAudio {
   static const tracks = ['music_meadow.m4a', 'music_breeze.m4a', 'music_night.m4a'];
   static const trackNames = ['Meadow', 'Breeze', 'Night'];
-  static final _sfx = [
-    'sfx_tick', 'sfx_click', 'sfx_star', 'sfx_key', 'sfx_bump', 'sfx_fail', 'sfx_escape',
-    'sfx_ui', 'sfx_rest', 'sfx_chapter',
-    for (var i = 0; i < 10; i++) 'sfx_note$i',
-  ];
+
+  /// Effect -> (volume, players). Ticks/clicks/notes can overlap, so they get more.
+  static final Map<String, (double, int)> _sfx = {
+    'sfx_tick': (0.5, 3), 'sfx_click': (0.7, 3), 'sfx_star': (0.8, 2), 'sfx_key': (0.7, 2),
+    'sfx_bump': (0.9, 1), 'sfx_fail': (0.7, 1), 'sfx_escape': (0.8, 1), 'sfx_ui': (0.5, 2),
+    'sfx_rest': (0.6, 1), 'sfx_chapter': (0.9, 1),
+    for (var i = 0; i < 10; i++) 'sfx_note$i': (0.55, 1),
+  };
 
   bool sound = true, music = true;
   int track = 0;
   bool _ready = false, _bgmOn = false;
-  AudioPool? _tick, _click;
+  final Map<String, _Voice> _voices = {};
 
   /// Unit tests have no audio plugin; skip the platform entirely there.
   static bool get _available => kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST');
+
+  static final AudioContext _fxContext = AudioContext(
+    android: const AudioContextAndroid(
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.game,
+      audioFocus: AndroidAudioFocus.none, // never pause/duck the music
+    ),
+  );
 
   Future<void> init() async {
     if (!_available) return;
     try {
       FlameAudio.audioCache.prefix = 'assets/audio/';
-      await FlameAudio.audioCache.loadAll([for (final s in _sfx) '$s.wav']);
-      _tick = await FlameAudio.createPool('sfx_tick.wav', maxPlayers: 4);
-      _click = await FlameAudio.createPool('sfx_click.wav', maxPlayers: 4);
+      await FlameAudio.audioCache.loadAll([for (final s in _sfx.keys) '$s.wav']);
       FlameAudio.bgm.initialize();
+      Future<AudioPlayer> make(String name, double vol) async {
+        final p = AudioPlayer()..audioCache = FlameAudio.audioCache;
+        await p.setPlayerMode(PlayerMode.lowLatency);
+        if (!kIsWeb) await p.setAudioContext(_fxContext);
+        await p.setReleaseMode(ReleaseMode.stop);
+        await p.setVolume(vol);
+        await p.setSource(AssetSource('$name.wav'));
+        return p;
+      }
+
+      // every voice is prepared in parallel; each becomes playable as soon as
+      // it is ready (a sound asked for earlier is simply skipped)
       _ready = true;
+      await Future.wait([
+        for (final MapEntry(key: name, value: (vol, n)) in _sfx.entries)
+          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps)),
+      ]);
     } catch (e) {
       debugPrint('[audio] unavailable: $e');
     }
   }
 
-  void _play(String name, {double volume = 1}) {
+  void _play(String name) {
     if (!_ready || !sound) return;
-    try {
-      FlameAudio.play('$name.wav', volume: volume);
-    } catch (_) {}
+    _voices[name]?.play();
   }
 
-  void tick() {
-    if (_ready && sound) _tick?.start(volume: 0.5).catchError((_) => () async {});
-  }
-
-  void click() {
-    if (_ready && sound) _click?.start(volume: 0.7).catchError((_) => () async {});
-  }
+  void tick() => _play('sfx_tick');
+  void click() => _play('sfx_click');
 
   /// Rising pentatonic note for the [n]th cleared tile.
-  void note(int n) => _play('sfx_note${n % 10}', volume: 0.55);
-  void star() => _play('sfx_star', volume: 0.8);
-  void key() => _play('sfx_key', volume: 0.7);
-  void bump() => _play('sfx_bump', volume: 0.9);
-  void fail() => _play('sfx_fail', volume: 0.7);
-  void escape() => _play('sfx_escape', volume: 0.8);
-  void ui() => _play('sfx_ui', volume: 0.5);
-  void rest() => _play('sfx_rest', volume: 0.6);
-  void chapter() => _play('sfx_chapter', volume: 0.9);
+  void note(int n) => _play('sfx_note${n % 10}');
+  void star() => _play('sfx_star');
+  void key() => _play('sfx_key');
+  void bump() => _play('sfx_bump');
+  void fail() => _play('sfx_fail');
+  void escape() => _play('sfx_escape');
+  void ui() => _play('sfx_ui');
+  void rest() => _play('sfx_rest');
+  void chapter() => _play('sfx_chapter');
 
   /// Starts/stops/switches the ambient loop to match the settings.
   Future<void> applyMusic() async {
