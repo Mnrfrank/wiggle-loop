@@ -398,6 +398,35 @@ def bake_flame():
     render('flame')
 
 
+# ===== F-11: SPEED MEDAL ART =====
+MEDALS = {
+    'gold': ('#ffc93c', '#ffb300', '#3fa9f5'),
+    'silver': ('#dfe4ee', '#b9c2d3', '#ff6b8b'),
+    'bronze': ('#e0995a', '#b8692f', '#3fd69b'),
+}
+
+
+def bake_medal(kind):
+    """A candy-metal coin with an embossed star, hanging from a two-tail ribbon."""
+    face, rim, ribbon = MEDALS[kind]
+    reset(tilt_deg=22, sun_tilt_deg=30, sun_strength=2.3, ambient=0.42)
+    shadow_catcher(0)
+    metal = mat('m_' + kind, face, rough=0.22, coat=1.0, metallic=0.55)
+    edge = mat('e_' + kind, rim, rough=0.3, coat=0.8, metallic=0.6)
+    rib = mat('r_' + kind, ribbon, rough=0.5, coat=0.3)
+    for sx, ang in ((-0.09, 20), (0.09, -20)):  # ribbon tails behind the coin
+        r = box(0.13, 0.42, 0.03, 0.02, rib, bevel=0.012)
+        r.location = (sx, 0.2, 0.02)
+        r.rotation_euler = (0, 0, math.radians(ang))
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.27, depth=0.08, location=(0, -0.05, 0.06), vertices=64)
+    smooth(bpy.context.active_object, bevel=0.025).data.materials.append(edge)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.215, depth=0.05, location=(0, -0.05, 0.09), vertices=64)
+    smooth(bpy.context.active_object, bevel=0.015).data.materials.append(metal)
+    st = star_mesh(0.15, 0.07, 0.05, edge, 0.125)
+    st.location = (0, -0.05, 0)
+    render('medal_' + kind)
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
@@ -416,6 +445,7 @@ SPRITES = {
     'restpad': bake_restpad,
     'calendar': bake_calendar,
     'flame': bake_flame,
+    **{f'medal_{k}': (lambda k=k: bake_medal(k)) for k in MEDALS},
 }
 
 

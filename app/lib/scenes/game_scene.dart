@@ -19,6 +19,7 @@ import '../levels/chapters.dart';
 import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
 import '../meta/daily.dart';
+import '../meta/medals.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -50,6 +51,14 @@ class GameScene extends Screen {
   final int? dailyDay;
   bool get daily => dailyDay != null;
   DailyResult? dailyResult;
+
+  /// F-11: the speed clock (ms) — runs from the level opening to the escape,
+  /// stopped while paused and while the snake coils on a rest pad.
+  double playMs = 0;
+  MedalTimes? medals; // campaign levels only
+  Medal medalWon = Medal.none;
+  bool newBestTime = false;
+  bool get timed => !zen && !daily;
   late BoardState board;
   late SnakeRun run;
   late BoardView view;
@@ -133,6 +142,10 @@ class GameScene extends Screen {
   }
 
   void _setupLevel() {
+    playMs = 0;
+    medalWon = Medal.none;
+    newBestTime = false;
+    medals = timed ? medalTimes(level) : null;
     gameLog(daily ? 'daily $dailyDay start' : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
     if (!zen && !daily && index == 0 && !game.progress.coached) {
@@ -222,6 +235,7 @@ class GameScene extends Screen {
   void _tick(double step) {
     if (paused || celebrating) return;
     final before = run.phase;
+    if (timed && (before == RunPhase.build || before == RunPhase.run) && !run.resting) playMs += step * 1000;
     run.step(step * 1000);
     for (final e in run.events) {
       view.onRunEvent(e);
@@ -259,13 +273,19 @@ class GameScene extends Screen {
 
   void _onEscape() {
     if (daily) return _onDailyEscape();
-    gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ''}');
+    gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ' time=${(playMs / 1000).toStringAsFixed(1)}'}');
     if (!game.progress.reduceFx) view.confetti();
     if (zen) return; // zen replays award nothing (v2 rule)
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected);
     game.progress.wins++;
+    final m = medals;
+    if (m != null) {
+      medalWon = m.of(playMs / 1000);
+      final (faster, _) = game.progress.recordRun(index, playMs.round(), medalWon.index);
+      newBestTime = faster;
+    }
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
@@ -517,7 +537,8 @@ class _Hud extends Component {
   final GameScene scene;
   late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
-  TextPainter? _painted, _skinToast, _dailyDone, _dailyLine;
+  TextPainter? _painted, _skinToast, _dailyDone, _dailyLine, _timeLine;
+  final Map<String, TextPainter> _clock = {};
 
   void relayout() {
     final l = scene.level;
@@ -541,6 +562,7 @@ class _Hud extends Component {
                 : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
         Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
     _dailyLine = null;
+    _timeLine = null;
     final hints = scene.zen
         ? const ['Close the whole route —', 'then the snake strolls out. No rush.']
         : ds != null
@@ -612,6 +634,7 @@ class _Hud extends Component {
           ..color = Palette.ink.withValues(alpha: landed ? 0.9 : 0.5));
       }
     }
+    if (s.medals != null && (run.phase == RunPhase.build || run.phase == RunPhase.run)) _timerChip(canvas, s);
     switch (run.phase) {
       case RunPhase.build:
       case RunPhase.run:
@@ -649,7 +672,21 @@ class _Hud extends Component {
               _escaped.paint(c, Offset(-240, -86));
               _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Palette.inkSoft));
               _painted!.paint(c, Offset(-240, 2));
-              _tapNext.paint(c, Offset(-240, 50));
+              if (s.medals == null) {
+                _tapNext.paint(c, Offset(-240, 50));
+              } else {
+                // F-11: the time, the medal it earned, and a pop for a new best
+                final m = s.medalWon;
+                _timeLine ??= textPainter(
+                    '${formatTime(s.playMs / 1000)}  ·  ${m == Medal.none ? 'no medal' : m.label}${s.newBestTime ? '  ·  best!' : ''}',
+                    Fonts.body(36, color: m == Medal.none ? Palette.inkSoft : Palette.ink, weight: 900));
+                _timeLine!.paint(c, const Offset(-240, 48));
+                final sp = game.sprites;
+                if (m != Medal.none && sp != null) {
+                  final k = math.min(1.0, math.max(0.0, (age - 700) / 320));
+                  sp.draw(c, m.sprite, const Offset(400, 48), 118 * _backOut(k).clamp(0.0, 2.0));
+                }
+              }
               _starRow(c, const Offset(250, -30), 38, run.starsCollected, age);
             });
           }
@@ -720,6 +757,30 @@ class _Hud extends Component {
         ..color = Palette.star);
       s._celebrateButton.render(canvas, pulse: math.sin(v.nowMs / 260) * 0.03);
     }
+  }
+
+  /// F-11: the live speed clock beside the star slots, led by the best medal
+  /// still within reach (it drops gold -> silver -> bronze as time runs).
+  void _timerChip(Canvas canvas, GameScene s) {
+    final sec = s.playMs / 1000;
+    final m = s.medals!.reachable(sec);
+    final r = Rect.fromCenter(center: const Offset(880, 450), width: 250, height: 80);
+    candyCard(canvas, r, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 40, depth: 6);
+    final sp = s.game.sprites;
+    if (m != Medal.none && sp != null) {
+      sp.draw(canvas, m.sprite, Offset(r.left + 42, r.center.dy - 2), 96);
+    } else {
+      canvas.save();
+      canvas.translate(r.left + 42, r.center.dy);
+      Icons2.timer(canvas, 52, Palette.inkSoft);
+      canvas.restore();
+    }
+    final txt = (sec * 10).floor() / 10;
+    final t = _clock.putIfAbsent(formatTime(txt), () {
+      if (_clock.length > 40) _clock.clear();
+      return textPainter(formatTime(txt), Fonts.display(40, color: Palette.ink));
+    });
+    t.paint(canvas, Offset(r.left + 84, r.center.dy - t.height / 2));
   }
 
   /// F-10: the daily win card — the calendar with today's date, the streak

@@ -11,6 +11,7 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
+import '../meta/medals.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
@@ -322,6 +323,11 @@ class HomeScene extends Screen {
           ..strokeJoin = StrokeJoin.round
           ..color = Palette.ink.withValues(alpha: k < s ? 0.85 : 0.3));
       }
+    }
+    final md = p.medal[i] ?? 0;
+    if (done && md > 0 && game.sprites != null) {
+      // F-11: the best speed medal pinned to the node's shoulder
+      game.sprites!.draw(canvas, Medal.values[md].sprite, o.translate(r * 0.78, -r * 0.62), 84);
     }
     if (current) {
       // the snake peeks out of its node, bobbing

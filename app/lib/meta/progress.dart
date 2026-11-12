@@ -30,6 +30,9 @@ class Progress {
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
   final DailyLog daily = DailyLog(); // F-10: daily puzzle records + streak
 
+  /// F-11: best escape time (ms) and best speed medal (Medal.index) per level.
+  final Map<int, int> bestMs = {}, medal = {};
+
   static const String saveKey = 'wiggle2.progress.v1';
 
   Map<String, Object> toJson() => {
@@ -48,6 +51,8 @@ class Progress {
         'wins': wins,
         'hints': hints,
         'daily': daily.toJson(),
+        'bestMs': {for (final e in bestMs.entries) '${e.key}': e.value},
+        'medal': {for (final e in medal.entries) '${e.key}': e.value},
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -78,6 +83,16 @@ class Progress {
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
       p.daily.readJson(j['daily']);
+      void ints(Object? m, Map<int, int> into, int hi) {
+        if (m is! Map) return;
+        for (final e in m.entries) {
+          final i = int.tryParse('${e.key}'), v = e.value;
+          if (i != null && i >= 0 && i < kLevelCount && v is num) into[i] = v.toInt().clamp(0, hi);
+        }
+      }
+
+      ints(j['bestMs'], p.bestMs, 1 << 30);
+      ints(j['medal'], p.medal, 3);
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -103,6 +118,32 @@ class Progress {
     wins = o.wins;
     hints = o.hints;
     daily.copyFrom(o.daily);
+    bestMs
+      ..clear()
+      ..addAll(o.bestMs);
+    medal
+      ..clear()
+      ..addAll(o.medal);
+  }
+
+  /// F-11: records an escape time; returns (new best time?, medal improved?).
+  (bool, bool) recordRun(int level, int ms, int medalIndex) {
+    final faster = ms < (bestMs[level] ?? 1 << 30);
+    if (faster) bestMs[level] = ms;
+    final better = medalIndex > (medal[level] ?? 0);
+    if (better) medal[level] = medalIndex;
+    return (faster, better);
+  }
+
+  /// Medals won in total (gold, silver, bronze).
+  (int, int, int) get medalCount {
+    var g = 0, s = 0, b = 0;
+    for (final m in medal.values) {
+      if (m == 3) g++;
+      if (m == 2) s++;
+      if (m == 1) b++;
+    }
+    return (g, s, b);
   }
 
   int get totalStars => best.values.fold(0, (a, b) => a + b);

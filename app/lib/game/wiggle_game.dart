@@ -127,6 +127,7 @@ class WiggleGame extends FlameGame {
         case 'complete':
           for (var i = 0; i < int.parse(parts[1]); i++) {
             progress.complete(i, i % 5 == 0 ? 1 : i % 3 == 0 ? 2 : 3);
+            progress.recordRun(i, 20000 + i * 100, i % 4); // F-11: a spread of medals for screenshots
           }
         case 'home':
           showHome();

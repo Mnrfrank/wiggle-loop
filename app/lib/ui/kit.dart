@@ -228,6 +228,14 @@ abstract final class Icons2 {
         Paint()..color = color);
   }
 
+  /// F-11: stopwatch for the speed timer.
+  static void timer(Canvas c, double s, Color color) {
+    c.drawCircle(Offset(0, s * 0.06), s * 0.3, _stroke(color, s * 0.08));
+    c.drawLine(Offset(0, -s * 0.24), Offset(0, -s * 0.34), _stroke(color, s * 0.08));
+    c.drawLine(Offset(-s * 0.1, -s * 0.36), Offset(s * 0.1, -s * 0.36), _stroke(color, s * 0.08));
+    c.drawLine(Offset(0, s * 0.06), Offset(s * 0.12, -s * 0.06), _stroke(color, s * 0.07));
+  }
+
   static void close(Canvas c, double s, Color color) {
     final st = _stroke(color, s * 0.13);
     c.drawLine(Offset(-s * 0.22, -s * 0.22), Offset(s * 0.22, s * 0.22), st);
