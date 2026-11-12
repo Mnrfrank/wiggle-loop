@@ -275,6 +275,61 @@ void main() {
     expect((game.scene! as HomeScene).events.open, isTrue);
   });
 
+  testWithGame<WiggleGame>('feel: a last-moment fix is a close call (slow-mo), 3 stars set off the star rain (F-15)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(4);
+    await game.ready();
+    final s = game.gameScene!;
+    final m = s.level.meta!;
+    applyRoute(s.board, {for (var k = 0; k < m.detours.length; k++) k});
+    // break a mandatory tile a few steps along, let the snake park at it
+    var i = 3;
+    while (m.detours.any((d) => i >= d.bi && i <= d.ri) || !s.board.at(m.path[i].x, m.path[i].y).canRotate) {
+      i++;
+    }
+    final t = s.board.at(m.path[i].x, m.path[i].y);
+    final good = t.turns;
+    t.turns += t.type == TileType.straight ? 1 : 2;
+    s.board.recompute(0);
+    expect(s.run.tilesToExit(), isNull);
+    for (var n = 0; n < 60 * 60 && !s.run.bumped; n++) {
+      game.update(1 / 60);
+    }
+    expect(s.run.bumped, isTrue);
+    // fix it at the very last moment: the head enters a tile turned an instant ago
+    var k = 1;
+    while (!sameEdges(t.type, t.turns + k, good)) {
+      k++;
+    }
+    s.board.rotate(t, k, s.view.nowMs, t.turns.toDouble());
+    for (var n = 0; n < 30 && s.run.closeCallMs == 0; n++) {
+      game.update(1 / 60);
+    }
+    expect(s.run.closeCallMs, greaterThan(0), reason: 'a heartbeat of slow-mo');
+    expect(s.run.speedFactor(), lessThan(0.5));
+    expect(s.view.nowMs - s.view.closeCallAt, lessThan(600));
+    for (var n = 0; n < 60 * 120 && s.run.phase != RunPhase.escaped; n++) {
+      game.update(1 / 60);
+      if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      final d = s.run.tilesToExit();
+      if (d != null) expect(d, greaterThanOrEqualTo(0));
+    }
+    expect(s.run.phase, RunPhase.escaped);
+    expect(s.run.starsCollected, 3);
+    expect(s.threeStarAt, greaterThanOrEqualTo(0), reason: 'the 3-star burst fires');
+    // a lazy (0-star) escape has no burst
+    game.startGame(4);
+    await game.ready();
+    final s2 = game.gameScene!..board.applySolution();
+    for (var n = 0; n < 60 * 120 && s2.run.phase != RunPhase.escaped; n++) {
+      game.update(1 / 60);
+      if (s2.run.resting) s2.run.wakeIfTapped(s2.run.segs.last.t);
+    }
+    expect(s2.run.starsCollected, 0);
+    expect(s2.threeStarAt, -1);
+  });
+
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {
     final p = Progress();
     expect(p.isUnlocked(0), isTrue);

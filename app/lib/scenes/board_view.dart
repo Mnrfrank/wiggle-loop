@@ -42,6 +42,33 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   double nowMs = 0;
   double escapedAt = -1, failedAt = -1;
   RivalRace? rival;
+
+  // ===== F-15: FEEL =====
+  double closeCallAt = -1e9;
+  double _nearK = 0, _nearAt = -1e9; // exit glow 0..1, recomputed ~10x a second
+  final List<_Rain> _rain = [];
+
+  void closeCall(Tile t) {
+    closeCallAt = nowMs;
+    callout(t, 'Close call!');
+  }
+
+  /// 3-star finish: confetti and stars rain over the whole screen.
+  void starRain() {
+    final rnd = math.Random(nowMs.toInt() + 7);
+    final v = game.visibleDesign;
+    final n = game.lowFx ? 40 : 140;
+    for (var i = 0; i < n; i++) {
+      _rain.add(_Rain(
+        Offset(v.left - kBoardX + rnd.nextDouble() * v.width, v.top - kBoardY - 60 - rnd.nextDouble() * 500),
+        Offset((rnd.nextDouble() - 0.5) * 220, 520 + rnd.nextDouble() * 520),
+        rnd.nextDouble() * 6.28,
+        i % 3 == 0,
+        [Palette.star, game.skin.trail, Palette.white, Palette.flag, game.skin.head][i % 5],
+        nowMs,
+      ));
+    }
+  }
   List<PathMetric>? _rim;
   final Map<Tile, double> _clearedAt = {};
   final List<StarFlyer> flyers = [];
@@ -94,6 +121,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     solvedAt = -1;
     escapedAt = -1;
     failedAt = -1;
+    _rain.clear();
+    closeCallAt = -1e9;
   }
 
   /// Reacts to the snake's logic events (visuals only; audio arrives in F-7).
@@ -118,6 +147,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         callout(t, switch (kind) { Pickup.apple => '-2 s', Pickup.hourglass => 'Slow!', Pickup.bubble => 'Shield!' });
       case Bumped():
       case Rested():
+      case Entered():
     }
   }
 
@@ -454,6 +484,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.restore();
     _rings(canvas, T);
     _rivalRace(canvas);
+    _feel(canvas);
     _flyers(canvas, T);
     _juice(canvas, T);
     for (final s in _sparks) {
@@ -535,7 +566,11 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final sink = r.segs.isNotEmpty && r.segs.last.t.type == TileType.exit ? r.total : double.infinity;
     final gulp = head > sink ? (1 - (head - sink) / 0.5).clamp(0.0, 1.0) : 1.0;
     const n = 30;
-    final body = Paint()..color = game.skin.body;
+    // F-15: closing in on the flag along a finished route, the snake warms to gold
+    final near = _nearExit();
+    final bodyCol = Color.lerp(game.skin.body, Palette.star, near * 0.55)!;
+    final headCol = Color.lerp(game.skin.head, Palette.star, near * 0.45)!;
+    final body = Paint()..color = bodyCol;
     final shade = Paint()..color = Palette.snakeShade;
     final belly = Paint()..color = Palette.snakeBelly;
     final shadeSoft = Paint()..color = Palette.snakeShade.withValues(alpha: 0.45);
@@ -553,7 +588,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final sp = game.sprites;
       if (sp != null) {
         canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
-        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: game.skin.body);
+        sp.draw(canvas, 'snake_ball', c, rad * 2 / 0.84, tint: bodyCol);
         continue;
       }
       canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
@@ -565,11 +600,14 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
     if (gulp <= 0) return;
     final hr = T * 0.17 * gulp;
+    if (near > 0 && !game.lowFx) {
+      canvas.drawCircle(hp, hr * (2.2 + math.sin(nowMs / 90) * 0.15), Paint()..color = Palette.star.withValues(alpha: 0.28 * near));
+    }
     canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
     if (game.sprites != null) {
-      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: game.skin.head);
+      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: headCol);
     } else {
-      canvas.drawCircle(hp, hr, Paint()..color = game.skin.head);
+      canvas.drawCircle(hp, hr, Paint()..color = headCol);
     }
     final scared = r.bumped || r.phase == RunPhase.failed;
     for (final sgn in [-1.0, 1.0]) {
@@ -595,6 +633,50 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       game.sprites!.draw(canvas, Pickup.hourglass.sprite, hp.translate(0, -hr * 2.4), T * 0.5,
           opacity: math.min(1, r.hourglassMs / 600));
     }
+  }
+
+  /// F-15: the close-call flash round the tray and the 3-star rain.
+  void _feel(Canvas canvas) {
+    final cc = nowMs - closeCallAt;
+    if (cc < 600 && !game.lowFx) {
+      final a = 1 - cc / 600;
+      canvas.drawRRect(RRect.fromLTRBR(-30, -30, kBoardPx + 30, kBoardPx + 30, const Radius.circular(54)), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 26 * a + 4
+        ..color = Palette.white.withValues(alpha: 0.75 * a));
+    }
+    if (_rain.isEmpty) return;
+    _rain.removeWhere((r) => nowMs - r.born > 2600);
+    for (final r in _rain) {
+      final k = (nowMs - r.born) / 1000;
+      final p = r.p + r.v * k + Offset(math.sin(k * 3 + r.spin) * 30, 0);
+      final fade = math.min(1.0, (2.6 - k) / 0.5);
+      if (r.star) {
+        canvas.save();
+        canvas.translate(p.dx, p.dy);
+        canvas.rotate(r.spin + k * 2);
+        canvas.drawPath(starPath(22), Paint()..color = Palette.star.withValues(alpha: fade));
+        canvas.restore();
+      } else {
+        canvas.save();
+        canvas.translate(p.dx, p.dy);
+        canvas.rotate(r.spin + k * 5);
+        canvas.drawRect(const Rect.fromLTWH(-9, -5, 18, 10), Paint()..color = r.color.withValues(alpha: fade));
+        canvas.restore();
+      }
+    }
+  }
+
+  /// 0..1: how close the head is to the flag along a finished route (glow).
+  double _nearExit() {
+    final r = run;
+    if (r == null || r.phase != RunPhase.run) return 0;
+    if (nowMs - _nearAt > 100) {
+      _nearAt = nowMs;
+      final d = r.tilesToExit();
+      _nearK = d == null ? 0 : (1 - (d - 1) / 4).clamp(0.0, 1.0);
+    }
+    return _nearK;
   }
 
   /// F-13: the Beetle's lap round the rim: its glowing track so far, a finish
@@ -1040,6 +1122,14 @@ class _Spark {
 }
 
 /// A collected star flying from its tile to its HUD slot.
+class _Rain {
+  _Rain(this.p, this.v, this.spin, this.star, this.color, this.born);
+  final Offset p, v;
+  final double spin, born;
+  final bool star;
+  final Color color;
+}
+
 class _Callout {
   _Callout(this.at, this.text, this.born);
   final Offset at;

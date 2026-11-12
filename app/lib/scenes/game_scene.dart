@@ -205,6 +205,7 @@ class GameScene extends Screen {
     view.setBoard(board, run);
     paused = false;
     result = null;
+    threeStarAt = -1;
     dailyResult = null;
     eventSkinWon = null;
     celebrating = false;
@@ -329,6 +330,11 @@ class GameScene extends Screen {
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.escape();
           _onEscape();
+          if (!zen && run.starsCollected == 3) {
+            threeStarAt = view.nowMs;
+            if (!game.progress.reduceFx) view.starRain();
+            game.haptic(HapticFeedback.heavyImpact);
+          }
         case KeyPicked():
           game.audio.key();
         case Rested():
@@ -336,6 +342,8 @@ class GameScene extends Screen {
         case PickedUp():
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.key();
+        case Entered(:final t):
+          _closeCall(t);
       }
     }
     run.events.clear();
@@ -399,6 +407,22 @@ class GameScene extends Screen {
   }
 
   // ---- rewarded helpers ---------------------------------------------------------
+  // ===== F-15: FEEL =====
+  /// A tile finished this recently before the head reached it is a close call.
+  static const double kCloseCallMs = 450;
+  double _lastCloseCall = -1e9;
+  double threeStarAt = -1; // view ms of a 3-star escape (full-screen burst)
+
+  void _closeCall(Tile t) {
+    if (zen || t.type == TileType.exit || !t.canRotate) return;
+    if (view.nowMs - t.animStart > kCloseCallMs || view.nowMs - _lastCloseCall < 2500) return;
+    _lastCloseCall = view.nowMs;
+    run.closeCallMs = 550; // a heartbeat of slow-mo
+    view.closeCall(t);
+    game.haptic(HapticFeedback.heavyImpact);
+    gameLog('close call');
+  }
+
   /// A toast queued during level setup: shown on the first game tick, once the
   /// board is up (loading can stall the view clock past a short toast).
   String? _pendingToast;
@@ -634,6 +658,8 @@ class _Hud extends Component {
   late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
   TextPainter? _painted, _skinToast, _dailyDone, _dailyLine, _timeLine, _rivalLine;
+  late final TextPainter _stamp = textPainter('3 STARS!', Fonts.display(132, color: Palette.star)),
+      _stampLip = textPainter('3 STARS!', Fonts.display(132, color: Palette.starLip));
   final Map<String, TextPainter> _clock = {};
 
   void relayout() {
@@ -841,6 +867,23 @@ class _Hud extends Component {
           Icons2.video(canvas, 30, Palette.white);
           canvas.restore();
         }
+      }
+    }
+    // F-15: the 3-star stamp thumps in over the board, then fades
+    if (s.threeStarAt >= 0) {
+      final age = v.nowMs - s.threeStarAt;
+      if (age < 2000) {
+        final k = _backOut(math.min(1.0, age / 260));
+        final a = age < 1500 ? 1.0 : 1 - (age - 1500) / 500;
+        canvas.save();
+        canvas.translate(540, 1000);
+        canvas.rotate(-0.08);
+        canvas.scale(0.3 + 0.7 * k, 0.3 + 0.7 * k);
+        canvas.saveLayer(null, Paint()..color = Palette.white.withValues(alpha: a.clamp(0.0, 1.0)));
+        _stampLip.paint(canvas, Offset(-_stamp.width / 2, -_stamp.height / 2 + 10));
+        _stamp.paint(canvas, Offset(-_stamp.width / 2, -_stamp.height / 2));
+        canvas.restore();
+        canvas.restore();
       }
     }
     final ts = s.toast;

@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
+import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
@@ -142,6 +143,9 @@ class WiggleGame extends FlameGame {
           showSettings();
         case 'solve': // closes the route on the open level (driver shortcut)
           gameScene?.board.applySolution();
+        case 'solve3': // the 3-star route instead (every star detour walked)
+          final g = gameScene;
+          if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
         case 'zenplay':
           startGame(int.parse(parts[1]), zen: true);
         case 'daily': // F-10: today's daily puzzle

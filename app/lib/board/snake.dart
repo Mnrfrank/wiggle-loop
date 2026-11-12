@@ -51,6 +51,12 @@ class TileCleared extends RunEvent {
 
 class Bumped extends RunEvent {}
 
+/// F-15: the head entered a new tile (close-call detection lives in the scene).
+class Entered extends RunEvent {
+  Entered(this.t);
+  final Tile t;
+}
+
 /// F-12: a power-up collected.
 class PickedUp extends RunEvent {
   PickedUp(this.t, this.kind);
@@ -99,6 +105,11 @@ class SnakeRun {
   double hourglassMs = 0; // half speed remaining
   bool shield = false; // bubble held: the next dead edge waits longer
   double graceMs = kGraceMs; // grace of the current bump
+
+  // F-15: a close call (a tile finished just before the head reached it)
+  // slows the snake for a heartbeat. Set by the game scene, never by logic,
+  // so headless batteries are unaffected.
+  double closeCallMs = 0;
   final Set<Tile> _pickupsDone = {};
   bool pickedUp(Tile t) => _pickupsDone.contains(t);
 
@@ -218,6 +229,7 @@ class SnakeRun {
     var f = 1.0;
     if (slowmoMs > 0) f *= 0.5;
     if (hourglassMs > 0) f *= 0.5;
+    if (closeCallMs > 0) f *= 0.3;
     f *= math.min(1, 0.55 + 0.45 * dist); // emerge gently from the burrow
     final last = segs.isEmpty ? null : segs.last;
     if (last != null && last.t.type == TileType.exit && dist > total - 1) {
@@ -242,6 +254,7 @@ class SnakeRun {
     if (phase != RunPhase.run) return;
     if (slowmoMs > 0) slowmoMs = math.max(0, slowmoMs - stepMs);
     if (hourglassMs > 0 && !resting) hourglassMs = math.max(0, hourglassMs - stepMs);
+    if (closeCallMs > 0) closeCallMs = math.max(0, closeCallMs - stepMs);
     _advance(stepMs);
     _collect();
     _markCleared();
@@ -291,6 +304,7 @@ class SnakeRun {
       final onewayOk = nb == null || nb.def.oneWayDir == null || nb.def.oneWayDir == d;
       if (nb != null && nb.edges[Dir.opposite(d)] == 1 && gateOpen && onewayOk) {
         _appendSeg(nb, Dir.opposite(d));
+        events.add(Entered(nb));
         bumped = false;
         bumpElapsed = 0;
       } else {
@@ -352,6 +366,13 @@ class SnakeRun {
   }
 
   bool starCollected(Tile t) => _starsDone.contains(t);
+
+  /// F-15: tiles left to the exit along the built track from the head's tile,
+  /// or null while the route to the flag is still open.
+  int? tilesToExit() {
+    if (segs.isEmpty) return null;
+    return _exitDistances()[segs.last.t];
+  }
 
   /// Rescue (rewarded video at the grace bump): back to running from where the
   /// snake parked; the caller fixes the track ahead first.
