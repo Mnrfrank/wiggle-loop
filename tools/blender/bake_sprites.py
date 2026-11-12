@@ -351,6 +351,53 @@ def bake_restpad():
     render('restpad')
 
 
+# ===== F-10: DAILY PUZZLE ART =====
+def bake_calendar():
+    """Tear-off desk calendar lying on the board: cream page block, candy-pink
+    binding with two rings. The page stays blank: the game prints the date."""
+    reset(tilt_deg=24, sun_tilt_deg=28, sun_strength=2.2, ambient=0.42)
+    shadow_catcher(0)
+    pages = mat('pages', '#fffaf0', rough=0.6, coat=0.2)
+    edge = mat('edge', '#f1e4cf', rough=0.7)
+    pink = mat('binding', '#ff6b8b', rough=0.35, coat=0.8)
+    box(0.7, 0.62, 0.05, 0.025, edge, bevel=0.03).location = (0, -0.06, 0.025)     # page stack
+    box(0.68, 0.6, 0.04, 0.06, pages, bevel=0.03).location = (0, -0.05, 0.065)    # top page
+    box(0.74, 0.2, 0.1, 0.09, pink, bevel=0.05).location = (0, 0.27, 0.09)        # binding
+    ring = mat('ring', '#c9cdd8', rough=0.2, metallic=0.9)
+    for sx in (-0.18, 0.18):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.06, minor_radius=0.018, location=(sx, 0.19, 0.15))
+        r = smooth(bpy.context.active_object)
+        r.rotation_euler = (0, math.radians(90), 0)
+        r.data.materials.append(ring)
+    render('calendar')
+
+
+def teardrop(r, z, material, sharp=0.95, stretch=1.9, y=0.0, lean=0.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=(0, 0, 0), segments=40, ring_count=24)
+    o = bpy.context.active_object
+    for v in o.data.vertices:
+        t = min(1.0, max(0.0, (v.co.z + r) / (2 * r)))  # 0 bottom .. 1 top
+        k = 1 - sharp * t ** 1.4
+        v.co.x *= k
+        v.co.y *= k
+        if v.co.z > 0:
+            v.co.z *= stretch
+        v.co.x += lean * r * math.sin(t * math.pi * 1.2) * t  # flicker lean near the tip
+    o.location = (0, y, z)
+    smooth(o)
+    o.data.materials.append(material)
+    return o
+
+
+def bake_flame():
+    """Streak flame: three nested candy teardrops, warm emission so it glows."""
+    reset(tilt_deg=60, sun_tilt_deg=30, sun_strength=2.0, ambient=0.5)
+    teardrop(0.2, 0.14, mat('flame_out', '#ff7a3d', rough=0.3, coat=1.0, emission='#ff5a1f', emit_strength=0.5), lean=0.5)
+    teardrop(0.13, 0.11, mat('flame_mid', '#ffc93c', rough=0.3, coat=1.0, emission='#ffb300', emit_strength=0.6), y=-0.1, lean=-0.4)
+    teardrop(0.065, 0.08, mat('flame_core', '#fff4c2', rough=0.3, emission='#fff0a0', emit_strength=0.8), y=-0.17)
+    render('flame')
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
@@ -367,6 +414,8 @@ SPRITES = {
     'key': bake_key,
     'lock': bake_lock,
     'restpad': bake_restpad,
+    'calendar': bake_calendar,
+    'flame': bake_flame,
 }
 
 

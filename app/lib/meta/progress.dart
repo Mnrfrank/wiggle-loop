@@ -4,6 +4,7 @@
 // a clean reset in the web build; the Flutter app starts its own key).
 // Zen replays never touch it (v2 rule).
 import '../levels/chapters.dart';
+import 'daily.dart';
 import 'skins.dart';
 
 class CompleteResult {
@@ -27,6 +28,7 @@ class Progress {
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
+  final DailyLog daily = DailyLog(); // F-10: daily puzzle records + streak
 
   static const String saveKey = 'wiggle2.progress.v1';
 
@@ -45,6 +47,7 @@ class Progress {
         'adsRemoved': adsRemoved,
         'wins': wins,
         'hints': hints,
+        'daily': daily.toJson(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -74,6 +77,7 @@ class Progress {
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
+      p.daily.readJson(j['daily']);
     } catch (_) {
       // keep whatever parsed so far
     }
@@ -98,6 +102,7 @@ class Progress {
     adsRemoved = o.adsRemoved;
     wins = o.wins;
     hints = o.hints;
+    daily.copyFrom(o.daily);
   }
 
   int get totalStars => best.values.fold(0, (a, b) => a + b);
@@ -131,6 +136,9 @@ class Progress {
     }
     return (unlocked - 1).clamp(0, kLevelCount - 1);
   }
+
+  /// F-10: the daily puzzle opens after [kDailyUnlockAfter] campaign clears.
+  bool get dailyOpen => best.length >= kDailyUnlockAfter;
 
   bool owns(Skin s) => s.premium ? purchased.contains(s.id) : totalStars >= s.stars;
 

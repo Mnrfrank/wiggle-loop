@@ -32,30 +32,11 @@ const tap = async (dx, dy, wait = 350) => { sh(`adb shell input tap ${px(dx, dy)
 const hold = async (dx, dy, wait = 350) => { sh(`adb shell input swipe ${px(dx, dy)} ${px(dx, dy)} 700`); await sleep(wait); }; // long-press = counter-clockwise
 console.log('screen', W, H, 'zoom', Z.toFixed(3));
 
-// level 1 from the reference fixtures (identical to the generator's level 1)
-const fx = JSON.parse(readFileSync('app/assets/levels/fixtures.json', 'utf8')).levels.find((l) => l.index === 0);
-const BASE = { corner: [1, 1, 0, 0], straight: [1, 0, 1, 0], tee: [1, 1, 1, 0], cross: [1, 1, 1, 1], den: [0, 1, 0, 0] };
-const edges = (t, k) => { const r = ((k % 4) + 4) % 4, e = [0, 0, 0, 0]; for (let i = 0; i < 4; i++) e[(i + r) % 4] = BASE[t][i]; return e.join(''); };
-const g = fx.grid, T = 960 / g;
-const denE = edges('den', fx.rows[fx.den.y][fx.den.x].s || 0);
-const dd = denE.indexOf('1');
-const nb = [fx.den.x + [0, 1, 0, -1][dd], fx.den.y + [-1, 0, 1, 0][dd]];
-// F-8 open ends: at load the game turns any loose piece that already faces
-// the den away (one clockwise step at a time), so mirror that before planning
-for (let d = 0; d < 4; d++) {
-  const x = fx.den.x + [0, 1, 0, -1][d], y = fx.den.y + [-1, 0, 1, 0][d];
-  const c = fx.rows[y]?.[x];
-  if (!c || d === dd || c.f || !['corner', 'straight', 'tee'].includes(c.t) || (c.r != null && c.t === 'tee')) continue;
-  while (edges(c.t, c.s || 0)[(d + 2) % 4] === '1') c.s = (c.s || 0) + 1;
-}
-const plan = [];
-fx.rows.forEach((row, y) => row.forEach((c, x) => {
-  if (c.r == null || c.f || !BASE[c.t] || c.t === 'den') return;
-  let k = 0;
-  while (k < 4 && edges(c.t, (c.s || 0) + k) !== edges(c.t, c.r)) k++;
-  if (k > 0 && k < 4) plan.push({ x, y, k, den: x === nb[0] && y === nb[1] });
-}));
-plan.sort((a, b) => a.den - b.den); // build ahead, connect the den last
+// level 1's 3-star route as taps, computed by the Dart tests from the real
+// board (escape_battery_test.dart keeps it current): den neighbour last,
+// a hold (= one counter-clockwise turn) instead of three taps
+const plan = JSON.parse(readFileSync('app/test/fixtures/playtest_level1.json', 'utf8'));
+const T = 960 / plan.grid;
 
 // ---- session ------------------------------------------------------------------
 const loaded = await waitLog(/loaded progress/, 30000);
@@ -67,10 +48,10 @@ await tap(540, 1660, 1200); // PLAY
 check('PLAY opens level 1', await waitLog(/level 1 start/, 8000));
 shot('02-level1');
 
-for (const p of plan) {
+for (const p of plan.steps) {
   const cx = 60 + (p.x + 0.5) * T, cy = 560 + (p.y + 0.5) * T;
-  if (p.k === 3) await hold(cx, cy, 300); // one turn back beats three forward
-  else for (let i = 0; i < p.k; i++) await tap(cx, cy, 300);
+  if (p.hold) await hold(cx, cy, 300);
+  else for (let i = 0; i < p.taps; i++) await tap(cx, cy, 300);
 }
 await sleep(2500);
 shot('03-level1-running');

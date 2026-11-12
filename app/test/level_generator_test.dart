@@ -25,10 +25,18 @@ void main() {
     expect(r2(), isA<double>());
   });
 
-  test('all 500 levels are identical to the web build', () {
+  test('chapters 2-20 are identical to the web build; chapter 1 matches its F-9 redesign', () {
     final table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
     final want = (jsonDecode(File('test/fixtures/level_hashes.json').readAsStringSync()) as List).cast<String>();
+    // F-9: chapter 1 now has star detours (5x5), so its 25 levels are pinned to
+    // their own Dart hashes (regenerate: WIGGLE_PIN_CH1=1 flutter test this file)
+    final pinFile = File('test/fixtures/level_hashes_ch1_v2.json');
+    if (Platform.environment['WIGGLE_PIN_CH1'] == '1') {
+      pinFile.writeAsStringSync(jsonEncode([for (var i = 0; i < kLevelsPerChapter; i++) fnv1a(table.level(i).canonical())]));
+    }
+    final ch1 = (jsonDecode(pinFile.readAsStringSync()) as List).cast<String>();
+    want.setRange(0, kLevelsPerChapter, ch1);
     final ref = File('../tools/out/levels-canonical.txt');
     final refLines = ref.existsSync() ? ref.readAsLinesSync() : const <String>[];
     final bad = <int>[];

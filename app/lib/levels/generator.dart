@@ -11,6 +11,7 @@ import 'dart:math' as math;
 
 import '../board/edges.dart';
 import '../board/level_def.dart';
+import '../meta/daily.dart';
 import 'chapters.dart';
 import 'rng.dart';
 
@@ -592,6 +593,29 @@ class LevelTable {
       if (def != null) return def;
     }
     throw StateError('level generation failed for index $index');
+  }
+
+  // ===== F-10: DAILY PUZZLE =====
+  final Map<int, LevelDef> _daily = {};
+
+  /// The daily puzzle for [day]: a level with the rules of the weekday's
+  /// chapter, from its own seed space (identical on every device).
+  LevelDef daily(int day) => _daily[day] ??= _generateDaily(day);
+
+  LevelDef _generateDaily(int day) {
+    final d = dailySpec(day);
+    for (var attempt = 0; attempt < 360; attempt++) {
+      final relax = attempt > 180
+          ? 3
+          : attempt > 90
+              ? 2
+              : attempt > 30
+                  ? 1
+                  : 0;
+      final def = tryGenerate(d.chapter, d.level, mulberry32(dailySeed(day, attempt)), relax, null, dailyIndex(day));
+      if (def != null) return def;
+    }
+    throw StateError('daily generation failed for day $day');
   }
 
   LevelDef _withPicture(LevelDef d, String mode, double score) => LevelDef(

@@ -17,6 +17,7 @@ import '../scenes/game_scene.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
+import '../meta/daily.dart';
 import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
@@ -69,6 +70,10 @@ class WiggleGame extends FlameGame {
   /// Last campaign level opened (the home map centres on it).
   int currentLevel = 0;
 
+  /// F-10: today's day number on the player's calendar (tests and the play-test
+  /// bridge pin it to a fixed day).
+  int Function() today = () => dayNumber(DateTime.now());
+
   Screen? _scene;
   Screen? get scene => _scene;
 
@@ -106,13 +111,17 @@ class WiggleGame extends FlameGame {
           'bumped': g.run.bumped,
           'solved': g.board.solved,
           'buttons': [for (final b in g.buttons) if (b.visible) b.id],
+          if (g.daily) 'daily': g.dailyDay!,
         },
+        'streak': progress.daily.streakOn(today()),
+        'hints': progress.hints,
       });
     }, (i) {
       currentLevel = i;
       startGame(i);
     }, (cmd) {
-      // play-test driver commands (web build only): complete:N, home, gallery, zen, skins, settings
+      // play-test driver commands (web build only): complete:N, home, gallery,
+      // zen, skins, settings, solve, zenplay:N, daily, day:N
       final parts = cmd.split(':');
       switch (parts[0]) {
         case 'complete':
@@ -133,6 +142,11 @@ class WiggleGame extends FlameGame {
           gameScene?.board.applySolution();
         case 'zenplay':
           startGame(int.parse(parts[1]), zen: true);
+        case 'daily': // F-10: today's daily puzzle
+          startDaily();
+        case 'day': // pin the calendar to day N (play-test driver)
+          final d = int.parse(parts[1]);
+          today = () => d;
       }
     });
   }
@@ -143,7 +157,7 @@ class WiggleGame extends FlameGame {
     world.add(scene);
   }
 
-  void showHome({int? focus}) => _show(HomeScene(focus: focus));
+  void showHome({int? focus, bool daily = false}) => _show(HomeScene(focus: focus, openDaily: daily));
   void showGallery() => _show(GalleryScene());
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
@@ -152,6 +166,9 @@ class WiggleGame extends FlameGame {
     if (!zen) currentLevel = index;
     _show(GameScene(index: index, zen: zen));
   }
+
+  /// F-10: today's daily puzzle.
+  void startDaily() => _show(GameScene(dailyDay: today()));
 
   /// A completed (or restored) store purchase.
   void _grantSku(String sku) {

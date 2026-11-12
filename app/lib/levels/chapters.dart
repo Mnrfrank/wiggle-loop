@@ -35,10 +35,12 @@ class ChapterSpec {
 }
 
 const List<ChapterSpec> kChapters = [
-  ChapterSpec(grid: 4, speed: 1.8, pool: [TileType.corner, TileType.straight], starsOnPath: true, painting: 'Heart',
-      hints: ['Tap = rotate ⟳      Hold = rotate ⟲', 'Connect the den — the snake sets off!']),
+  // F-9: chapter 1 also offers a star choice (two shortcut detours, simple
+  // corner/straight decoys), so every level can be cleared with 0, 1, 2 or 3 stars
+  ChapterSpec(grid: 5, speed: 1.8, pool: [TileType.corner, TileType.straight], detours: true, painting: 'Heart',
+      hints: ['Tap = rotate ⟳      Hold = rotate ⟲', 'Connect the den — the snake sets off!', 'Shortcuts are quicker, the long way has the stars']),
   ChapterSpec(grid: 5, speed: 1.6, pool: _t3, detours: true, painting: 'Fish',
-      hints: ['New: T-junctions and star shortcuts', 'Shortcuts skip stars — close them to earn ★']),
+      hints: ['New: tee decoys in the mix', 'Shortcuts skip stars — close them to earn ★']),
   ChapterSpec(grid: 5, speed: 1.5, pool: _t3, detours: true, prelock: 2, painting: 'Mountain',
       hints: ['New: pre-locked tiles are already correct', 'Build ahead of the snake']),
   ChapterSpec(grid: 5, speed: 1.4, pool: _t3, detours: true, keys: 1, painting: 'Wave',

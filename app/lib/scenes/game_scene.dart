@@ -18,6 +18,7 @@ import '../board/snake.dart';
 import '../levels/chapters.dart';
 import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
+import '../meta/daily.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
@@ -40,10 +41,15 @@ const _comboWords = ['Nice!', 'Great!', 'Sweet!', 'Wiggly!', 'On fire!'];
 class GameScene extends Screen {
   @override
   String get id => 'game';
-  GameScene({this.index = 0, this.zen = false});
+  GameScene({int index = 0, this.zen = false, this.dailyDay}) : index = dailyDay != null ? dailyIndex(dailyDay) : index;
 
   int index;
   final bool zen;
+
+  /// F-10: the daily puzzle's day number (null in the campaign and Zen).
+  final int? dailyDay;
+  bool get daily => dailyDay != null;
+  DailyResult? dailyResult;
   late BoardState board;
   late SnakeRun run;
   late BoardView view;
@@ -68,7 +74,7 @@ class GameScene extends Screen {
   String? toast;
   double toastAt = -1e9;
 
-  LevelDef get level => game.table.level(index);
+  LevelDef get level => daily ? game.table.daily(dailyDay!) : game.table.level(index);
 
   @override
   Future<void> onLoad() async {
@@ -85,7 +91,7 @@ class GameScene extends Screen {
       CandyButton(
           id: 'next',
           rect: const Rect.fromLTWH(560, 1790, 420, 124),
-          label: 'NEXT',
+          label: daily ? 'DONE' : 'NEXT',
           fontSize: 70,
           face: Palette.next,
           lip: Palette.nextLip,
@@ -127,9 +133,9 @@ class GameScene extends Screen {
   }
 
   void _setupLevel() {
-    gameLog('level ${index + 1} start${zen ? ' (zen)' : ''}');
+    gameLog(daily ? 'daily $dailyDay start' : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
     tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
-    if (!zen && index == 0 && !game.progress.coached) {
+    if (!zen && !daily && index == 0 && !game.progress.coached) {
       final p = level.meta!.path;
       view.coachTile = board.at(p[1].x, p[1].y);
     }
@@ -137,12 +143,13 @@ class GameScene extends Screen {
 
   void _load(int i) {
     index = i;
-    if (!zen) game.currentLevel = i;
+    if (!zen && !daily) game.currentLevel = i;
     board = BoardState(level);
     run = SnakeRun(board, zen: zen);
     view.setBoard(board, run);
     paused = false;
     result = null;
+    dailyResult = null;
     celebrating = false;
     slowmoUsed = false;
     _lazy = null;
@@ -152,7 +159,7 @@ class GameScene extends Screen {
     _setupLevel();
   }
 
-  void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel);
+  void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel, daily: daily);
 
   void _next() {
     if (zen) {
@@ -165,6 +172,10 @@ class GameScene extends Screen {
       return;
     }
     game.maybeInterstitial(); // wins only: never after a fail
+    if (daily) {
+      game.showHome(daily: true); // back to the map with the daily card open
+      return;
+    }
     if (result?.chapterDone ?? false) {
       celebrating = true;
       celebrateAt = view.nowMs;
@@ -196,7 +207,7 @@ class GameScene extends Screen {
         case 'rescue':
           b.visible = p == RunPhase.failed;
         case 'skipad':
-          b.visible = p == RunPhase.failed && !zen && AdRules.skipOffered(_fails[index] ?? 0);
+          b.visible = p == RunPhase.failed && !zen && !daily && AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
           b.visible = p == RunPhase.build || p == RunPhase.run;
         case 'hint':
@@ -231,7 +242,7 @@ class GameScene extends Screen {
           _shake(26, 420);
           if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
           _fails[index] = (_fails[index] ?? 0) + 1;
-          gameLog('level ${index + 1} trapped after ${run.cleared.length} tiles');
+          gameLog('${daily ? 'daily $dailyDay' : 'level ${index + 1}'} trapped after ${run.cleared.length} tiles');
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.escape();
@@ -247,6 +258,7 @@ class GameScene extends Screen {
   }
 
   void _onEscape() {
+    if (daily) return _onDailyEscape();
     gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ''}');
     if (!game.progress.reduceFx) view.confetti();
     if (zen) return; // zen replays award nothing (v2 rule)
@@ -257,6 +269,22 @@ class GameScene extends Screen {
     paintAfter = game.progress.chapterDone(ch);
     _earlyFails.remove(index);
     game.saveProgress();
+  }
+
+  /// F-10: a daily clear records the day, grows the streak and grants hints
+  /// (first clear of the day only). Campaign progress is never touched.
+  void _onDailyEscape() {
+    final r = dailyResult = game.progress.daily.complete(dailyDay!, run.starsCollected, game.today());
+    game.progress.hints += r.hints;
+    game.progress.wins++;
+    _earlyFails.remove(index);
+    game.saveProgress();
+    if (!game.progress.reduceFx) view.confetti();
+    if (r.milestone) {
+      game.audio.chapter();
+      _toast('${r.streak}-day streak! +$kStreakBonus bonus hints');
+    }
+    gameLog('daily $dailyDay escaped stars=${run.starsCollected} streak=${r.streak} hints+${r.hints}');
   }
 
   // ---- rewarded helpers ---------------------------------------------------------
@@ -489,23 +517,36 @@ class _Hud extends Component {
   final GameScene scene;
   late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
-  TextPainter? _painted, _skinToast;
+  TextPainter? _painted, _skinToast, _dailyDone, _dailyLine;
 
   void relayout() {
     final l = scene.level;
     final finale = l.meta?.picture ?? false;
     final ink = scene.zen ? Palette.zenInk : Palette.ink;
+    final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
     _title = textPainter(
-        scene.zen
-            ? 'Zen · ${l.chapter}-${l.level}'
-            : finale
-                ? 'Chapter ${l.chapter} · Finale'
-                : 'Chapter ${l.chapter} · Level ${l.level}',
+        ds != null
+            ? 'Daily puzzle · ${ds.shortDate}'
+            : scene.zen
+                ? 'Zen · ${l.chapter}-${l.level}'
+                : finale
+                    ? 'Chapter ${l.chapter} · Finale'
+                    : 'Chapter ${l.chapter} · Level ${l.level}',
         Fonts.display(64, color: ink));
     _sub = textPainter(
-        scene.zen ? 'the snake waits for the whole route' : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
+        ds != null
+            ? '${ds.weekdayName}  ·  ${ds.label}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
+            : scene.zen
+                ? 'the snake waits for the whole route'
+                : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
         Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
-    final hints = scene.zen ? const ['Close the whole route —', 'then the snake strolls out. No rush.'] : l.hints;
+    _dailyLine = null;
+    final hints = scene.zen
+        ? const ['Close the whole route —', 'then the snake strolls out. No rush.']
+        : ds != null
+            // daily: one puzzle for everyone today; the chapter's twist, named for today
+            ? ['Today\'s puzzle — the same for every player', ...l.hints.take(1).map((h) => h.replaceFirst('New: ', 'Today: '))]
+            : l.hints;
     _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(42, color: ink), maxWidth: 960)];
     _escaped = textPainter('Escaped!', Fonts.display(76, color: Palette.ink));
     _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Palette.inkSoft));
@@ -593,6 +634,8 @@ class _Hud extends Component {
               _escaped.paint(c, Offset(-_escaped.width / 2, -_escaped.height / 2 - 22));
               _zenDone.paint(c, Offset(-_zenDone.width / 2, 36));
             });
+          } else if (s.daily) {
+            _card(canvas, age, h: 220, cy: 1675, (c) => _dailyCard(c, s, age));
           } else {
             _card(canvas, age, h: 220, cy: 1675, (c) {
               // the chapter painting gains this level's fragment
@@ -677,6 +720,38 @@ class _Hud extends Component {
         ..color = Palette.star);
       s._celebrateButton.render(canvas, pulse: math.sin(v.nowMs / 260) * 0.03);
     }
+  }
+
+  /// F-10: the daily win card — the calendar with today's date, the streak
+  /// flame and what this clear earned.
+  void _dailyCard(Canvas c, GameScene s, double age) {
+    final r = s.dailyResult, game = s.game;
+    final ds = dailySpec(s.dailyDay!);
+    final at = const Offset(-360, 6);
+    final sp = game.sprites;
+    if (sp != null) {
+      sp.draw(c, 'calendar', at, 210);
+    } else {
+      candyCard(c, Rect.fromCenter(center: at, width: 150, height: 140), radius: 22, depth: 6);
+    }
+    final dn = textPainter('${ds.date.day}', Fonts.display(64, color: Palette.ink));
+    dn.paint(c, at.translate(-dn.width / 2, -dn.height / 2 + 14));
+    _dailyDone ??= textPainter('Daily done!', Fonts.display(70, color: Palette.ink));
+    _dailyDone!.paint(c, const Offset(-230, -90));
+    _dailyLine ??= textPainter(
+        r == null || !r.firstToday
+            ? 'Best ${game.progress.daily.best[s.dailyDay!] ?? 0} of 3 stars today'
+            : 'Streak ${r.streak}   ·   +${r.hints} hint${r.hints == 1 ? '' : 's'}',
+        Fonts.body(38, color: Palette.inkSoft, weight: 800));
+    final flame = r != null && r.firstToday && sp != null;
+    _dailyLine!.paint(c, Offset(flame ? -170 : -230, 0));
+    _tapNext.paint(c, const Offset(-230, 52));
+    if (flame) {
+      // the streak flame pops in at the start of the line
+      final k = math.min(1.0, math.max(0.0, (age - 300) / 300));
+      sp.draw(c, 'flame', const Offset(-200, 18), 110 * _backOut(k).clamp(0.0, 2.0));
+    }
+    _starRow(c, const Offset(250, -30), 38, s.run.starsCollected, age);
   }
 
   static double _backOut(double t) {
