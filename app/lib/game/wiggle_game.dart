@@ -14,10 +14,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../debug/bridge.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
+import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
 import '../meta/daily.dart';
+import '../meta/events.dart';
 import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
@@ -141,10 +143,15 @@ class WiggleGame extends FlameGame {
           showSettings();
         case 'solve': // closes the route on the open level (driver shortcut)
           gameScene?.board.applySolution();
+        case 'solve3': // the 3-star route instead (every star detour walked)
+          final g = gameScene;
+          if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
         case 'zenplay':
           startGame(int.parse(parts[1]), zen: true);
         case 'daily': // F-10: today's daily puzzle
           startDaily();
+        case 'event': // F-14: event level N (1-based) of the running event
+          startEvent(int.parse(parts[1]) - 1);
         case 'day': // pin the calendar to day N (play-test driver)
           final d = int.parse(parts[1]);
           today = () => d;
@@ -158,7 +165,8 @@ class WiggleGame extends FlameGame {
     world.add(scene);
   }
 
-  void showHome({int? focus, bool daily = false}) => _show(HomeScene(focus: focus, openDaily: daily));
+  void showHome({int? focus, bool daily = false, bool event = false}) =>
+      _show(HomeScene(focus: focus, openDaily: daily, openEvent: event));
   void showGallery() => _show(GalleryScene());
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
@@ -170,6 +178,13 @@ class WiggleGame extends FlameGame {
 
   /// F-10: today's daily puzzle.
   void startDaily() => _show(GameScene(dailyDay: today()));
+
+  /// F-14: level [i] of the event on today (no-op out of season).
+  void startEvent(int i) {
+    final e = activeEvent(today());
+    if (e == null) return;
+    _show(GameScene(event: e, eventSeason: e.seasonOf(today()), eventLevel: i));
+  }
 
   /// A completed (or restored) store purchase.
   void _grantSku(String sku) {

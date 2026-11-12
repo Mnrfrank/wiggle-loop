@@ -17,24 +17,34 @@ class CandyButton {
   CandyButton({
     required this.id,
     required this.rect,
-    required this.label,
+    required String label,
     required this.onTap,
     this.face = Palette.play,
     this.lip = Palette.playLip,
     this.textColor = Palette.white,
     this.icon,
     double fontSize = 56,
-  }) : _text = textPainter(label, Fonts.display(fontSize, color: textColor));
+  })  : _label = label,
+        _fontSize = fontSize,
+        _text = textPainter(label, Fonts.display(fontSize, color: textColor));
 
   /// Optional vector icon drawn instead of the label (fonts lack symbol glyphs).
   final void Function(Canvas canvas, double size, Color color)? icon;
 
   final String id;
   Rect rect;
-  final String label;
+  String _label;
+  final double _fontSize;
+  String get label => _label;
+  set label(String v) {
+    if (v == _label) return;
+    _label = v;
+    _text = textPainter(v, Fonts.display(_fontSize, color: textColor));
+  }
+
   final void Function() onTap;
   final Color face, lip, textColor;
-  final TextPainter _text;
+  TextPainter _text;
   bool visible = true;
   double _press = 0;
   bool down = false;

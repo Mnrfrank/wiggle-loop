@@ -17,6 +17,7 @@ import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/scenes/menus.dart';
 import 'package:wiggle_loop/ui/kit.dart';
 import 'package:wiggle_loop/meta/daily.dart';
+import 'package:wiggle_loop/meta/events.dart';
 import 'package:wiggle_loop/meta/medals.dart';
 import 'package:wiggle_loop/scenes/daily_panel.dart';
 
@@ -196,11 +197,137 @@ void main() {
     expect(s.run.starsCollected, 3);
     expect(s.medalWon, Medal.gold, reason: 'built instantly: gold with all three stars');
     expect(game.progress.medal[3], Medal.gold.index);
-    expect(game.progress.bestMs[3], closeTo(s.playMs, 1));
+    expect(game.progress.bestMs[3], closeTo(s.clockMs, 1));
     // the daily and Zen are never timed
     game.startGame(3, zen: true);
     await game.ready();
     expect(game.gameScene!.medals, isNull);
+  });
+
+  testWithGame<WiggleGame>('boss finale: beat the Beetle for the trophy; lose and the level still counts (F-13)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    Future<GameScene> race({required double waitSec}) async {
+      game.startGame(24); // chapter 1 finale
+      await game.ready();
+      final s = game.gameScene!;
+      expect(s.rivalMs, isNotNull);
+      expect(s.view.rival, isNotNull);
+      for (var i = 0; i < (waitSec * 60).round(); i++) {
+        game.update(1 / 60); // dawdle before building
+      }
+      applyRoute(s.board, {for (var k = 0; k < s.level.meta!.detours.length; k++) k});
+      for (var i = 0; i < 60 * 300 && s.run.phase != RunPhase.escaped; i++) {
+        game.update(1 / 60);
+        if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      }
+      expect(s.run.phase, RunPhase.escaped);
+      return s;
+    }
+
+    var s = await race(waitSec: 0);
+    expect(s.rivalBeaten, isTrue);
+    expect(game.progress.trophies, contains(0));
+    game.progress.trophies.clear();
+    s = await race(waitSec: s.rivalMs! / 1000 + 1); // let the Beetle finish its lap first
+    expect(s.rivalDone, isTrue);
+    expect(s.view.rival!.won, isTrue);
+    expect(s.rivalBeaten, isFalse);
+    expect(game.progress.trophies, isEmpty);
+    expect(game.progress.isDone(24), isTrue, reason: 'losing the race never fails the level');
+    // ordinary levels have no race
+    game.startGame(23);
+    await game.ready();
+    expect(game.gameScene!.rivalMs, isNull);
+  });
+
+  testWithGame<WiggleGame>('events: 10 levels in a row, NEXT walks them, the 10th wins the event skin (F-14)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    game.today = () => dayNumber(DateTime(2026, 11, 12)); // Pumpkin Patch is on
+    for (var i = 0; i < kDailyUnlockAfter; i++) {
+      game.progress.complete(i, 3);
+    }
+    expect(game.progress.owns(skinById('pumpkin')), isFalse);
+    game.startEvent(0);
+    await game.ready();
+    final s = game.gameScene!;
+    for (var lv = 0; lv < kEventLevels; lv++) {
+      expect(s.event?.id, 'pumpkin');
+      expect(s.eventLevel, lv);
+      expect(s.medals, isNull, reason: 'events are not timed');
+      applyRoute(s.board, {for (var k = 0; k < s.level.meta!.detours.length; k++) k});
+      for (var i = 0; i < 60 * 300 && s.run.phase != RunPhase.escaped; i++) {
+        game.update(1 / 60);
+        if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      }
+      expect(s.run.phase, RunPhase.escaped, reason: 'event level ${lv + 1}');
+      expect(s.run.starsCollected, 3);
+      final next = s.buttons.firstWhere((b) => b.id == 'next');
+      expect(next.label, lv == kEventLevels - 1 ? 'DONE' : 'NEXT');
+      if (lv < kEventLevels - 1) next.onTap();
+    }
+    expect(s.eventSkinWon?.id, 'pumpkin');
+    expect(game.progress.owns(skinById('pumpkin')), isTrue);
+    expect(game.progress.best.length, kDailyUnlockAfter, reason: 'events never touch campaign progress');
+    s.buttons.firstWhere((b) => b.id == 'next').onTap(); // DONE -> the map, event card open
+    await game.ready();
+    expect((game.scene! as HomeScene).events.open, isTrue);
+  });
+
+  testWithGame<WiggleGame>('feel: a last-moment fix is a close call (slow-mo), 3 stars set off the star rain (F-15)',
+      WiggleGame.new, (game) async {
+    await game.ready();
+    game.startGame(4);
+    await game.ready();
+    final s = game.gameScene!;
+    final m = s.level.meta!;
+    applyRoute(s.board, {for (var k = 0; k < m.detours.length; k++) k});
+    // break a mandatory tile a few steps along, let the snake park at it
+    var i = 3;
+    while (m.detours.any((d) => i >= d.bi && i <= d.ri) || !s.board.at(m.path[i].x, m.path[i].y).canRotate) {
+      i++;
+    }
+    final t = s.board.at(m.path[i].x, m.path[i].y);
+    final good = t.turns;
+    t.turns += t.type == TileType.straight ? 1 : 2;
+    s.board.recompute(0);
+    expect(s.run.tilesToExit(), isNull);
+    for (var n = 0; n < 60 * 60 && !s.run.bumped; n++) {
+      game.update(1 / 60);
+    }
+    expect(s.run.bumped, isTrue);
+    // fix it at the very last moment: the head enters a tile turned an instant ago
+    var k = 1;
+    while (!sameEdges(t.type, t.turns + k, good)) {
+      k++;
+    }
+    s.board.rotate(t, k, s.view.nowMs, t.turns.toDouble());
+    for (var n = 0; n < 30 && s.run.closeCallMs == 0; n++) {
+      game.update(1 / 60);
+    }
+    expect(s.run.closeCallMs, greaterThan(0), reason: 'a heartbeat of slow-mo');
+    expect(s.run.speedFactor(), lessThan(0.5));
+    expect(s.view.nowMs - s.view.closeCallAt, lessThan(600));
+    for (var n = 0; n < 60 * 120 && s.run.phase != RunPhase.escaped; n++) {
+      game.update(1 / 60);
+      if (s.run.resting) s.run.wakeIfTapped(s.run.segs.last.t);
+      final d = s.run.tilesToExit();
+      if (d != null) expect(d, greaterThanOrEqualTo(0));
+    }
+    expect(s.run.phase, RunPhase.escaped);
+    expect(s.run.starsCollected, 3);
+    expect(s.threeStarAt, greaterThanOrEqualTo(0), reason: 'the 3-star burst fires');
+    // a lazy (0-star) escape has no burst
+    game.startGame(4);
+    await game.ready();
+    final s2 = game.gameScene!..board.applySolution();
+    for (var n = 0; n < 60 * 120 && s2.run.phase != RunPhase.escaped; n++) {
+      game.update(1 / 60);
+      if (s2.run.resting) s2.run.wakeIfTapped(s2.run.segs.last.t);
+    }
+    expect(s2.run.starsCollected, 0);
+    expect(s2.threeStarAt, -1);
   });
 
   test('progress: unlocks, best stars, chapter painting and star-unlocked skins', () {

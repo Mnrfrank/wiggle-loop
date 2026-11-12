@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../levels/chapters.dart';
 import '../meta/audio.dart';
 import '../meta/monetization_config.dart';
+import '../meta/events.dart';
 import '../meta/skins.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
@@ -179,7 +180,7 @@ class SkinsScene extends MenuScreen {
   double _toastAt = -10;
 
   @override
-  double get contentHeight => 3 * (_ch + _gap) + 160;
+  double get contentHeight => ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 160;
 
   Rect _card(int i) => Rect.fromLTWH(i.isEven ? 50 : 560, (i ~/ 2) * (_ch + _gap) + 10, _cw, _ch);
 
@@ -217,9 +218,11 @@ class SkinsScene extends MenuScreen {
           ? 'Equipped'
           : owned
               ? 'Tap to equip'
-              : s.premium
-                  ? 'Unlock · ${s.price}'
-                  : '${s.stars} stars needed (${p.totalStars})';
+              : s.event != null
+                  ? '${eventById(s.event!).name} event'
+                  : s.premium
+                      ? 'Unlock · ${s.price}'
+                      : '${s.stars} stars needed (${p.totalStars})';
       textPainter(status, Fonts.body(36, color: equipped ? Palette.nodeDoneLip : Palette.inkSoft)).paint(canvas, Offset(r.left + 36, r.top + 392));
       if (!owned) {
         canvas.save();
@@ -234,7 +237,7 @@ class SkinsScene extends MenuScreen {
       }
     }
     if (_toast != null && t - _toastAt < 2.6) {
-      final y = 3 * (_ch + _gap) + 40;
+      final y = ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 40;
       final tp = textPainter(_toast!, Fonts.body(40, color: Palette.white, weight: 800), maxWidth: 900);
       candyCard(canvas, Rect.fromCenter(center: Offset(540, y + 40), width: tp.width + 80, height: 100),
           face: Palette.ink, lip: Palette.inkSoft, radius: 50, depth: 6);
@@ -252,6 +255,11 @@ class SkinsScene extends MenuScreen {
         pr.skin = s.id;
         game.haptic(HapticFeedback.mediumImpact);
         game.saveProgress();
+      } else if (s.event != null) {
+        final e = eventById(s.event!);
+        _toast = 'Finish the ${e.name} event to win ${s.name}';
+        _toastAt = t;
+        game.haptic(HapticFeedback.heavyImpact);
       } else if (s.premium) {
         game.iap.purchase(s.sku!, () {
           pr.skin = s.id; // granted (and saved) by the store listener; equip it

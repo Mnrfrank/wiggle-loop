@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../meta/daily.dart';
+import '../meta/events.dart';
 import 'chapters.dart';
 import 'rng.dart';
 
@@ -593,6 +594,28 @@ class LevelTable {
       if (def != null) return def;
     }
     throw StateError('level generation failed for index $index');
+  }
+
+  // ===== F-14: EVENT LEVELS =====
+  final Map<String, LevelDef> _event = {};
+
+  /// Event level [i] (0..9) of [e] in [season]: the event's chapter rules for
+  /// that slot, its own seed space, identical on every device.
+  LevelDef event(GameEvent e, int season, int i) => _event[eventKey(e, season, i)] ??= _generateEvent(e, season, i);
+
+  LevelDef _generateEvent(GameEvent e, int season, int i) {
+    for (var attempt = 0; attempt < 360; attempt++) {
+      final relax = attempt > 180
+          ? 3
+          : attempt > 90
+              ? 2
+              : attempt > 30
+                  ? 1
+                  : 0;
+      final def = tryGenerate(e.chapters[i], 8 + i, mulberry32(eventSeed(e, season, i, attempt)), relax, null, eventIndex(e, i));
+      if (def != null) return def;
+    }
+    throw StateError('event generation failed: ${e.id} $season $i');
   }
 
   // ===== F-10: DAILY PUZZLE =====

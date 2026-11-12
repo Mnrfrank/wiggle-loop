@@ -50,7 +50,7 @@ import 'package:wiggle_loop/meta/progress.dart';
     }
   }
   wait(900);
-  return (run.phase, run.starsCollected, ms / 1000);
+  return (run.phase, run.starsCollected, (ms - run.bonusMs) / 1000); // apples count, as in the game
 }
 
 void main() {

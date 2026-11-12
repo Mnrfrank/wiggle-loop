@@ -78,7 +78,7 @@ double travelSeconds(LevelDef l, Set<int> take) {
     run.step(1000 / 120);
     ms += 1000 / 120;
   }
-  return ms / 1000;
+  return (ms - run.bonusMs) / 1000; // apples take time off (F-12)
 }
 
 MedalTimes medalTimes(LevelDef l) {
