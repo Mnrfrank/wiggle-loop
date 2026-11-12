@@ -58,21 +58,24 @@ class GameAudio {
     try {
       FlameAudio.audioCache.prefix = 'assets/audio/';
       await FlameAudio.audioCache.loadAll([for (final s in _sfx.keys) '$s.wav']);
-      for (final MapEntry(key: name, value: (vol, n)) in _sfx.entries) {
-        final players = <AudioPlayer>[];
-        for (var i = 0; i < n; i++) {
-          final p = AudioPlayer()..audioCache = FlameAudio.audioCache;
-          await p.setPlayerMode(PlayerMode.lowLatency);
-          if (!kIsWeb) await p.setAudioContext(_fxContext);
-          await p.setReleaseMode(ReleaseMode.stop);
-          await p.setVolume(vol);
-          await p.setSource(AssetSource('$name.wav'));
-          players.add(p);
-        }
-        _voices[name] = _Voice(players);
-      }
       FlameAudio.bgm.initialize();
+      Future<AudioPlayer> make(String name, double vol) async {
+        final p = AudioPlayer()..audioCache = FlameAudio.audioCache;
+        await p.setPlayerMode(PlayerMode.lowLatency);
+        if (!kIsWeb) await p.setAudioContext(_fxContext);
+        await p.setReleaseMode(ReleaseMode.stop);
+        await p.setVolume(vol);
+        await p.setSource(AssetSource('$name.wav'));
+        return p;
+      }
+
+      // every voice is prepared in parallel; each becomes playable as soon as
+      // it is ready (a sound asked for earlier is simply skipped)
       _ready = true;
+      await Future.wait([
+        for (final MapEntry(key: name, value: (vol, n)) in _sfx.entries)
+          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps)),
+      ]);
     } catch (e) {
       debugPrint('[audio] unavailable: $e');
     }

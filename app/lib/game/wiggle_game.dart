@@ -102,7 +102,9 @@ class WiggleGame extends FlameGame {
     table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
     await _loadProgress();
-    await audio.init();
+    // audio loads in the background: preparing ~40 sound players takes seconds
+    // on a slow phone and must never hold back the first screen
+    audio.init().then((_) => audio.applyMusic());
     ads.init(); // async: ads preload in the background
     iap.init(_grantSku);
     applySettings();
