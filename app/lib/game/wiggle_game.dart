@@ -192,22 +192,40 @@ class WiggleGame extends FlameGame {
   /// possible; otherwise simulated now).
   MedalTimes medalsFor(int i) => _medals[i] ??= medalTimes(table.level(i));
 
+  // ONE background job at a time: a cheap phone has few cores, and the UI
+  // thread (and the rest of the phone) must keep running smoothly meanwhile.
+  final List<int> _prefetchQueue = [];
+  bool _prefetchBusy = false;
+
   void prefetchLevel(int i) {
     if (kIsWeb || i < 0 || i >= kLevelCount || (table.isCached(i) && _medals.containsKey(i)) || !_prefetching.add(i)) return;
-    final paintings = table.paintings;
-    prepareInBackground(paintings, i)
+    _prefetchQueue.add(i);
+    _nextPrefetch();
+  }
+
+  void _nextPrefetch() {
+    if (_prefetchBusy || _prefetchQueue.isEmpty) return;
+    _prefetchBusy = true;
+    final i = _prefetchQueue.removeAt(0);
+    prepareInBackground(table.paintings, i)
         .then((r) {
           table.store(i, r.$1);
           _medals[i] ??= r.$2;
         })
         .catchError((Object e) => gameLog('prefetch $i failed: $e'))
-        .whenComplete(() => _prefetching.remove(i));
+        .whenComplete(() {
+          _prefetching.remove(i);
+          _prefetchBusy = false;
+          _nextPrefetch();
+        });
   }
 
-  /// The next level and this chapter's finale (the slow one) are made ahead.
+  /// The next level is made ahead; the chapter finale (the slow one) once the
+  /// player is within a few levels of it.
   void prefetchAround(int i) {
     prefetchLevel(i + 1);
-    prefetchLevel((i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1);
+    final finale = (i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1;
+    if (finale - i <= 4) prefetchLevel(finale);
   }
 
   void _show(Screen scene) {

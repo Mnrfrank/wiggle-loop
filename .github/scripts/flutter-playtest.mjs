@@ -32,6 +32,25 @@ const tap = async (dx, dy, wait = 350) => { sh(`adb shell input tap ${px(dx, dy)
 const hold = async (dx, dy, wait = 350) => { sh(`adb shell input swipe ${px(dx, dy)} ${px(dx, dy)} 700`); await sleep(wait); }; // long-press = counter-clockwise
 console.log('screen', W, H, 'zoom', Z.toFixed(3));
 
+// A freshly booted CI emulator is sometimes so busy that ANOTHER app (often the
+// launcher) shows "… isn't responding" over the game and swallows our taps.
+// That dialog is the emulator's, not the game's: answer "Wait" and go on.
+function dismissSystemDialogs() {
+  try {
+    sh('adb shell uiautomator dump /sdcard/ui.xml');
+    const xml = sh('adb shell cat /sdcard/ui.xml');
+    if (!/isn.t responding/.test(xml)) return false;
+    const m = xml.match(/text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (!m) return false;
+    const [x1, y1, x2, y2] = m.slice(1).map(Number);
+    sh(`adb shell input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`);
+    console.log('dismissed a system "not responding" dialog');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // level 1's 3-star route as taps, computed by the Dart tests from the real
 // board (escape_battery_test.dart keeps it current): den neighbour last,
 // a hold (= one counter-clockwise turn) instead of three taps
@@ -42,10 +61,17 @@ const T = 960 / plan.grid;
 const loaded = await waitLog(/loaded progress/, 30000);
 check('app starts and loads its save', loaded, loaded || '');
 await sleep(2500);
+for (let i = 0; i < 3 && dismissSystemDialogs(); i++) await sleep(1500);
 shot('01-home');
 
 await tap(540, 1660, 1200); // PLAY
-check('PLAY opens level 1', await waitLog(/level 1 start/, 8000));
+let started = await waitLog(/level 1 start/, 8000);
+if (!started && dismissSystemDialogs()) { // a system dialog ate the tap: once more
+  await sleep(1500);
+  await tap(540, 1660, 1200);
+  started = await waitLog(/level 1 start/, 8000);
+}
+check('PLAY opens level 1', started);
 shot('02-level1');
 
 for (const p of plan.steps) {

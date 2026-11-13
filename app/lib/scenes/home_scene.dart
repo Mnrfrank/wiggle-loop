@@ -57,8 +57,8 @@ class HomeScene extends Screen {
     _scroll.max = nodeContentY(kLevelCount - 1) - 900;
     _scroll.jumpTo(nodeContentY(focus ?? p.nextLevel) - 560);
     final next = p.nextLevel;
-    // make the next level and this chapter's finale ahead, once the map is up
-    Future.delayed(const Duration(milliseconds: 1500), () {
+    // make the levels about to be played ahead, once the map has settled
+    Future.delayed(const Duration(seconds: 3), () {
       game.prefetchLevel(next);
       game.prefetchAround(next);
     });
