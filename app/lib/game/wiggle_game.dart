@@ -22,6 +22,7 @@ import '../meta/ads.dart';
 import '../meta/audio.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
+import '../meta/medals.dart';
 import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
@@ -185,22 +186,50 @@ class WiggleGame extends FlameGame {
   // isolates: it generates on demand as before.)
   final Set<int> _prefetching = {};
 
+  final Map<int, MedalTimes> _medals = {};
+
+  /// F-11 medal targets of campaign level [i] (made ahead with the level when
+  /// possible; otherwise simulated now).
+  MedalTimes medalsFor(int i) => _medals[i] ??= medalTimes(table.level(i));
+
+  // ONE background job at a time: a cheap phone has few cores, and the UI
+  // thread (and the rest of the phone) must keep running smoothly meanwhile.
+  final List<int> _prefetchQueue = [];
+  bool _prefetchBusy = false;
+
   void prefetchLevel(int i) {
-    if (kIsWeb || i < 0 || i >= kLevelCount || table.isCached(i) || !_prefetching.add(i)) return;
-    final paintings = table.paintings;
-    generateInBackground(paintings, i)
-        .then((d) => table.store(i, d))
-        .catchError((Object e) => gameLog('prefetch $i failed: $e'))
-        .whenComplete(() => _prefetching.remove(i));
+    if (kIsWeb || i < 0 || i >= kLevelCount || (table.isCached(i) && _medals.containsKey(i)) || !_prefetching.add(i)) return;
+    _prefetchQueue.add(i);
+    _nextPrefetch();
   }
 
-  /// The next level and this chapter's finale (the slow one) are made ahead.
+  void _nextPrefetch() {
+    if (_prefetchBusy || _prefetchQueue.isEmpty) return;
+    _prefetchBusy = true;
+    final i = _prefetchQueue.removeAt(0);
+    prepareInBackground(table.paintings, i)
+        .then((r) {
+          table.store(i, r.$1);
+          _medals[i] ??= r.$2;
+        })
+        .catchError((Object e) => gameLog('prefetch $i failed: $e'))
+        .whenComplete(() {
+          _prefetching.remove(i);
+          _prefetchBusy = false;
+          _nextPrefetch();
+        });
+  }
+
+  /// The next level is made ahead; the chapter finale (the slow one) once the
+  /// player is within a few levels of it.
   void prefetchAround(int i) {
     prefetchLevel(i + 1);
-    prefetchLevel((i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1);
+    final finale = (i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1;
+    if (finale - i <= 4) prefetchLevel(finale);
   }
 
   void _show(Screen scene) {
+    _govQuiet(); // a scene change bakes layers and lays out text: don't judge those frames
     _scene?.removeFromParent();
     _scene = scene;
     world.add(scene);
@@ -336,13 +365,26 @@ class WiggleGame extends FlameGame {
 
   // ---- adaptive quality governor (60 fps on low-end phones) -------------------
   // If frames average slower than ~45 fps over a 3 s window, switch to lowFx
-  // (no halos, fewer sparks/confetti) for the rest of the session.
+  // (no halos, fewer sparks/confetti) for the rest of the session. The first
+  // second after startup or a scene change is ignored (one-off loading work).
   double _govTime = 0, _govSum = 0;
   int _govFrames = 0;
   bool autoLowFx = false;
 
+  double _govSkip = 1.5; // seconds still ignored (startup, scene changes)
+
+  void _govQuiet() {
+    _govSkip = 1.0;
+    _govTime = _govSum = 0;
+    _govFrames = 0;
+  }
+
   void _govern(double dt) {
     if (lowFx || dt <= 0 || dt > 0.25) return; // skip pauses / resume spikes
+    if (_govSkip > 0) {
+      _govSkip -= dt;
+      return;
+    }
     _govTime += dt;
     _govSum += dt;
     _govFrames++;

@@ -44,7 +44,6 @@ class DailyPanel {
   late final CandyButton play, closeBtn;
   bool open = false;
   double _openAt = 0, _t = 0;
-  final Map<String, TextPainter> _text = {};
 
   List<CandyButton> get buttons => open ? [if (game.progress.dailyOpen) play, closeBtn] : const [];
 
@@ -66,8 +65,7 @@ class DailyPanel {
     closeBtn.update(dt);
   }
 
-  TextPainter _tp(String key, String text, TextStyle style, {double? maxWidth}) =>
-      _text.putIfAbsent('$key|$text', () => textPainter(text, style, maxWidth: maxWidth));
+  TextPainter _tp(String text, TextStyle style) => cachedText(text, style);
 
   // ---- the badge on the map ---------------------------------------------------------
   void renderBadge(Canvas canvas) {
@@ -101,7 +99,7 @@ class DailyPanel {
   }
 
   void _streakBadge(Canvas canvas, Offset at, int streak) {
-    final n = _tp('sb', '$streak', Fonts.display(34, color: Palette.white));
+    final n = _tp('$streak', Fonts.display(34, color: Palette.white));
     final w = math.max(58.0, n.width + 40);
     final r = Rect.fromCenter(center: at.translate(w / 2 - 20, 6), width: w, height: 50);
     canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 4)), const Radius.circular(25)), Paint()..color = Palette.playLip);
@@ -119,7 +117,7 @@ class DailyPanel {
     } else {
       candyCard(canvas, Rect.fromCenter(center: o, width: size * 0.66, height: size * 0.6), radius: size * 0.08, depth: 4);
     }
-    final n = _tp('cal$font', '$day', Fonts.display(font, color: Palette.ink));
+    final n = _tp('$day', Fonts.display(font, color: Palette.ink));
     n.paint(canvas, o.translate(-n.width / 2, size * 0.07 - n.height / 2));
   }
 
@@ -136,13 +134,13 @@ class DailyPanel {
     canvas.translate(-540, -_card.center.dy);
     candyCard(canvas, _card, radius: 60);
     _calendar(canvas, Offset(540, _card.top + 165), 300, ds.date.day, 92);
-    final title = _tp('t', 'Daily puzzle', Fonts.display(72, color: Palette.ink));
+    final title = _tp('Daily puzzle', Fonts.display(72, color: Palette.ink));
     title.paint(canvas, Offset(540 - title.width / 2, _card.top + 300));
-    final sub = _tp('s', '${ds.weekdayName}, ${ds.shortDate}  ·  ${ds.label}', Fonts.body(40, color: Palette.inkSoft, weight: 800));
+    final sub = _tp('${ds.weekdayName}, ${ds.shortDate}  ·  ${ds.label}', Fonts.body(40, color: Palette.inkSoft, weight: 800));
     sub.paint(canvas, Offset(540 - sub.width / 2, _card.top + 390));
     if (!p.dailyOpen) {
       _line(canvas, 'Clear $kDailyUnlockAfter levels to open it', Fonts.body(44, color: Palette.ink, weight: 800), _card.top + 520);
-      final have = _tp('h', '${math.min(p.best.length, kDailyUnlockAfter)} / $kDailyUnlockAfter cleared', Fonts.display(64, color: Palette.play));
+      final have = _tp('${math.min(p.best.length, kDailyUnlockAfter)} / $kDailyUnlockAfter cleared', Fonts.display(64, color: Palette.play));
       have.paint(canvas, Offset(540 - have.width / 2, _card.top + 610));
       _line(canvas, 'A new puzzle every day,', Fonts.body(38, color: Palette.inkSoft, weight: 700), _card.top + 790);
       _line(canvas, 'the same for every player', Fonts.body(38, color: Palette.inkSoft, weight: 700), _card.top + 840);
@@ -165,7 +163,7 @@ class DailyPanel {
 
   /// One centred line of text.
   void _line(Canvas canvas, String text, TextStyle style, double y) {
-    final t = _tp('ln', text, style);
+    final t = _tp(text, style);
     t.paint(canvas, Offset(540 - t.width / 2, y));
   }
 
@@ -198,16 +196,16 @@ class DailyPanel {
         candyCircle(canvas, o, 42, d < today ? Palette.nodeLocked : Palette.white, d < today ? Palette.nodeLockedLip : Palette.cardLip,
             depth: 6);
       }
-      final l = _tp('l$i', _letters[i], Fonts.display(38, color: done || d == today ? Palette.white : Palette.inkSoft));
+      final l = _tp(_letters[i], Fonts.display(38, color: done || d == today ? Palette.white : Palette.inkSoft));
       if (!done) l.paint(canvas, o - Offset(l.width / 2, l.height / 2));
     }
   }
 
   void _streakRow(Canvas canvas, int streak, int best, double y) {
     final sp = game.sprites;
-    final big = _tp('st', streak == 0 ? 'Start a streak today!' : streak == 1 ? '1 day streak' : '$streak day streak',
+    final big = _tp(streak == 0 ? 'Start a streak today!' : streak == 1 ? '1 day streak' : '$streak day streak',
         Fonts.display(56, color: Palette.ink));
-    final small = _tp('bs', best == 0 ? 'clear days in a row to grow it' : 'best $best', Fonts.body(34, color: Palette.inkSoft, weight: 800));
+    final small = _tp(best == 0 ? 'clear days in a row to grow it' : 'best $best', Fonts.body(34, color: Palette.inkSoft, weight: 800));
     final w = 110 + big.width;
     final x0 = 540 - w / 2;
     if (sp != null) {

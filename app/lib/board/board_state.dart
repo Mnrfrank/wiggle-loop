@@ -76,15 +76,22 @@ class BoardState {
   Tile get den => tiles[level.den.y][level.den.x];
   Tile get exit => tiles[level.exit.y][level.exit.x];
 
-  Tile? portalTwin(Tile t) {
-    if (t.def.portalId == 0) return null;
+  /// Each portal mouth -> its twin (built on first use, after the open-ends
+  /// pass has settled the tiles; the BFS asks for every tile it visits).
+  late final Map<Tile, Tile> _twins = () {
+    final byId = <int, List<Tile>>{};
     for (final row in tiles) {
       for (final o in row) {
-        if (o != t && o.def.portalId == t.def.portalId) return o;
+        if (o.def.portalId != 0) (byId[o.def.portalId] ??= []).add(o);
       }
     }
-    return null;
-  }
+    return {
+      for (final ps in byId.values)
+        if (ps.length == 2) ...{ps[0]: ps[1], ps[1]: ps[0]},
+    };
+  }();
+
+  Tile? portalTwin(Tile t) => t.def.portalId == 0 ? null : _twins[t];
 
   // ===== F-8: OPEN ENDS =====
   /// The den and the exit open toward every neighbour the player can turn

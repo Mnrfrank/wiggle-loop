@@ -34,6 +34,11 @@ abstract class MenuScreen extends Screen {
 
   Color get ink => zen ? Palette.zenInk : Palette.ink;
 
+  /// Whether content between [y0] and [y1] (content coords) is on screen now
+  /// (the visible area runs to the real screen bottom, past 1920 on tall phones).
+  bool onScreen(double y0, double y1) =>
+      y1 >= scroll.offset - 60 && y0 <= scroll.offset + game.visibleDesign.bottom - top + 60;
+
   @override
   Future<void> onLoad() async {
     _back = CandyButton(
@@ -47,7 +52,8 @@ abstract class MenuScreen extends Screen {
         onTap: goBack);
     _title = textPainter(title, Fonts.display(80, color: ink));
     _sub = textPainter(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft), maxWidth: 960);
-    scroll.max = math.max(0, contentHeight - (1880 - top));
+    // tall phones show more than the 1920 design height: scroll to the real bottom
+    scroll.max = math.max(0, contentHeight - (game.visibleDesign.bottom - 40 - top));
     addAll([zen ? PaperBackdrop() : Backdrop(), PaintLayer(_paint)]);
   }
 
@@ -84,7 +90,7 @@ abstract class MenuScreen extends Screen {
       return;
     }
     final d = _downAt;
-    final tap = scroll.up(pointer, p);
+    final tap = scroll.up(pointer, p, ts);
     if (d != null) {
       final dx = p.dx - d.dx, dy = p.dy - d.dy;
       if (dx.abs() > 140 && dx.abs() > dy.abs() * 2) {

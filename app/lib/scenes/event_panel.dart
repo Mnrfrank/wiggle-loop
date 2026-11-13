@@ -43,7 +43,6 @@ class EventPanel {
   late final CandyButton play, closeBtn;
   bool open = false;
   double _openAt = 0, _t = 0;
-  final Map<String, TextPainter> _text = {};
 
   GameEvent? get _active => activeEvent(game.today());
   bool get _playable => _active != null && game.progress.dailyOpen;
@@ -75,7 +74,7 @@ class EventPanel {
     closeBtn.update(dt);
   }
 
-  TextPainter _tp(String text, TextStyle style) => _text.putIfAbsent('$text|${style.fontSize}', () => textPainter(text, style));
+  TextPainter _tp(String text, TextStyle style) => cachedText(text, style);
 
   void _line(Canvas c, String text, TextStyle style, double y) {
     final t = _tp(text, style);

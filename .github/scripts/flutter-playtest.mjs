@@ -32,6 +32,17 @@ const tap = async (dx, dy, wait = 350) => { sh(`adb shell input tap ${px(dx, dy)
 const hold = async (dx, dy, wait = 350) => { sh(`adb shell input swipe ${px(dx, dy)} ${px(dx, dy)} 700`); await sleep(wait); }; // long-press = counter-clockwise
 console.log('screen', W, H, 'zoom', Z.toFixed(3));
 
+// A freshly booted CI emulator is sometimes so busy that ANOTHER app (often the
+// launcher) shows "… isn't responding" over the game and swallows our taps.
+// That dialog is the emulator's, not the game's (flutter-smoke.sh also hides
+// error dialogs): ask the system to close it. (uiautomator can't read the
+// screen while the game animates, so we don't try to look for it.)
+function dismissSystemDialogs() {
+  try {
+    sh('adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
+  } catch {}
+}
+
 // level 1's 3-star route as taps, computed by the Dart tests from the real
 // board (escape_battery_test.dart keeps it current): den neighbour last,
 // a hold (= one counter-clockwise turn) instead of three taps
@@ -42,10 +53,19 @@ const T = 960 / plan.grid;
 const loaded = await waitLog(/loaded progress/, 30000);
 check('app starts and loads its save', loaded, loaded || '');
 await sleep(2500);
+dismissSystemDialogs();
+await sleep(800);
 shot('01-home');
 
 await tap(540, 1660, 1200); // PLAY
-check('PLAY opens level 1', await waitLog(/level 1 start/, 8000));
+let started = await waitLog(/level 1 start/, 8000);
+if (!started) { // a system dialog may have eaten the tap: close it, tap once more
+  dismissSystemDialogs();
+  await sleep(1500);
+  await tap(540, 1660, 1200);
+  started = await waitLog(/level 1 start/, 8000);
+}
+check('PLAY opens level 1', started);
 shot('02-level1');
 
 for (const p of plan.steps) {

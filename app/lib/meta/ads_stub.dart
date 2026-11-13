@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 class Ads {
   bool get available => kDebugMode;
   Future<void> init() async {}
-  void showRewarded(String placement, void Function() onReward, {void Function()? onUnavailable}) {
+  void showRewarded(String placement, void Function() onReward,
+      {void Function()? onUnavailable, void Function()? onClosed}) {
     debugPrint('[Ads] rewarded $placement (stub)');
     available ? onReward() : onUnavailable?.call();
   }
