@@ -34,7 +34,7 @@ class GalleryScene extends MenuScreen {
     final p = game.progress;
     for (var c = 0; c < kChapters.length; c++) {
       final r = _card(c);
-      if (r.bottom < scroll.offset - 50 || r.top > scroll.offset + 1700) continue;
+      if (!onScreen(r.top, r.bottom)) continue;
       final open = p.chapterUnlocked(c);
       final done = p.chapterDone(c);
       candyCard(canvas, r);
@@ -127,7 +127,7 @@ class ZenScene extends MenuScreen {
   void paintContent(Canvas canvas) {
     final p = game.progress;
     for (final (c, r) in _cards()) {
-      if (r.bottom < scroll.offset - 50 || r.top > scroll.offset + 1700) continue;
+      if (!onScreen(r.top, r.bottom)) continue;
       candyCard(canvas, r, face: Palette.white, lip: Palette.ghost, radius: 36, depth: 8);
       final name = _names.putIfAbsent(c, () => textPainter('${c + 1}. ${kChapters[c].painting}', Fonts.display(48, color: Palette.zenInk)));
       name.paint(canvas, Offset(r.left + _cardPad, r.top + 36));

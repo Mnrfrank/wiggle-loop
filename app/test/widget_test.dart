@@ -405,13 +405,44 @@ void main() {
     expect(t.turns, before - 1);
   });
 
-  test('a level generated on a background isolate is identical to one made on demand', () async {
+  test('scroller: the touch that stops a glide is not a tap; a drag that rests before lifting does not fling', () {
+    final sc = Scroller(min: 0, max: 5000);
+    // a quick flick leaves the list gliding
+    sc.down(1, const Offset(500, 1200), 0);
+    for (var i = 1; i <= 5; i++) {
+      sc.move(1, Offset(500, 1200 - i * 60.0), i * 16.0);
+    }
+    expect(sc.up(1, const Offset(500, 900), 82), isNull); // a drag, not a tap
+    sc.update(1 / 60);
+    final gliding = sc.offset;
+    sc.update(1 / 60);
+    expect(sc.offset, greaterThan(gliding));
+    // a finger that lands on the gliding list stops it and opens nothing
+    sc.down(1, const Offset(500, 1000), 200);
+    expect(sc.up(1, const Offset(500, 1000), 260), isNull);
+    // ...a plain tap on the still list is a tap
+    sc.down(1, const Offset(500, 1000), 400);
+    expect(sc.up(1, const Offset(500, 1000), 460), const Offset(500, 1000));
+    // drag, hold still, lift: no fling
+    sc.down(1, const Offset(500, 1200), 1000);
+    for (var i = 1; i <= 5; i++) {
+      sc.move(1, Offset(500, 1200 - i * 60.0), 1000 + i * 16.0);
+    }
+    sc.up(1, const Offset(500, 900), 1400); // lifted 320 ms after the last move
+    final at = sc.offset;
+    sc.update(1 / 60);
+    expect(sc.offset, at);
+  });
+
+  test('a level (and its medal targets) made on a background isolate is identical to one made on demand', () async {
     final table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
     final paintings = table.paintings;
     for (final i in [24, 26]) {
-      final bg = await generateInBackground(paintings, i);
+      final (bg, m) = await prepareInBackground(paintings, i);
       expect(bg.canonical(), table.level(i).canonical());
+      final here = medalTimes(table.level(i));
+      expect([m.gold, m.silver, m.bronze, m.taps], [here.gold, here.silver, here.bronze, here.taps]);
     }
   });
 

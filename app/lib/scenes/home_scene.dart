@@ -182,7 +182,7 @@ class HomeScene extends Screen {
       }
       return;
     }
-    final tap = _scroll.up(pointer, p);
+    final tap = _scroll.up(pointer, p, ts);
     if (tap != null) _tapMap(tap);
   }
 

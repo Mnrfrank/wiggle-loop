@@ -172,7 +172,7 @@ class GameScene extends Screen {
     playMs = 0;
     medalWon = Medal.none;
     newBestTime = false;
-    medals = timed ? medalTimes(level) : null;
+    medals = timed ? game.medalsFor(index) : null;
     rivalMs = medals != null && isBossLevel(level) ? rivalSeconds(medals!, level.chapter) * 1000 : null;
     rivalDone = false;
     rivalBeaten = null;
@@ -443,7 +443,7 @@ class GameScene extends Screen {
     }, onUnavailable: () {
       paused = wasPaused;
       _toast('No video available right now — try again soon');
-    });
+    }, onClosed: () => paused = wasPaused); // closed early: no reward, play on
   }
 
   List<(int, int)> _lazyRoute() {

@@ -58,7 +58,9 @@ class Ads {
     );
   }
 
-  void showRewarded(String placement, void Function() onReward, {void Function()? onUnavailable}) {
+  /// [onClosed]: the video was closed before it earned the reward.
+  void showRewarded(String placement, void Function() onReward,
+      {void Function()? onUnavailable, void Function()? onClosed}) {
     final ad = _rewarded;
     if (ad == null) {
       if (_unitTest) {
@@ -73,7 +75,7 @@ class Ads {
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (a) {
         a.dispose();
-        if (earned) onReward(); // reward after the ad closes, back in the game
+        earned ? onReward() : onClosed?.call(); // reward after the ad closes, back in the game
         _loadRewarded();
       },
       onAdFailedToShowFullScreenContent: (a, e) {

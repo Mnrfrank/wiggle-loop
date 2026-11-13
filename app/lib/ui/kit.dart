@@ -84,6 +84,7 @@ class Scroller {
   bool dragging = false;
   int? _pointer;
   Offset? _downAt;
+  bool _caught = false; // this press stopped a moving list: it is not a tap
 
   void down(int pointer, Offset p, double ts) {
     if (_pointer != null) return;
@@ -92,6 +93,7 @@ class Scroller {
     _lastY = p.dy;
     _startY = p.dy;
     _lastT = ts;
+    _caught = _vel.abs() > 250;
     _vel = 0;
     dragging = false;
   }
@@ -109,11 +111,14 @@ class Scroller {
     _lastT = ts;
   }
 
-  /// Returns the press point if this was a tap (not a drag), else null.
-  Offset? up(int pointer, Offset p) {
+  /// Returns the press point if this was a tap (not a drag, and not the touch
+  /// that caught a gliding list), else null. A drag that came to rest before
+  /// the finger lifted ([ts], ms) does not fling.
+  Offset? up(int pointer, Offset p, [double? ts]) {
     if (pointer != _pointer) return null;
     _pointer = null;
-    final tap = dragging ? null : _downAt;
+    if (ts != null && ts - _lastT > 90) _vel = 0;
+    final tap = dragging || _caught ? null : _downAt;
     _lastY = null;
     return tap;
   }

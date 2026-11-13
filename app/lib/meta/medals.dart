@@ -5,6 +5,7 @@
 // reachable WITH 3 stars, and shortcuts — fewer stars — are faster still: a
 // real choice between speed and stars. Deterministic: pure simulation in
 // fixed 1/120 s steps, identical on every device.
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import '../board/board_state.dart';
@@ -12,6 +13,7 @@ import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/routes.dart';
 import '../board/snake.dart';
+import '../levels/generator.dart';
 
 enum Medal {
   none,
@@ -103,3 +105,13 @@ String formatTime(double seconds) {
   final r = s - m * 60;
   return '$m:${r.toStringAsFixed(1).padLeft(4, '0')}';
 }
+
+/// Campaign level [index] and its medal targets, made on a background isolate
+/// (a finale's picture search and the medal simulation would otherwise stall
+/// the frame that opens it). TOP-LEVEL on purpose: the closure may capture
+/// only [paintings] and [index] — one made inside an instance method can drag
+/// `this` (the whole game) into the isolate message, which Android rejects.
+Future<(LevelDef, MedalTimes)> prepareInBackground(Paintings paintings, int index) => Isolate.run(() {
+      final l = LevelTable.generateIn(paintings, index);
+      return (l, medalTimes(l));
+    });
