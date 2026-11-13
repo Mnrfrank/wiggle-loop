@@ -11,6 +11,9 @@ for i in $(seq 1 120); do
   adb shell dumpsys user 2>/dev/null | grep -q "RUNNING_UNLOCKED" && break
   sleep 2
 done
+# a busy, freshly booted emulator often shows "Pixel Launcher isn't responding"
+# over everything; those dialogs are the emulator's, never the game's: hide them
+adb shell settings put global hide_error_dialogs 1 || true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard 2>/dev/null || true
 for i in $(seq 1 30); do
@@ -20,6 +23,7 @@ for i in $(seq 1 30); do
 done
 echo "load average before launch: $LOAD"
 sleep 15
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 adb install -r dist/wiggle-loop-flutter.apk || exit 1
 adb logcat -c
 adb shell screenrecord --time-limit 170 --size 540x1200 /sdcard/playtest.mp4 &
