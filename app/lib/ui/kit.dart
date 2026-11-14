@@ -66,6 +66,9 @@ abstract class Screen extends PositionComponent with HasGameReference<WiggleGame
   void pointerUp(int pointer, Offset p, double ts) {}
   void pointerCancel(int pointer) {}
 
+  /// Mouse wheel / trackpad scroll at [p] (design space); [dy] > 0 scrolls down.
+  void wheel(Offset p, double dy) {}
+
   /// System back (Android back button / gesture).
   bool onBack() => false;
 }
@@ -138,6 +141,12 @@ class Scroller {
     // spring back inside the bounds
     if (offset < min) offset += (min - offset) * math.min(1, dt * 12);
     if (offset > max) offset += (max - offset) * math.min(1, dt * 12);
+  }
+
+  /// Mouse wheel: move by [d] at once (no glide).
+  void nudge(double d) {
+    offset = (offset + d).clamp(min, max);
+    _vel = 0;
   }
 
   void jumpTo(double v) {
@@ -274,6 +283,43 @@ abstract final class Icons2 {
     c.drawLine(Offset(0, -s * 0.24), Offset(0, -s * 0.34), _stroke(color, s * 0.08));
     c.drawLine(Offset(-s * 0.1, -s * 0.36), Offset(s * 0.1, -s * 0.36), _stroke(color, s * 0.08));
     c.drawLine(Offset(0, s * 0.06), Offset(s * 0.12, -s * 0.06), _stroke(color, s * 0.07));
+  }
+
+  // ---- P-8 focus mode ----
+  /// Four corner brackets pointing outward (enter focus) / inward (leave it).
+  static void _corners(Canvas c, double s, Color color, bool outward) {
+    final st = _stroke(color, s * 0.1);
+    final a = s * (outward ? 0.34 : 0.12), b = s * (outward ? 0.12 : 0.34);
+    for (final sx in [-1.0, 1.0]) {
+      for (final sy in [-1.0, 1.0]) {
+        // the bracket's corner sits at distance a from the centre, its arms reach to b
+        c.drawPath(
+            Path()
+              ..moveTo(sx * a, sy * b)
+              ..lineTo(sx * a, sy * a)
+              ..lineTo(sx * b, sy * a),
+            st);
+      }
+    }
+  }
+
+  static void expand(Canvas c, double s, Color color) => _corners(c, s, color, true);
+  static void compress(Canvas c, double s, Color color) => _corners(c, s, color, false);
+
+  static void plus(Canvas c, double s, Color color) {
+    final st = _stroke(color, s * 0.12);
+    c.drawLine(Offset(-s * 0.26, 0), Offset(s * 0.26, 0), st);
+    c.drawLine(Offset(0, -s * 0.26), Offset(0, s * 0.26), st);
+  }
+
+  static void minus(Canvas c, double s, Color color) =>
+      c.drawLine(Offset(-s * 0.26, 0), Offset(s * 0.26, 0), _stroke(color, s * 0.12));
+
+  /// "Fit the board": a rounded frame with a dot in the middle.
+  static void fit(Canvas c, double s, Color color) {
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: s * 0.66, height: s * 0.66),
+        Radius.circular(s * 0.14)), _stroke(color, s * 0.09));
+    c.drawCircle(Offset.zero, s * 0.09, Paint()..color = color);
   }
 
   static void close(Canvas c, double s, Color color) {

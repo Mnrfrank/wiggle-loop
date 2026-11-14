@@ -1,6 +1,7 @@
 // ===== F-1: APP ENTRY =====
 // Wiggle Loop 2 — Flutter + Flame. One codebase for Android and iOS.
 import 'package:flame/game.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -61,6 +62,10 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
         onPointerMove: (e) => game.pointerMove(e.pointer, e.localPosition, e.timeStamp),
         onPointerUp: (e) => game.pointerUp(e.pointer, e.localPosition, e.timeStamp),
         onPointerCancel: (e) => game.pointerCancel(e.pointer),
+        // mouse wheel / trackpad: zooms the board in focus mode
+        onPointerSignal: (e) {
+          if (e is PointerScrollEvent) game.pointerScroll(e.localPosition, e.scrollDelta.dy);
+        },
         child: GameWidget<WiggleGame>(game: game),
       ),
     );

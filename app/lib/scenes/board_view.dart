@@ -61,7 +61,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final n = game.lowFx ? 40 : 140;
     for (var i = 0; i < n; i++) {
       _rain.add(_Rain(
-        Offset(v.left - kBoardX + rnd.nextDouble() * v.width, v.top - kBoardY - 60 - rnd.nextDouble() * 500),
+        boardPoint(Offset(v.left + rnd.nextDouble() * v.width, v.top - 60 - rnd.nextDouble() * 500)),
         Offset((rnd.nextDouble() - 0.5) * 220, 520 + rnd.nextDouble() * 520),
         rnd.nextDouble() * 6.28,
         i % 3 == 0,
@@ -167,9 +167,21 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     return t.from + (t.turns - t.from) * e;
   }
 
+  // ===== P-8: FOCUS MODE (the board can be zoomed and panned) =====
+  /// A design-space point in board coordinates, through the current zoom/pan.
+  Offset boardPoint(Offset design) => Offset((design.dx - position.x) / scale.x, (design.dy - position.y) / scale.y);
+
+  /// The drawn snake head in board coordinates (null while it is in its den).
+  Offset? get headLocal => run != null && run!.phase == RunPhase.run ? _pt(_head(), tile) : null;
+
+  /// Where collected stars fly to: the HUD star slots, in design space (the
+  /// scene moves them in focus mode).
+  List<Offset> starSlots = [for (var i = 0; i < 3; i++) Offset(450 + i * 90.0, 450)];
+
   /// Board cell under a design-space point, or null.
   Tile? cellAt(Offset p) {
-    final cx = ((p.dx - kBoardX) / tile).floor(), cy = ((p.dy - kBoardY) / tile).floor();
+    final l = boardPoint(p);
+    final cx = (l.dx / tile).floor(), cy = (l.dy / tile).floor();
     if (cx < 0 || cy < 0 || cx >= board.grid || cy >= board.grid) return null;
     return board.at(cx, cy);
   }
@@ -830,15 +842,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
   }
 
-  /// HUD star slots (design space) -> board-local coords.
-  static Offset starSlot(int i) => Offset(450 + i * 90.0 - kBoardX, 450 - kBoardY);
 
   void _flyers(Canvas canvas, double T) {
     flyers.removeWhere((f) => nowMs - f.born > 700);
     for (final f in flyers) {
       final k = ((nowMs - f.born) / 700).clamp(0.0, 1.0);
       final e = 1 - math.pow(1 - k, 3).toDouble();
-      final to = starSlot(f.slot);
+      final to = boardPoint(starSlots[f.slot]); // HUD slot (design space) -> board coords
       final p = Offset.lerp(f.from, to, e)! + Offset(0, -math.sin(k * math.pi) * T * 0.8);
       final sc = 1 + 0.5 * math.sin(k * math.pi);
       canvas.save();

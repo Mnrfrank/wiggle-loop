@@ -102,6 +102,9 @@ abstract class MenuScreen extends Screen {
   }
 
   @override
+  void wheel(Offset p, double dy) => scroll.nudge(dy);
+
+  @override
   void pointerCancel(int pointer) {
     scroll.cancel(pointer);
     if (pointer == _backPointer) {

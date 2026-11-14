@@ -29,6 +29,7 @@ import '../ui/candy.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'board_view.dart';
+import 'focus_camera.dart';
 
 /// Levels whose den-first start is very tight (F-4 report): they open with a
 /// "build ahead" tip.
@@ -87,7 +88,57 @@ class GameScene extends Screen {
   late BoardView view;
   final PressResolver<Tile> _press = PressResolver<Tile>();
   late final List<CandyButton> _buttons;
+  late final List<CandyButton> _focusButtons;
   late final List<CandyButton> _pauseButtons;
+
+  // ===== P-8: FOCUS MODE =====
+  /// The board camera: zoom + pan in focus mode, the classic layout otherwise.
+  final FocusCamera cam = FocusCamera();
+  final Map<int, Offset> _touches = {}; // fingers on the board (focus mode)
+  ({double dist, double scale, Offset local})? _pinch; // two-finger zoom in progress
+  Offset? _panFrom; // where a one-finger drag started
+  bool _panning = false;
+  double _lastManualAt = -1e9; // view ms of the player's last zoom/pan (pauses the snake-follow)
+  double zoomShownAt = -1e9; // view ms the zoom changed (the % pill)
+
+  static const _focusSlots = [Offset(330, 182), Offset(410, 182), Offset(490, 182)];
+  static const _classicSlots = [Offset(450, 450), Offset(540, 450), Offset(630, 450)];
+
+  void _applyFocusLayout() {
+    view.starSlots = cam.on ? _focusSlots : _classicSlots;
+    _touches.clear();
+    _pinch = null;
+    _panning = false;
+    _syncButtons();
+  }
+
+  void toggleFocus() {
+    cam.on ? cam.leave() : cam.enter();
+    game.progress.focus = cam.on;
+    if (cam.on && game.progress.seen.add('focus')) _toast('Focus mode: pinch to zoom, drag to move');
+    game.saveProgress();
+    _applyFocusLayout();
+    gameLog('focus ${cam.on ? 'on' : 'off'}');
+  }
+
+  void _zoomed() {
+    zoomShownAt = view.nowMs;
+    _lastManualAt = view.nowMs;
+  }
+
+  /// Zoom to [z] times the fitted board, about the middle (buttons, tests).
+  void zoomTo(double z) {
+    cam.zoomTo(cam.fitScale * z, cam.area.center);
+    _zoomed();
+  }
+
+  /// Mouse wheel / trackpad scroll over the board: zoom about the pointer.
+  @override
+  void wheel(Offset p, double dy) {
+    if (!cam.on || paused || celebrating) return;
+    cam.zoomTo(cam.targetScale * math.exp(-dy * 0.0012), p);
+    _zoomed();
+  }
   late final CandyButton _celebrateButton;
   CandyButton? _pressedButton;
   int? _buttonPointer;
@@ -122,6 +173,7 @@ class GameScene extends Screen {
             textColor: Palette.ink, onTap: onTap);
     _buttons = [
       hud('home', const Rect.fromLTWH(48, 120, 130, 120), zen ? Icons2.zen : Icons2.home, _leave),
+      hud('focus', const Rect.fromLTWH(476, 120, 124, 120), Icons2.expand, toggleFocus),
       hud('pause', const Rect.fromLTWH(760, 120, 124, 120), Icons2.pause, pause),
       hud('restart', const Rect.fromLTWH(902, 120, 130, 120), restartIcon, () => _load(index)),
       CandyButton(
@@ -146,6 +198,22 @@ class GameScene extends Screen {
           face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _slowmo)
         ..visible = false,
     ];
+    _focusButtons = [
+      hud('unfocus', const Rect.fromLTWH(48, 120, 130, 120), Icons2.compress, toggleFocus),
+      hud('fpause', const Rect.fromLTWH(902, 120, 130, 120), Icons2.pause, pause),
+      hud('zout', const Rect.fromLTWH(690, 1800, 110, 104), Icons2.minus, () {
+        cam.zoomBy(1 / 1.3);
+        _zoomed();
+      }),
+      hud('zfit', const Rect.fromLTWH(812, 1800, 110, 104), Icons2.fit, () {
+        cam.fit();
+        _zoomed();
+      }),
+      hud('zin', const Rect.fromLTWH(934, 1800, 110, 104), Icons2.plus, () {
+        cam.zoomBy(1.3);
+        _zoomed();
+      }),
+    ];
     _pauseButtons = [
       CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 820, 500, 150), label: 'RESUME', fontSize: 72,
           face: Palette.next, lip: Palette.nextLip, onTap: () => paused = false),
@@ -157,8 +225,20 @@ class GameScene extends Screen {
     _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
         fontSize: 70, face: Palette.next, lip: Palette.nextLip, onTap: _afterCelebration);
     _hud = _Hud(this);
-    addAll([zen ? PaperBackdrop() : Backdrop(), view, _hud]);
+    // focus mode dims the scenery behind the board (it fades with the camera)
+    final dim = PaintLayer((c) {
+      if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = Palette.ink.withValues(alpha: 0.28 * cam.blend));
+    }, priority: 0);
+    addAll([zen ? PaperBackdrop() : Backdrop(), dim, view, _hud]);
     game.addTicker(_tick);
+    cam.setArea(game.visibleDesign);
+    if (game.progress.focus) {
+      // the player's last choice: open straight in focus mode (no fly-in)
+      cam.enter();
+      cam.set(cam.targetScale, cam.targetPos);
+      cam.blend = 1;
+    }
+    _applyFocusLayout();
     _setupLevel();
   }
 
@@ -204,6 +284,10 @@ class GameScene extends Screen {
     board = BoardState(level);
     run = SnakeRun(board, zen: zen);
     view.setBoard(board, run);
+    cam.fit(); // a new board starts whole
+    _touches.clear();
+    _pinch = null;
+    _panning = false;
     paused = false;
     result = null;
     threeStarAt = -1;
@@ -272,6 +356,11 @@ class GameScene extends Screen {
 
   void _syncButtons() {
     final p = run.phase;
+    final f = cam.on, live = p == RunPhase.build || p == RunPhase.run;
+    for (final b in _focusButtons) {
+      // the zoom buttons make way for NEXT / RETRY once the run is over
+      b.visible = f && (b.id == 'unfocus' || live);
+    }
     for (final b in _buttons) {
       switch (b.id) {
         case 'next':
@@ -282,11 +371,15 @@ class GameScene extends Screen {
         case 'skipad':
           b.visible = p == RunPhase.failed && !zen && !daily && event == null && AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
-          b.visible = p == RunPhase.build || p == RunPhase.run;
+          b.visible = !f && live;
         case 'hint':
-          b.visible = zen ? p == RunPhase.build && !board.solved : p == RunPhase.build || p == RunPhase.run;
+          b.visible = !f && (zen ? p == RunPhase.build && !board.solved : live);
         case 'slowmo':
-          b.visible = !zen && p == RunPhase.run && !slowmoUsed;
+          b.visible = !f && !zen && p == RunPhase.run && !slowmoUsed;
+        case 'home':
+        case 'restart':
+        case 'focus':
+          b.visible = !f; // focus mode keeps only: leave focus, pause, zoom
       }
     }
   }
@@ -334,6 +427,7 @@ class GameScene extends Screen {
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.escape();
+          cam.fit(); // the whole route for the ignition and the win card
           _onEscape();
           if (!zen && run.starsCollected == 3) {
             threeStarAt = view.nowMs;
@@ -545,7 +639,7 @@ class GameScene extends Screen {
       ? [_celebrateButton]
       : paused
           ? _pauseButtons
-          : _buttons;
+          : [..._buttons, ..._focusButtons];
 
   @override
   void pointerDown(int pointer, Offset p, double ts) {
@@ -566,8 +660,51 @@ class GameScene extends Screen {
       if (view.nowMs > view.escapedAt + 800) _next();
       return;
     }
+    if (cam.on) {
+      _touches[pointer] = p;
+      if (_touches.length == 2) {
+        // a second finger: this is a pinch, not a tap
+        _press.cancelAll();
+        final pts = _touches.values.toList();
+        final mid = (pts[0] + pts[1]) / 2;
+        _pinch = (dist: math.max(1, (pts[0] - pts[1]).distance), scale: cam.targetScale, local: (mid - cam.targetPos) / cam.targetScale);
+        _panning = true; // whichever finger lifts last must not rotate a tile
+        return;
+      }
+      if (_touches.length > 2) return;
+      _panFrom = p;
+      _panning = false;
+    }
     if (t != null && run.wakeIfTapped(t)) return; // poke the coiled snake to send it early
     _press.down(pointer, t, ts, nowMs: view.nowMs);
+  }
+
+  @override
+  void pointerMove(int pointer, Offset p, double ts) {
+    final old = _touches[pointer];
+    if (!cam.on || old == null || paused || celebrating) return;
+    _touches[pointer] = p;
+    final pinch = _pinch;
+    if (pinch != null && _touches.length >= 2) {
+      // zoom by the change in finger spread, keeping the board point that was
+      // under the fingers' midpoint under it (so it pans as the hand moves too)
+      final pts = _touches.values.toList();
+      final mid = (pts[0] + pts[1]) / 2;
+      final s = (pinch.scale * (pts[0] - pts[1]).distance / pinch.dist)
+          .clamp(cam.fitScale * FocusCamera.minZoom, cam.fitScale * FocusCamera.maxZoom);
+      cam.set(s, mid - pinch.local * s);
+      _zoomed();
+      return;
+    }
+    if (_touches.length != 1) return;
+    if (!_panning && cam.pannable && _panFrom != null && (p - _panFrom!).distance > 28) {
+      _panning = true; // a drag on a zoomed board moves it; the press is dropped
+      _press.cancelAll();
+    }
+    if (_panning) {
+      cam.panBy(p - old, snap: true);
+      _lastManualAt = view.nowMs;
+    }
   }
 
   @override
@@ -582,6 +719,14 @@ class GameScene extends Screen {
       }
       return;
     }
+    if (_touches.remove(pointer) != null) {
+      if (_touches.length < 2) _pinch = null;
+      if (_panning) {
+        if (_touches.isEmpty) _panning = false;
+        _press.cancel(pointer);
+        return; // the end of a pinch or a pan is never a tap
+      }
+    }
     final (t, turns) = _press.up(pointer, view.cellAt(p), ts);
     if (t != null && turns != 0) _rotate(t, turns);
   }
@@ -593,6 +738,9 @@ class GameScene extends Screen {
       _pressedButton = null;
       _buttonPointer = null;
     }
+    _touches.remove(pointer);
+    if (_touches.length < 2) _pinch = null;
+    if (_touches.isEmpty) _panning = false;
     _press.cancel(pointer);
   }
 
@@ -629,11 +777,21 @@ class GameScene extends Screen {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
     }
-    for (final b in [..._buttons, ..._pauseButtons, _celebrateButton]) {
+    for (final b in [..._buttons, ..._focusButtons, ..._pauseButtons, _celebrateButton]) {
       b.update(dt);
     }
+    // P-8: the board camera. Zoomed in, it follows the running snake unless the
+    // player is touching the board or has just moved it themselves.
+    cam.setArea(game.visibleDesign);
+    if (cam.on && !paused && _touches.isEmpty && view.nowMs - _lastManualAt > 2500) {
+      final head = view.headLocal;
+      if (head != null) cam.follow(head);
+    }
+    cam.update(dt);
+    cam.updateBlend(dt);
     final k = view.nowMs < _shakeUntil ? (_shakeUntil - view.nowMs) / 420 : 0.0;
-    view.position = Vector2(kBoardX + math.sin(view.nowMs * 0.09) * _shakeAmp * k, kBoardY);
+    view.scale = Vector2.all(cam.scale);
+    view.position = Vector2(cam.pos.dx + math.sin(view.nowMs * 0.09) * _shakeAmp * k, cam.pos.dy);
   }
 
   @override
@@ -650,7 +808,7 @@ class GameScene extends Screen {
     return true;
   }
 
-  List<CandyButton> get buttons => _buttons;
+  List<CandyButton> get buttons => [..._buttons, ..._focusButtons];
 }
 
 /// Titles, hints, star slots, banners, the pause menu and the celebration.
@@ -666,6 +824,9 @@ class _Hud extends Component {
   late final TextPainter _stamp = textPainter('3 STARS!', Fonts.display(132, color: Palette.star)),
       _stampLip = textPainter('3 STARS!', Fonts.display(132, color: Palette.starLip));
   final Map<String, TextPainter> _clock = {};
+  final Paint _topShade = Paint()
+    ..shader = Gradient.linear(const Offset(0, 40), const Offset(0, 330),
+        [Palette.ink.withValues(alpha: 0.42), Palette.ink.withValues(alpha: 0)]);
 
   void relayout() {
     final l = scene.level;
@@ -748,11 +909,20 @@ class _Hud extends Component {
   @override
   void render(Canvas canvas) {
     final s = scene, v = s.view, run = s.run, game = s.game;
-    _title.paint(canvas, Offset(540 - _title.width / 2, 262));
-    if (s.toast == null || s.toastLeft <= 0) _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
+    final focus = s.cam.on; // P-8: only the stars, the timer and the essentials stay
+    if (s.cam.blend > 0.01) {
+      // a soft shade under the top row keeps the stars and timer readable over a zoomed board
+      final vis = game.visibleDesign;
+      canvas.drawRect(Rect.fromLTRB(vis.left, vis.top, vis.right, 330),
+          _topShade..color = Palette.white.withValues(alpha: s.cam.blend));
+    }
+    if (!focus) {
+      _title.paint(canvas, Offset(540 - _title.width / 2, 262));
+      if (s.toast == null || s.toastLeft <= 0) _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
+    }
     if (!s.zen) {
       for (var i = 0; i < 3; i++) {
-        final c = BoardView.starSlot(i) + const Offset(kBoardX, kBoardY);
+        final c = v.starSlots[i];
         final got = i < run.starsCollected;
         final landed = got && !v.flyers.any((f) => f.slot == i);
         final sp = starPath(landed ? 40 : 34).shift(c);
@@ -769,11 +939,15 @@ class _Hud extends Component {
           ..color = Palette.ink.withValues(alpha: landed ? 0.9 : 0.5));
       }
     }
-    if (s.medals != null && (run.phase == RunPhase.build || run.phase == RunPhase.run)) _timerChip(canvas, s);
+    if (s.medals != null && (run.phase == RunPhase.build || run.phase == RunPhase.run)) {
+      _timerChip(canvas, s, focus ? const Offset(712, 182) : const Offset(880, 450));
+    }
     switch (run.phase) {
       case RunPhase.build:
       case RunPhase.run:
-        if (s.tip && run.phase == RunPhase.build) {
+        if (focus) {
+          // nothing under the board in focus mode
+        } else if (s.tip && run.phase == RunPhase.build) {
           final r = Rect.fromCenter(center: const Offset(540, 1655), width: 980, height: _tip.height + 50);
           candyCard(canvas, r, face: const Color(0xFFFFF2E4), lip: const Color(0xFFF3C9A4), radius: 36, depth: 8);
           _tip.paint(canvas, Offset(540 - _tip.width / 2, r.top + 25));
@@ -874,6 +1048,15 @@ class _Hud extends Component {
         }
       }
     }
+    // P-8: a zoom read-out pops up over the zoom buttons while the zoom changes
+    final za = v.nowMs - s.zoomShownAt;
+    if (focus && za < 1100) {
+      final tp = cachedText('${(s.cam.zoom * 100).round()}%', Fonts.display(40, color: Palette.white));
+      final a = za < 800 ? 1.0 : 1 - (za - 800) / 300;
+      final r = Rect.fromCenter(center: const Offset(867, 1740), width: tp.width + 56, height: 70);
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(35)), Paint()..color = Palette.ink.withValues(alpha: 0.85 * a));
+      if (a > 0.5) tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
+    }
     // F-15: the 3-star stamp thumps in over the board, then fades
     if (s.threeStarAt >= 0) {
       final age = v.nowMs - s.threeStarAt;
@@ -895,7 +1078,9 @@ class _Hud extends Component {
     if (ts != null && s.toastLeft > 0) {
       final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
       // in the subtitle's place (hidden meanwhile), clear of the star slots and the timer
-      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, 326, tp.width + 70, tp.height + 36);
+      // (a two-line toast grows upward over the title, never down onto the stars)
+      final h = tp.height + 36;
+      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, math.min(326, 404 - h), tp.width + 70, h);
       candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
@@ -928,10 +1113,10 @@ class _Hud extends Component {
 
   /// F-11: the live speed clock beside the star slots, led by the best medal
   /// still within reach (it drops gold -> silver -> bronze as time runs).
-  void _timerChip(Canvas canvas, GameScene s) {
+  void _timerChip(Canvas canvas, GameScene s, Offset at) {
     final sec = s.clockMs / 1000;
     final m = s.medals!.reachable(sec);
-    final r = Rect.fromCenter(center: const Offset(880, 450), width: 250, height: 80);
+    final r = Rect.fromCenter(center: at, width: 250, height: 80);
     candyCard(canvas, r, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 40, depth: 6);
     final sp = s.game.sprites;
     if (m != Medal.none && sp != null) {
