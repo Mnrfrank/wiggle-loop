@@ -119,6 +119,8 @@ class WiggleGame extends FlameGame {
         if (g != null) ...{
           'level': g.index,
           'grid': g.board.grid,
+          'focus': g.cam.on,
+          'zoom': g.cam.zoom,
           'zen': g.zen,
           'paused': g.paused,
           'phase': g.run.phase.name,
@@ -167,6 +169,10 @@ class WiggleGame extends FlameGame {
           startDaily();
         case 'event': // F-14: event level N (1-based) of the running event
           startEvent(int.parse(parts[1]) - 1);
+        case 'focus': // P-8: toggle focus mode on the open level
+          gameScene?.toggleFocus();
+        case 'zoom': // zoom to N x the fitted board (focus mode)
+          gameScene?.zoomTo(double.parse(parts[1]));
         case 'plan': // taps for an N-star route on the open level (real-tap driver)
           _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
         case 'day': // pin the calendar to day N (play-test driver)
@@ -348,6 +354,7 @@ class WiggleGame extends FlameGame {
   void pointerUp(int pointer, Offset screen, Duration ts) =>
       _input?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerCancel(int pointer) => _input?.pointerCancel(pointer);
+  void pointerScroll(Offset screen, double dy) => _input?.wheel(_toDesign(screen), dy);
 
   @override
   void onGameResize(Vector2 size) {

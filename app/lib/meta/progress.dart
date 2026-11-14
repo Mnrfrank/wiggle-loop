@@ -25,6 +25,7 @@ class Progress {
   final Set<String> purchased = {};
   bool coached = false; // level-1 tap coach shown
   bool music = true, sound = true, haptics = true, reduceFx = false;
+  bool focus = false; // P-8: levels open in focus mode (the player's last choice)
   int track = 0; // ambient music track (0..2)
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
@@ -57,6 +58,7 @@ class Progress {
         'sound': sound,
         'haptics': haptics,
         'reduceFx': reduceFx,
+        'focus': focus,
         'track': track,
         'adsRemoved': adsRemoved,
         'wins': wins,
@@ -93,6 +95,7 @@ class Progress {
       p.sound = flag('sound', true);
       p.haptics = flag('haptics', true);
       p.reduceFx = flag('reduceFx', false);
+      p.focus = flag('focus', false);
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
@@ -140,6 +143,7 @@ class Progress {
     sound = o.sound;
     haptics = o.haptics;
     reduceFx = o.reduceFx;
+    focus = o.focus;
     track = o.track;
     adsRemoved = o.adsRemoved;
     wins = o.wins;

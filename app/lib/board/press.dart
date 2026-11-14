@@ -57,6 +57,9 @@ class PressResolver<T> {
     if (pointer == _pointer) _reset();
   }
 
+  /// Drops the press whatever finger holds it (a pinch or a pan took over).
+  void cancelAll() => _reset();
+
   void _reset() {
     _pointer = null;
     _tile = null;

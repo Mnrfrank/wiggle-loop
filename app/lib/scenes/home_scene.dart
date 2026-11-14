@@ -186,6 +186,12 @@ class HomeScene extends Screen {
     if (tap != null) _tapMap(tap);
   }
 
+  // the road climbs: wheel down brings the lower (earlier) levels back
+  @override
+  void wheel(Offset p, double dy) {
+    if (!daily.open && !events.open) _scroll.nudge(-dy);
+  }
+
   @override
   void pointerCancel(int pointer) {
     _scroll.cancel(pointer);
