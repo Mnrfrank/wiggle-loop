@@ -190,6 +190,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       Offset((j.x + (j.d == Dir.e ? 1 : 0.5)) * tile, (j.y + (j.d == Dir.s ? 1 : 0.5)) * tile);
 
   @override
+  void onRemove() {
+    _static.invalidate(); // free the baked board bitmap with the scene
+    super.onRemove();
+  }
+
+  @override
   void update(double dt) {
     nowMs += dt * 1000;
     _sparks.removeWhere((s) => nowMs - s.born > 450);

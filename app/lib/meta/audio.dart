@@ -40,6 +40,7 @@ class GameAudio {
   bool sound = true, music = true;
   int track = 0;
   bool _ready = false, _bgmOn = false;
+  int _playing = -1; // the ambient track now playing
   final Map<String, _Voice> _voices = {};
 
   /// Unit tests have no audio plugin; skip the platform entirely there.
@@ -107,11 +108,17 @@ class GameAudio {
       if (!music) {
         if (_bgmOn) await FlameAudio.bgm.stop();
         _bgmOn = false;
+        _playing = -1;
         return;
       }
-      await FlameAudio.bgm.play(tracks[track.clamp(0, 2)], volume: 0.45);
+      final t = track.clamp(0, 2);
+      if (_bgmOn && _playing == t) return; // already on: another setting changed, keep playing
+      _playing = t;
       _bgmOn = true;
+      await FlameAudio.bgm.play(tracks[t], volume: 0.45);
     } catch (e) {
+      _bgmOn = false;
+      _playing = -1;
       debugPrint('[audio] music: $e');
     }
   }

@@ -253,7 +253,11 @@ class GameScene extends Screen {
       game.haptic(HapticFeedback.heavyImpact);
       return;
     }
-    _load((index + 1) % kLevelCount);
+    if (index >= kLevelCount - 1) {
+      game.showHome(focus: index); // after the very last level: back to the map, not level 1
+      return;
+    }
+    _load(index + 1);
   }
 
   void _afterCelebration() {
@@ -745,7 +749,7 @@ class _Hud extends Component {
   void render(Canvas canvas) {
     final s = scene, v = s.view, run = s.run, game = s.game;
     _title.paint(canvas, Offset(540 - _title.width / 2, 262));
-    _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
+    if (s.toast == null || s.toastLeft <= 0) _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
     if (!s.zen) {
       for (var i = 0; i < 3; i++) {
         final c = BoardView.starSlot(i) + const Offset(kBoardX, kBoardY);
@@ -890,7 +894,8 @@ class _Hud extends Component {
     final ts = s.toast;
     if (ts != null && s.toastLeft > 0) {
       final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
-      final r = Rect.fromCenter(center: const Offset(540, 470), width: tp.width + 70, height: tp.height + 40);
+      // in the subtitle's place (hidden meanwhile), clear of the star slots and the timer
+      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, 326, tp.width + 70, tp.height + 36);
       candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
