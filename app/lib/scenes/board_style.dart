@@ -1,0 +1,288 @@
+// ===== G-3: BOARD STYLE EDITOR =====
+// "Make the board yours": a live board at the top (a real level, the snake
+// running round it on a loop) and, below, the ready-made themes, the track's
+// texture, a colour row for the tray, tiles, track and joined track, the
+// scenery and the glow. Every tap repaints the preview and is saved at once.
+import 'dart:ui';
+
+import 'package:flame/components.dart' show Vector2;
+import 'package:flutter/services.dart' show HapticFeedback;
+
+import '../board/board_state.dart';
+import '../board/snake.dart';
+import '../meta/board_theme.dart';
+import '../ui/candy.dart';
+import '../ui/kit.dart';
+import '../ui/theme.dart';
+import 'board_view.dart';
+import 'menu_screen.dart';
+
+class BoardStyleScene extends MenuScreen {
+  BoardStyleScene() : super('Board style', 'Pick a theme, then make it yours');
+
+  @override
+  String get id => 'boardstyle';
+
+  // the live preview sits under the title; the options scroll below it
+  static const double _pvScale = 0.5, _pvY = 300;
+  @override
+  double get top => _pvY + kBoardPx * _pvScale + 70;
+
+  late BoardView _view;
+  late BoardState _board;
+  late SnakeRun _run;
+  double _again = -1; // seconds until the preview starts its next lap
+
+  BoardStyle get _style => game.progress.board;
+  BoardTheme get _theme => game.boardTheme;
+
+  @override
+  Future<void> onLoad() async {
+    await super.onLoad();
+    _board = BoardState(game.table.level(6));
+    _view = BoardView(_board)
+      ..scale = Vector2.all(_pvScale)
+      ..position = Vector2(540 - kBoardPx * _pvScale / 2, _pvY)
+      ..priority = 2;
+    add(_view);
+    _restart();
+  }
+
+  void _restart() {
+    _board = BoardState(game.table.level(6))..applySolution();
+    _run = SnakeRun(_board);
+    _view.setBoard(_board, _run);
+    _again = -1;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    // the preview plays itself: the snake runs the route, lights it, starts over
+    for (var left = dt * 1000; left > 0; left -= 1000 / 120) {
+      _run.step(left < 1000 / 120 ? left : 1000 / 120);
+      if (_run.resting) _run.resting = false;
+    }
+    for (final e in _run.events) {
+      _view.onRunEvent(e);
+    }
+    _run.events.clear();
+    if (_run.phase == RunPhase.escaped || _run.phase == RunPhase.failed) {
+      if (_again < 0) _again = 2.2;
+      _again -= dt;
+      if (_again <= 0) _restart();
+    }
+  }
+
+  void _changed() {
+    game.boardStyleChanged();
+    game.haptic(HapticFeedback.selectionClick);
+    game.uiFeedback();
+  }
+
+  // ---- layout (content coordinates) ------------------------------------------
+  static const _labels = ['Theme', 'Track texture', 'Tray', 'Tiles', 'Track', 'Joined track', 'Background'];
+  static const double _presetY = 56, _presetH = 250;
+  static const double _lookY = 390, _chipH = 104;
+  static const List<String> _rows = ['tray', 'tile', 'off', 'lit'];
+  static double _rowLabelY(int i) => 530 + i * 170.0;
+  static double _rowY(int i) => _rowLabelY(i) + 104;
+  static const double _sceneLabelY = 1210, _sceneY = 1264;
+  static const double _resetY = 1420;
+
+  @override
+  double get contentHeight => _resetY + 200;
+
+  Rect _preset(int i) => Rect.fromLTWH(50 + i * 250.0, _presetY, 230, _presetH);
+  Rect _look(int i) => Rect.fromLTWH(50 + i * 250.0, _lookY, 230, _chipH);
+  Offset _swatch(int row, int i) => Offset(50 + 61 + i * 122.0, _rowY(row));
+  Rect _scene(int i) => Rect.fromLTWH(50 + i * 250.0, _sceneY, 230, _chipH);
+  Rect get _glowChip => Rect.fromLTWH(550, _sceneY, 480, _chipH);
+  Rect get _reset => Rect.fromLTWH(290, _resetY, 500, 120);
+
+  Color _rowColour(String k) => switch (k) {
+        'tray' => _theme.tray,
+        'tile' => _theme.tile,
+        'off' => _theme.off,
+        _ => _theme.lit,
+      };
+
+  void _setRow(String k, Color c) {
+    switch (k) {
+      case 'tray':
+        _style.tray = c;
+      case 'tile':
+        _style.tile = c;
+      case 'off':
+        _style.off = c;
+      default:
+        _style.lit = c;
+    }
+  }
+
+  @override
+  void paintContent(Canvas canvas) {
+    final th = _theme;
+    void label(String t, double y) => cachedText(t, Fonts.display(46, color: Palette.ink)).paint(canvas, Offset(56, y));
+
+    // themes
+    label(_labels[0], 0);
+    for (var i = 0; i < kBoardThemes.length; i++) {
+      final p = kBoardThemes[i];
+      final r = _preset(i);
+      final on = _style.base == p.id;
+      _card(canvas, r, on);
+      _mini(canvas, Rect.fromLTWH(r.left + 22, r.top + 20, r.width - 44, 148), p);
+      final n = cachedText(p.name, Fonts.display(40, color: Palette.ink));
+      n.paint(canvas, Offset(r.center.dx - n.width / 2, r.bottom - 66));
+    }
+    if (_style.customised) {
+      final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: Palette.inkSoft, weight: 800));
+      t.paint(canvas, Offset(1030 - t.width, 10));
+    }
+
+    // texture
+    label(_labels[1], _lookY - 52);
+    for (var i = 0; i < TubeLook.values.length; i++) {
+      final l = TubeLook.values[i];
+      _chip(canvas, _look(i), l.label, th.look == l);
+    }
+
+    // colour rows
+    for (var row = 0; row < _rows.length; row++) {
+      label(_labels[2 + row], _rowLabelY(row));
+      final cur = _rowColour(_rows[row]);
+      final sw = kThemeSwatches[_rows[row]]!;
+      for (var i = 0; i < sw.length; i++) {
+        _swatchDot(canvas, _swatch(row, i), sw[i], sw[i].toARGB32() == cur.toARGB32());
+      }
+    }
+
+    // scenery + glow
+    label(_labels[6], _sceneLabelY);
+    for (var i = 0; i < Scenery.values.length; i++) {
+      _chip(canvas, _scene(i), Scenery.values[i].label, th.scenery == Scenery.values[i]);
+    }
+    _chip(canvas, _glowChip, th.glow ? 'Neon glow: on' : 'Neon glow: off', th.glow);
+
+    // reset
+    final rr = _reset;
+    candyCard(canvas, rr, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 60, depth: 8);
+    final t = cachedText(_style.customised ? 'Back to ${themeById(_style.base).name}' : 'Theme as made', Fonts.display(44, color: Palette.ink));
+    t.paint(canvas, rr.center - Offset(t.width / 2, t.height / 2 + 4));
+  }
+
+  /// A white card; the chosen one gets a thick ink ring and a tick (shape, not colour).
+  void _card(Canvas c, Rect r, bool on) {
+    candyCard(c, r, face: Palette.white, lip: on ? Palette.ink : Palette.cardLip, radius: 34, depth: on ? 10 : 8);
+    if (on) {
+      c.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(31)), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..color = Palette.ink);
+      final o = Offset(r.right - 30, r.top + 30);
+      c.drawCircle(o, 22, Paint()..color = Palette.ink);
+      c.save();
+      c.translate(o.dx, o.dy);
+      Icons2.check(c, 30, Palette.white);
+      c.restore();
+    }
+  }
+
+  void _chip(Canvas c, Rect r, String text, bool on) {
+    candyCard(c, r, face: on ? Palette.ink : Palette.white, lip: on ? const Color(0xFF0E1430) : Palette.cardLip, radius: r.height / 2, depth: 7);
+    final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : Palette.ink));
+    t.paint(c, r.center - Offset(t.width / 2, t.height / 2 + 3));
+  }
+
+  void _swatchDot(Canvas c, Offset o, Color col, bool on) {
+    c.drawCircle(o.translate(0, 6), 44, Paint()..color = const Color(0x33000000));
+    if (on) c.drawCircle(o, 52, Paint()..color = Palette.ink);
+    c.drawCircle(o, 44, Paint()..color = Palette.white);
+    c.drawCircle(o, 38, Paint()..color = col);
+    if (on) {
+      final light = col.computeLuminance() > 0.45;
+      c.save();
+      c.translate(o.dx, o.dy);
+      Icons2.check(c, 40, light ? Palette.ink : Palette.white);
+      c.restore();
+    }
+  }
+
+  /// A thumbnail of a theme: its tray, two tiles, a pipe and a joined pipe.
+  void _mini(Canvas c, Rect r, BoardTheme p) {
+    final rr = RRect.fromRectAndRadius(r, const Radius.circular(22));
+    c.drawRRect(rr.shift(const Offset(0, 6)), Paint()..color = p.trayLip);
+    c.drawRRect(rr, Paint()..color = p.tray);
+    final tw = (r.width - 36) / 2;
+    for (var k = 0; k < 2; k++) {
+      final t = Rect.fromLTWH(r.left + 12 + k * (tw + 12), r.top + 14, tw, r.height - 28);
+      final glass = p.look == TubeLook.glass;
+      c.drawRRect(RRect.fromRectAndRadius(t, const Radius.circular(16)), Paint()..color = glass ? p.tile.withValues(alpha: 0.25) : p.tile);
+      if (glass) {
+        c.drawRRect(RRect.fromRectAndRadius(t.deflate(1), const Radius.circular(16)), Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = Palette.white.withValues(alpha: 0.5));
+      }
+      final col = k == 0 ? p.off : p.lit;
+      final w = p.look == TubeLook.candy ? 18.0 : 24.0;
+      if (k == 1 && p.glow) {
+        c.drawLine(Offset(t.left, t.center.dy), Offset(t.right, t.center.dy), Paint()
+          ..strokeWidth = w * 2
+          ..color = col.withValues(alpha: 0.3));
+      }
+      c.drawLine(Offset(t.left, t.center.dy), Offset(t.right, t.center.dy), Paint()
+        ..strokeWidth = w
+        ..color = col);
+      if (k == 1) {
+        c.drawLine(Offset(t.left, t.center.dy), Offset(t.right, t.center.dy), Paint()
+          ..strokeWidth = 5
+          ..color = Palette.white.withValues(alpha: 0.9));
+      }
+    }
+  }
+
+  @override
+  void tapContent(Offset p) {
+    for (var i = 0; i < kBoardThemes.length; i++) {
+      if (_preset(i).inflate(8).contains(p)) {
+        _style.pick(kBoardThemes[i].id);
+        return _changed();
+      }
+    }
+    for (var i = 0; i < TubeLook.values.length; i++) {
+      if (_look(i).inflate(8).contains(p)) {
+        _style.look = TubeLook.values[i];
+        _style.glow = null; // the texture brings its natural glow
+        return _changed();
+      }
+    }
+    for (var row = 0; row < _rows.length; row++) {
+      final sw = kThemeSwatches[_rows[row]]!;
+      for (var i = 0; i < sw.length; i++) {
+        if ((p - _swatch(row, i)).distance < 56) {
+          _setRow(_rows[row], sw[i]);
+          return _changed();
+        }
+      }
+    }
+    for (var i = 0; i < Scenery.values.length; i++) {
+      if (_scene(i).inflate(8).contains(p)) {
+        _style.scenery = Scenery.values[i];
+        return _changed();
+      }
+    }
+    if (_glowChip.inflate(8).contains(p)) {
+      _style.glow = !_theme.glow;
+      return _changed();
+    }
+    if (_reset.inflate(8).contains(p)) {
+      _style.pick(_style.base);
+      return _changed();
+    }
+  }
+
+  @override
+  void goBack() => game.showSkins();
+}

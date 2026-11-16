@@ -39,7 +39,7 @@ def hexcol(h, a=1.0):
 
 
 # ---- scene setup -------------------------------------------------------------
-def reset(tilt_deg=0.0, sun_tilt_deg=0.0, sun_strength=2.2, ambient=0.42):
+def reset(tilt_deg=0.0, sun_tilt_deg=0.0, sun_strength=2.2, ambient=0.42, world_col='#f4f1ff'):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s = bpy.context.scene
     s.render.engine = 'CYCLES'
@@ -55,7 +55,7 @@ def reset(tilt_deg=0.0, sun_tilt_deg=0.0, sun_strength=2.2, ambient=0.42):
     world = bpy.data.worlds.new('w')
     world.use_nodes = True
     bg = world.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = hexcol('#f4f1ff')
+    bg.inputs['Color'].default_value = hexcol(world_col)
     bg.inputs['Strength'].default_value = ambient
     s.world = world
     cam_data = bpy.data.cameras.new('cam')
@@ -179,6 +179,70 @@ def bake_track(shape, lit):
         o = tube(pts, TRACK_R, m, z=0.06)
         o.scale = (1, 1, 0.55)
     render(f'track_{shape}_{"lit" if lit else "off"}')
+
+
+# ===== G-3: BOARD THEMES — neutral (white) pieces the game tints =====
+# Each material is rendered WHITE so the game can tint it to any colour with a
+# modulate blend (like the snake ball): one bake serves every theme and every
+# colour a player picks. Tubes are full round pipes (soft toy plastic, speckled
+# stone, glossy candy); the slab is a chunky soft tile.
+def neutral_mat(kind):
+    if kind == 'gloss':
+        return mat('gloss', '#ffffff', rough=0.22, coat=1.0)
+    if kind == 'matte':
+        return mat('matte', '#ffffff', rough=0.62, coat=0.15)
+    # stone: white terrazzo with two sizes of darker speckles
+    m = bpy.data.materials.new('stone')
+    m.use_nodes = True
+    nt = m.node_tree
+    p = nt.nodes['Principled BSDF']
+    p.inputs['Roughness'].default_value = 0.85
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    mix = None
+    for scale, lo, hi, dark in ((34.0, 0.13, 0.19, '#6e6358'), (90.0, 0.10, 0.16, '#8d8379'), (14.0, 0.0, 0.9, '#e9e4dd')):
+        v = nt.nodes.new('ShaderNodeTexVoronoi')
+        v.inputs['Scale'].default_value = scale
+        v.inputs['Randomness'].default_value = 1.0
+        nt.links.new(tc.outputs['Object'], v.inputs['Vector'])
+        ramp = nt.nodes.new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].position = lo
+        ramp.color_ramp.elements[0].color = hexcol(dark)
+        ramp.color_ramp.elements[1].position = hi
+        ramp.color_ramp.elements[1].color = hexcol('#ffffff')
+        nt.links.new(v.outputs['Distance'], ramp.inputs['Fac'])
+        if mix is None:
+            mix = ramp
+        else:
+            mul = nt.nodes.new('ShaderNodeMix')
+            mul.data_type = 'RGBA'
+            mul.blend_type = 'MULTIPLY'
+            mul.inputs['Factor'].default_value = 1.0
+            nt.links.new(mix.outputs['Result'] if 'Result' in mix.outputs else mix.outputs['Color'], mul.inputs['A'])
+            nt.links.new(ramp.outputs['Color'], mul.inputs['B'])
+            mix = mul
+    out = mix.outputs['Result'] if 'Result' in mix.outputs else mix.outputs['Color']
+    nt.links.new(out, p.inputs['Base Color'])
+    return m
+
+
+def bake_tube(shape, kind):
+    # dimmer than the candy bake: a white pipe must never clip to flat white, or
+    # the tinted tube loses its roundness (top ~90 %, flanks falling to ~45 %)
+    # neutral white light (a tinted world would tint every theme); top ~96 %
+    reset(sun_tilt_deg=0, sun_strength=1.4, ambient=0.4, world_col='#ffffff')
+    shadow_catcher(0)
+    m = neutral_mat(kind)
+    for pts in TRACK_SHAPES[shape]:
+        o = tube(pts, 0.135, m, z=0.12)
+        o.scale = (1, 1, 0.82)  # round toy pipes, barely pressed
+    render(f'tube_{shape}_{kind}')
+
+
+def bake_slab_soft():
+    reset(sun_tilt_deg=14, sun_strength=1.45, ambient=0.5, world_col='#ffffff')
+    shadow_catcher(0)
+    box(0.88, 0.88, 0.17, 0.085, mat('soft', '#ffffff', rough=0.7, coat=0.1), bevel=0.13)
+    render('slab_soft')
 
 
 def bake_slab(name, color, lip):
@@ -641,6 +705,8 @@ def bake_event_sunny():
 
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
+    **{f'tube_{s}_{k}': (lambda s=s, k=k: bake_tube(s, k)) for s in TRACK_SHAPES for k in ('matte', 'stone', 'gloss')},
+    'slab_soft': bake_slab_soft,
     'slab_cream': lambda: bake_slab('cream', '#fff6e6', None),
     'slab_fixed': lambda: bake_slab('fixed', '#ddf4e4', None),
     'slab_moss': lambda: bake_slab('moss', '#c9ebb4', None),

@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 
 import '../game/wiggle_game.dart';
+import '../meta/board_theme.dart' show Scenery;
 import 'kit.dart' show BakedLayer;
 import 'theme.dart';
 
@@ -49,8 +50,27 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
   // sky + hills never move: baked once into a screen-resolution bitmap (shared
   // by every scene); only the clouds drift over it (they never reach the hills)
   static final BakedLayer _baked = BakedLayer();
+  static int _bakedTheme = -1;
+
+  // G-3 studio scenery: a soft lit wall and a green wavy base, like a toy on a shelf
+  late final Paint _wall = Paint()
+    ..shader = Gradient.linear(const Offset(0, -300), const Offset(0, 1700), [const Color(0xFFF1F1F3), const Color(0xFFDDDFE4)]);
+  late final Path _base = _hill(1790, 34, 0.011, 0.4); // behind the dock, clear of the hints
+  final Paint _baseFill = Paint()..color = const Color(0xFF55B04A);
+  final Paint _baseLip = Paint()..color = const Color(0xFF3D8F36);
+
+  bool get _studio => game.boardTheme.scenery == Scenery.studio;
 
   void _paintStatic(Canvas c) {
+    if (_studio) {
+      c.drawRect(game.visibleDesign, _wall);
+      c.save();
+      c.translate(0, 26);
+      c.drawPath(_base, _baseLip);
+      c.restore();
+      c.drawPath(_base, _baseFill);
+      return;
+    }
     c.drawRect(game.visibleDesign, _sky);
     c.drawPath(_back, _hillBack);
     c.save();
@@ -63,7 +83,12 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
   @override
   void render(Canvas canvas) {
     final v = game.visibleDesign;
+    if (_bakedTheme != game.themeVersion) {
+      _bakedTheme = game.themeVersion;
+      _baked.invalidate();
+    }
     _baked.draw(canvas, v, game.pixelScale, _paintStatic);
+    if (_studio) return; // no clouds indoors
     final w = v.width + 400;
     _drawCloud(canvas, v.left + (120 + _t * 14) % w - 200, 120, 1.0);
     _drawCloud(canvas, v.left + (700 + _t * 9) % w - 200, 560, 0.75);

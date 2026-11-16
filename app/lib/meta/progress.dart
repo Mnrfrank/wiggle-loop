@@ -4,6 +4,7 @@
 // a clean reset in the web build; the Flutter app starts its own key).
 // Zen replays never touch it (v2 rule).
 import '../levels/chapters.dart';
+import 'board_theme.dart';
 import 'daily.dart';
 import 'events.dart';
 import 'skins.dart';
@@ -26,6 +27,9 @@ class Progress {
   bool coached = false; // level-1 tap coach shown
   bool music = true, sound = true, haptics = true, reduceFx = false;
   bool focus = false; // P-8: levels open in focus mode (the player's last choice)
+
+  /// G-3: the board's look (a ready-made theme plus the player's own choices).
+  final BoardStyle board = BoardStyle();
   int track = 0; // ambient music track (0..2)
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
@@ -59,6 +63,7 @@ class Progress {
         'haptics': haptics,
         'reduceFx': reduceFx,
         'focus': focus,
+        'board': board.toJson(),
         'track': track,
         'adsRemoved': adsRemoved,
         'wins': wins,
@@ -96,6 +101,7 @@ class Progress {
       p.haptics = flag('haptics', true);
       p.reduceFx = flag('reduceFx', false);
       p.focus = flag('focus', false);
+      p.board.copyFrom(BoardStyle.fromJson(j['board']));
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
@@ -144,6 +150,7 @@ class Progress {
     haptics = o.haptics;
     reduceFx = o.reduceFx;
     focus = o.focus;
+    board.copyFrom(o.board);
     track = o.track;
     adsRemoved = o.adsRemoved;
     wins = o.wins;
