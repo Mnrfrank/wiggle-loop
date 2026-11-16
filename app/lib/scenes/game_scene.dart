@@ -856,6 +856,9 @@ class GameScene extends Screen {
   }
 
   List<CandyButton> get buttons => [..._buttons, ..._focusButtons];
+
+  /// Every button of this screen, sheets included (play-test drivers find one by id).
+  List<CandyButton> get allButtons => [..._buttons, ..._focusButtons, ..._pauseButtons, _celebrateButton];
 }
 
 /// Titles, hints, star slots, banners, the pause menu and the celebration.
