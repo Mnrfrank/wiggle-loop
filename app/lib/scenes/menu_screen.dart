@@ -24,7 +24,10 @@ abstract class MenuScreen extends Screen {
   CandyButton? _action; // optional title-bar button on the right (e.g. 'Board')
   int? _backPointer;
   Offset? _downAt;
-  late TextPainter _title, _sub;
+  // the header is looked up each frame (cached), so it follows the board live
+  TextPainter get _title => cachedText(title, Fonts.display(80, color: ink));
+  TextPainter get _sub =>
+      cachedText(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : harmony.inkSoft), maxWidth: 960);
   double t = 0;
 
   double get contentHeight;
@@ -38,7 +41,7 @@ abstract class MenuScreen extends Screen {
   void swipeLeft() {}
   void swipeRight() {}
 
-  Color get ink => zen ? Palette.zenInk : Palette.ink;
+  Color get ink => zen ? Palette.zenInk : harmony.ink;
 
   /// Whether content between [y0] and [y1] (content coords) is on screen now
   /// (the visible area runs to the real screen bottom, past 1920 on tall phones).
@@ -52,16 +55,14 @@ abstract class MenuScreen extends Screen {
         rect: const Rect.fromLTWH(44, 96, 130, 120),
         label: '',
         icon: zen ? Icons2.home : backIcon,
-        face: Palette.hudBtn,
-        lip: zen ? Palette.ghost : Palette.hudBtnLip,
-        textColor: ink,
+        tone: Tone.key, // G-2: follows the board (live, in the board editor too)
+        lip: zen ? Palette.ghost : null,
+        textColor: zen ? Palette.zenInk : null,
         onTap: goBack);
     final a = headerAction;
     if (a != null) {
       _action = CandyButton(id: 'action', rect: const Rect.fromLTWH(830, 96, 206, 120), label: a.$1, fontSize: 46, onTap: a.$2);
     }
-    _title = textPainter(title, Fonts.display(80, color: ink));
-    _sub = textPainter(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft), maxWidth: 960);
     // tall phones show more than the 1920 design height: scroll to the real bottom
     scroll.max = math.max(0, contentHeight - (game.visibleDesign.bottom - 40 - top));
     addAll([zen ? PaperBackdrop() : Backdrop(), PaintLayer(_paint)]);

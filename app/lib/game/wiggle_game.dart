@@ -31,6 +31,7 @@ import '../meta/skins.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
+import '../ui/harmony.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
@@ -87,7 +88,14 @@ class WiggleGame extends FlameGame {
   BoardTheme? _theme;
 
   /// The board's look right now (the player's style resolved on its theme).
-  BoardTheme get boardTheme => _theme ??= progress.board.resolve();
+  BoardTheme get boardTheme => _theme ??= _resolveTheme();
+
+  // G-2: the menus' palette is derived from the board each time its look changes
+  BoardTheme _resolveTheme() {
+    final t = progress.board.resolve();
+    harmony = Harmony.of(t);
+    return t;
+  }
 
   /// Bumped whenever the look changes: baked board and backdrop layers re-bake.
   int themeVersion = 0;
@@ -95,6 +103,7 @@ class WiggleGame extends FlameGame {
   /// Call after changing [Progress.board]: redraws every board and saves.
   void boardStyleChanged({bool save = true}) {
     _theme = null;
+    boardTheme; // re-derives the menus' palette now
     themeVersion++;
     if (save) saveProgress();
   }

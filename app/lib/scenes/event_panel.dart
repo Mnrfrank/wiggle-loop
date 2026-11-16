@@ -25,17 +25,14 @@ class EventPanel {
         rect: const Rect.fromLTWH(290, 1270, 500, 150),
         label: 'PLAY',
         fontSize: 64,
-        face: Palette.play,
-        lip: Palette.playLip,
+        tone: Tone.play,
         onTap: () => game.startEvent(_nextLevel()));
     closeBtn = CandyButton(
         id: 'eventclose',
         rect: Rect.fromCenter(center: Offset(_card.right - 70, _card.top + 70), width: 100, height: 100),
         label: '',
         icon: Icons2.close,
-        face: Palette.hudBtn,
-        lip: Palette.hudBtnLip,
-        textColor: Palette.ink,
+        tone: Tone.key,
         onTap: close);
   }
 
@@ -91,14 +88,14 @@ class EventPanel {
     canvas.save();
     canvas.translate(kEventBadge.dx, kEventBadge.dy);
     canvas.scale(pulse, pulse);
-    candyCircle(canvas, Offset.zero, kEventBadgeR, live ? const Color(0xFFFFF2E4) : Palette.hudBtn, live ? const Color(0xFFF3C9A4) : Palette.hudBtnLip);
+    candyCircle(canvas, Offset.zero, kEventBadgeR, live ? const Color(0xFFFFF2E4) : harmony.hudBtn, live ? const Color(0xFFF3C9A4) : harmony.hudBtnLip);
     game.sprites?.draw(canvas, shown.emblem, const Offset(0, -2), 150, opacity: live ? 1 : 0.45);
     if (live) {
       final done = game.progress.eventDone(e, e.seasonOf(today));
       final n = _tp('$done/$kEventLevels', Fonts.display(30, color: Palette.white));
       final r = Rect.fromCenter(center: const Offset(0, 62), width: n.width + 30, height: 42);
-      canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 3)), const Radius.circular(21)), Paint()..color = Palette.playLip);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(21)), Paint()..color = Palette.play);
+      canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 3)), const Radius.circular(21)), Paint()..color = harmony.playLip);
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(21)), Paint()..color = harmony.play);
       n.paint(canvas, r.center - Offset(n.width / 2, n.height / 2));
     }
     canvas.restore();
@@ -109,7 +106,7 @@ class EventPanel {
     if (!open) return;
     final today = game.today();
     final e = _active;
-    canvas.drawRect(visible, Paint()..color = Palette.overlay);
+    canvas.drawRect(visible, Paint()..color = harmony.overlay);
     final k = _backOut(math.min(1, (_t - _openAt) / 0.3));
     canvas.save();
     canvas.translate(540, _card.center.dy);
@@ -119,32 +116,32 @@ class EventPanel {
     if (e == null) {
       final (n, start) = nextEvent(today);
       game.sprites?.draw(canvas, n.emblem, Offset(540, _card.top + 170), 280, opacity: 0.6);
-      _line(canvas, 'Next event', Fonts.body(40, color: Palette.inkSoft, weight: 800), _card.top + 310);
-      _line(canvas, n.name, Fonts.display(72, color: Palette.ink), _card.top + 370);
-      _line(canvas, 'starts in ${start - today} day${start - today == 1 ? '' : 's'}', Fonts.display(52, color: Palette.play), _card.top + 470);
-      _line(canvas, n.tagline, Fonts.body(36, color: Palette.inkSoft, weight: 700), _card.top + 580);
+      _line(canvas, 'Next event', Fonts.body(40, color: harmony.inkSoft, weight: 800), _card.top + 310);
+      _line(canvas, n.name, Fonts.display(72, color: harmony.ink), _card.top + 370);
+      _line(canvas, 'starts in ${start - today} day${start - today == 1 ? '' : 's'}', Fonts.display(52, color: harmony.play), _card.top + 470);
+      _line(canvas, n.tagline, Fonts.body(36, color: harmony.inkSoft, weight: 700), _card.top + 580);
       _skinPreview(canvas, skinById(n.skin), _card.top + 760, owned: game.progress.eventSkins.contains(n.skin));
     } else {
       final season = e.seasonOf(today);
       final (_, end) = e.windowAt(today)!;
       game.sprites?.draw(canvas, e.emblem, Offset(540, _card.top + 160), 280);
-      _line(canvas, e.name, Fonts.display(72, color: Palette.ink), _card.top + 300);
-      _line(canvas, e.tagline, Fonts.body(36, color: Palette.inkSoft, weight: 800), _card.top + 385);
-      _line(canvas, '${end - today} day${end - today == 1 ? '' : 's'} left', Fonts.display(44, color: Palette.play), _card.top + 432);
+      _line(canvas, e.name, Fonts.display(72, color: harmony.ink), _card.top + 300);
+      _line(canvas, e.tagline, Fonts.body(36, color: harmony.inkSoft, weight: 800), _card.top + 385);
+      _line(canvas, '${end - today} day${end - today == 1 ? '' : 's'} left', Fonts.display(44, color: harmony.play), _card.top + 432);
       if (!game.progress.dailyOpen) {
-        _line(canvas, 'Clear 10 levels to join events', Fonts.body(44, color: Palette.ink, weight: 800), _card.top + 520);
+        _line(canvas, 'Clear 10 levels to join events', Fonts.body(44, color: harmony.ink, weight: 800), _card.top + 520);
       } else {
         for (var i = 0; i < kEventLevels; i++) {
           final best = game.progress.eventBest[eventKey(e, season, i)];
           final o = Offset(540 + (i - 4.5) * 80, _card.top + 528);
-          candyCircle(canvas, o, 30, best != null ? Palette.next : Palette.white, best != null ? Palette.nextLip : Palette.cardLip, depth: 5);
-          final n = _tp('${i + 1}', Fonts.display(30, color: best != null ? Palette.white : Palette.inkSoft));
+          candyCircle(canvas, o, 30, best != null ? harmony.next : Palette.white, best != null ? harmony.nextLip : harmony.cardLip, depth: 5);
+          final n = _tp('${i + 1}', Fonts.display(30, color: best != null ? Palette.white : harmony.inkSoft));
           n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
         }
       }
       final skin = skinById(e.skin);
       final owned = game.progress.eventSkins.contains(skin.id);
-      _line(canvas, owned ? 'You won the ${skin.name} skin!' : 'Finish all $kEventLevels to win:', Fonts.body(38, color: Palette.ink, weight: 900),
+      _line(canvas, owned ? 'You won the ${skin.name} skin!' : 'Finish all $kEventLevels to win:', Fonts.body(38, color: harmony.ink, weight: 900),
           _card.top + 600);
       _skinPreview(canvas, skin, _card.top + 735, owned: owned);
       if (_playable) play.render(canvas, pulse: math.sin(_t * 3.4) * 0.025);
@@ -170,9 +167,9 @@ class EventPanel {
     final hx = 540 - 140 + 9 * 32.0, hy = y + math.sin(_t * 4 - 6.3) * 18;
     for (final e in [-1.0, 1.0]) {
       canvas.drawCircle(Offset(hx + 8, hy + e * 12), 8, Paint()..color = Palette.white);
-      canvas.drawCircle(Offset(hx + 11, hy + e * 12), 4, Paint()..color = Palette.ink);
+      canvas.drawCircle(Offset(hx + 11, hy + e * 12), 4, Paint()..color = harmony.ink);
     }
-    final name = _tp(s.name, Fonts.display(46, color: Palette.ink));
+    final name = _tp(s.name, Fonts.display(46, color: harmony.ink));
     name.paint(canvas, Offset(540 - name.width / 2, y + 60));
     canvas.drawLine(Offset(540 - 120, y + 125), Offset(540 + 120, y + 125), Paint()
       ..strokeWidth = 12
@@ -181,7 +178,7 @@ class EventPanel {
     if (owned) {
       canvas.save();
       canvas.translate(540 + 190, y);
-      Icons2.check(canvas, 64, Palette.nodeDoneLip);
+      Icons2.check(canvas, 64, harmony.nodeDoneLip);
       canvas.restore();
     }
   }

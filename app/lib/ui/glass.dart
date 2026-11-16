@@ -12,13 +12,16 @@ import 'dart:ui';
 
 import 'package:flame/components.dart' show Component;
 
-import 'theme.dart';
+import 'harmony.dart';
 
 abstract final class Glass {
-  /// Smoked glass over the bright world (HUD bars, chips, stand-alone keys).
-  static const Color smoke = Color(0xB3161B2E); // ~70 %: no live blur behind it, so a little denser than a blurred pane
+  /// Smoked glass over the bright world (HUD bars, chips, stand-alone keys):
+  /// ~70 %, no live blur behind it, so a little denser than a blurred pane.
+  /// G-2: smoked in the board's own hue ([harmony]).
+  static Color get smoke => harmony.smoke;
+
   /// A sheet over a frosted (blurred + dimmed) scene.
-  static const Color sheet = Color(0x9E161B2E);
+  static Color get sheet => harmony.sheet;
   static const Color edge = Color(0x40FFFFFF);
   static const Color text = Color(0xFFFFFFFF);
   static const Color textSoft = Color(0xD9FFFFFF);
@@ -29,7 +32,7 @@ abstract final class Glass {
   static const Color puck = Color(0x2EFFFFFF);
   static const Color puckEdge = Color(0x52FFFFFF);
   static const Color on = Color(0xFFF4F7FF); // a switched-on key: solid white (shape, not hue alone)
-  static const Color onInk = Color(0xFF1B2550);
+  static Color get onInk => harmony == Harmony.candy ? const Color(0xFF1B2550) : harmony.ink;
 }
 
 final Paint _fill = Paint();
@@ -37,7 +40,8 @@ final Paint _line = Paint()..style = PaintingStyle.stroke;
 
 /// A glass panel: shadow, smoked body, hairline edge, bright top rim and dark
 /// lower rim. [r] is its rounded rect.
-void glassPanel(Canvas c, RRect r, {Color color = Glass.smoke, double lift = 14}) {
+void glassPanel(Canvas c, RRect r, {Color? color, double lift = 14}) {
+  color ??= Glass.smoke;
   if (lift > 0) c.drawRRect(r.shift(Offset(0, lift)).inflate(2), _fill..color = Glass.shadow);
   c.drawRRect(r, _fill..color = color);
   c.drawRRect(r.deflate(1), _line
@@ -58,7 +62,7 @@ void glassPanel(Canvas c, RRect r, {Color color = Glass.smoke, double lift = 14}
   c.restore();
 }
 
-void glassRect(Canvas c, Rect r, {double radius = 48, Color color = Glass.smoke, double lift = 14}) =>
+void glassRect(Canvas c, Rect r, {double radius = 48, Color? color, double lift = 14}) =>
     glassPanel(c, RRect.fromRectAndRadius(r, Radius.circular(radius)), color: color, lift: lift);
 
 /// A round or pill key. [press] 0..1 sinks and dims it; [on] makes it solid
@@ -140,6 +144,6 @@ class Frost {
     if (img != null) {
       c.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()), _area, _paint);
     }
-    c.drawRect(visible, _fill..color = img != null ? Glass.scrim : Palette.overlay);
+    c.drawRect(visible, _fill..color = img != null ? Glass.scrim : harmony.overlay);
   }
 }
