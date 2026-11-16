@@ -38,6 +38,9 @@ class Harmony {
     required this.roadLip,
     required this.smoke,
     required this.sheet,
+    this.playText = Palette.white,
+    this.nextText = Palette.white,
+    required this.accentInk,
   });
 
   final Color ink, inkSoft; // text on cards
@@ -47,6 +50,9 @@ class Harmony {
   final Color nodeLocked, nodeLockedLip;
   final Color road, roadLip; // the level map's road
   final Color smoke, sheet; // glass panels / a sheet over the frost
+  // C-1: labels ON the PLAY / NEXT colours (white, or deep ink on a soft colour)
+  final Color playText, nextText;
+  final Color accentInk; // the main-action colour as TEXT on a card (prices, counts)
 
   // the names menus already use (one token per role)
   Color get hudBtn => card;
@@ -58,7 +64,7 @@ class Harmony {
 
   Color face(Tone t) => switch (t) { Tone.play => play, Tone.next => next, Tone.key => card };
   Color lip(Tone t) => switch (t) { Tone.play => playLip, Tone.next => nextLip, Tone.key => cardLip };
-  Color text(Tone t) => t == Tone.key ? ink : Palette.white;
+  Color text(Tone t) => switch (t) { Tone.play => playText, Tone.next => nextText, Tone.key => ink };
 
   /// The original candy menus, unchanged.
   static const Harmony candy = Harmony(
@@ -76,6 +82,7 @@ class Harmony {
     roadLip: Palette.roadLip,
     smoke: Color(0xB3161B2E),
     sheet: Color(0x9E161B2E),
+    accentInk: Palette.playLip,
   );
 
   static double contrast(Color a, Color b) {
@@ -88,14 +95,19 @@ class Harmony {
     return d > 180 ? 360 - d : d;
   }
 
-  /// A solid key colour of [hue]: soft saturation, darkened until white text
-  /// on it reads.
-  static Color _solid(double hue, double sat, double light) {
-    var c = HSLColor.fromAHSL(1, hue, sat.clamp(0.42, 0.72), light);
-    while (contrast(c.toColor(), Palette.white) < 2.6 && c.lightness > 0.3) {
-      c = c.withLightness(c.lightness - 0.02);
-    }
-    return c.toColor();
+  /// C-1: a calm, soft key colour of [hue] — never darkened toward red/navy
+  /// to suit white text (that made every mix red or blue); a light key gets
+  /// deep ink text instead.
+  static Color _soft(double hue, double sat) => HSLColor.fromAHSL(1, hue, sat.clamp(0.36, 0.56), 0.63).toColor();
+
+  /// White on [face] when it reads (large display text, >= 3:1), else [ink].
+  static Color _label(Color face, Color ink) => contrast(Palette.white, face) >= 3 ? Palette.white : ink;
+
+  /// How colourful a colour really is (HSL saturation calls near-white pale
+  /// blues "fully saturated"; chroma doesn't).
+  static double _chroma(Color c) {
+    final v = [c.r, c.g, c.b]..sort();
+    return v[2] - v[0];
   }
 
   static Color _lipOf(Color c) {
@@ -130,17 +142,27 @@ class Harmony {
       inkSoft = Color.lerp(ink, card, soft)!;
     }
 
-    // done / go on: the joined track's colour
+    // done / go on: the joined track's own colour, soft
     final lit = HSLColor.fromColor(t.lit);
-    final next = _solid(lit.hue, lit.saturation, 0.5);
+    final next = _soft(lit.hue, lit.saturation);
 
-    // the main action: the loose track's colour when it has one, else a calm
-    // counterpart of the joined track — never the same hue as "done"
+    // the main action: the loose track's own colour when it has one (clay's
+    // rose, stone's sand); a pale track borrows the tray's neighbouring hue —
+    // never the opposite of "done" (that was red for every blue board)
     final off = HSLColor.fromColor(t.off);
-    final ownHue = off.saturation >= 0.45; // a pale or greyish track (Glass, Stone) borrows a counterpart
-    var playHue = ownHue ? off.hue : (lit.hue + 160) % 360;
-    if (_hueGap(playHue, lit.hue) < 40) playHue = (lit.hue + 150) % 360;
-    final play = _solid(playHue, ownHue ? off.saturation : 0.6, 0.6);
+    final own = _chroma(t.off) >= 0.12;
+    var playHue = own ? off.hue : (hue + 35) % 360;
+    var playSat = own ? off.saturation : 0.5;
+    if (_hueGap(playHue, lit.hue) < 40) {
+      playHue = own ? (hue + 35) % 360 : (hue - 35) % 360;
+      playSat = 0.5;
+    }
+    if (_hueGap(playHue, lit.hue) < 40) playHue = (lit.hue + 120) % 360;
+    final play = _soft(playHue, playSat);
+    var acc = HSLColor.fromColor(play);
+    while (contrast(acc.toColor(), card) < 4.6 && acc.lightness > 0.1) {
+      acc = acc.withLightness(acc.lightness - 0.02);
+    }
 
     final road = tileDark ? card : Color.lerp(t.tile, Palette.white, 0.3)!;
     return Harmony(
@@ -152,6 +174,9 @@ class Harmony {
       playLip: _lipOf(play),
       next: next,
       nextLip: _lipOf(next),
+      playText: _label(play, ink),
+      nextText: _label(next, ink),
+      accentInk: acc.toColor(),
       nodeLocked: HSLColor.fromAHSL(1, hue, sat, 0.8).toColor(),
       nodeLockedLip: HSLColor.fromAHSL(1, hue, sat, 0.64).toColor(),
       road: road,

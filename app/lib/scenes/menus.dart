@@ -355,7 +355,7 @@ class SettingsScene extends MenuScreen {
     candyCard(canvas, tr, radius: 36, depth: 8);
     cachedText('Music track', Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
     cachedText('tap to change', Fonts.body(32, color: harmony.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
-    final tn = cachedText(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: harmony.playLip));
+    final tn = cachedText(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: harmony.accentInk));
     tn.paint(canvas, Offset(tr.right - 50 - tn.width, tr.center.dy - tn.height / 2));
     final r = _row(_rows.length + 1);
     candyCard(canvas, r, radius: 36, depth: 8);
@@ -375,7 +375,7 @@ class SettingsScene extends MenuScreen {
       cachedText(name, Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(sr.left + 40, sr.top + 26));
       cachedText(sub, Fonts.body(32, color: harmony.inkSoft), maxWidth: 640).paint(canvas, Offset(sr.left + 40, sr.top + 92));
       if (price.isNotEmpty) {
-        final tp = cachedText(price, Fonts.display(46, color: harmony.playLip));
+        final tp = cachedText(price, Fonts.display(46, color: harmony.accentInk));
         tp.paint(canvas, Offset(sr.right - 50 - tp.width, sr.center.dy - tp.height / 2));
       }
     }

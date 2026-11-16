@@ -1,19 +1,22 @@
-// ===== F-6: HOME — the candy level map =====
-// A winding road you scroll UP through: 500 level nodes in 20 chapter
-// sections, each opened by a header card whose painting fills in level by
-// level. The current level pulses with the snake peeking out; finished levels
-// show their stars; locked ones show a lock. A big PLAY button and the nav row
-// (Gallery · Zen · Skins) stay fixed at the bottom.
+// ===== F-6 / C-2: HOME — the calm journey map =====
+// A soft trail you scroll UP through: 500 levels in 20 chapter sections, each
+// opened by a frosted card whose painting fills in level by level. Behind it
+// the CalmSky travels through one day as you climb (dawn → night) over misty
+// ridges drifting at their own speeds. Levels are frosted glass pebbles: the
+// trail glows in the "done" colour up to the current level, which breathes
+// with the snake peeking out. The glass kit of the play screen frames it: a
+// star chip and settings key on top, a glass dock with PLAY (the one solid
+// action) and the Gallery · Zen · Skins keys at the bottom.
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
 import '../meta/medals.dart';
-import '../ui/backdrop.dart';
+import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'daily_panel.dart';
@@ -43,9 +46,6 @@ class HomeScene extends Screen {
   late final List<CandyButton> _buttons;
   CandyButton? _pressed;
   int? _btnPointer;
-  final Map<int, TextPainter> _numbers = {};
-  final Map<int, (TextPainter, TextPainter, TextPainter)> _headers = {};
-  late TextPainter _logo, _stars;
   double _t = 0;
   int? _shakeNode;
   double _shakeAt = -10;
@@ -77,16 +77,14 @@ class HomeScene extends Screen {
           rect: const Rect.fromLTWH(918, 96, 120, 116),
           label: '',
           icon: Icons2.gear,
-          tone: Tone.key,
+          look: ButtonLook.soloKey,
           onTap: game.showSettings),
     ];
     daily = DailyPanel(game);
     if (openDaily) daily.show();
     events = EventPanel(game);
     if (openEvent) events.show();
-    _logo = textPainter('Wiggle Loop', Fonts.display(76, color: harmony.ink));
-    _stars = textPainter('${p.totalStars}', Fonts.display(52, color: harmony.ink));
-    addAll([Backdrop(), PaintLayer(_paint)]);
+    addAll([CalmSky(journey: () => _journey, scroll: () => _scroll.offset), PaintLayer(_paint)]);
   }
 
   CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go) =>
@@ -95,11 +93,14 @@ class HomeScene extends Screen {
           rect: Rect.fromCenter(center: Offset(cx, 1810), width: 250, height: 120),
           label: label,
           icon: icon,
-          fontSize: 44,
-          tone: Tone.key,
+          fontSize: 42,
+          look: ButtonLook.key,
           onTap: go);
 
   double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
+
+  /// Where on the climb the view is (0 = chapter 1, 1 = chapter 20): the sky's time of day.
+  double get _journey => (_scroll.offset / (nodeContentY(kLevelCount - 1) - 900)).clamp(0.0, 1.0);
 
   // ---- input ---------------------------------------------------------------------
   List<CandyButton> get _active => daily.open
@@ -264,64 +265,86 @@ class HomeScene extends Screen {
     events.renderCard(canvas, v);
   }
 
+  // the trail: a soft milky ribbon, glowing in the "done" colour up to the
+  // current level; chapters are separate stretches
+  final Paint _trail = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
   void _road(Canvas canvas) {
     final nodes = _visibleNodes().toList();
     if (nodes.isEmpty) return;
     final first = math.max(0, nodes.first - 1), last = math.min(kLevelCount - 1, nodes.last + 1);
-    final path = Path();
+    final reach = game.progress.nextLevel;
+    final all = Path(), walked = Path();
     for (var i = first; i <= last; i++) {
       final o = Offset(nodeX(i), _screenY(nodeContentY(i)));
-      if (i == first || i % kLevelsPerChapter == 0) {
-        path.moveTo(o.dx, o.dy); // chapters are separate road sections
-      } else {
-        path.lineTo(o.dx, o.dy);
-      }
+      final start = i == first || i % kLevelsPerChapter == 0;
+      start ? all.moveTo(o.dx, o.dy) : all.lineTo(o.dx, o.dy);
+      if (i <= reach) start ? walked.moveTo(o.dx, o.dy) : walked.lineTo(o.dx, o.dy);
     }
-    Paint st(double w, Color c) => Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = c;
-    canvas.drawPath(path.shift(const Offset(0, 12)), st(78, harmony.roadLip));
-    canvas.drawPath(path, st(78, harmony.road));
-    canvas.drawPath(path, st(8, harmony.roadLip.withValues(alpha: 0.6)));
+    canvas.drawPath(all, _trail
+      ..strokeWidth = 64
+      ..color = Palette.white.withValues(alpha: 0.30));
+    canvas.drawPath(all, _trail
+      ..strokeWidth = 6
+      ..color = Palette.white.withValues(alpha: 0.75));
+    canvas.drawPath(walked, _trail
+      ..strokeWidth = 30
+      ..color = harmony.next.withValues(alpha: 0.38));
+    canvas.drawPath(walked, _trail
+      ..strokeWidth = 8
+      ..color = harmony.next.withValues(alpha: 0.9));
   }
 
   void _header(Canvas canvas, int c, double y) {
     final p = game.progress;
     final spec = kChapters[c];
     final open = p.chapterUnlocked(c);
-    final r = Rect.fromCenter(center: Offset(540, y), width: 940, height: 190);
-    candyCard(canvas, r);
-    final thumb = Rect.fromLTWH(r.left + 24, r.top + 20, 150, 150);
-    canvas.drawRRect(RRect.fromRectAndRadius(thumb, const Radius.circular(26)), Paint()..color = Palette.canvasPaper);
+    final done = p.chapterDone(c);
+    final r = Rect.fromCenter(center: Offset(540, y), width: 940, height: 200);
+    frostCard(canvas, r, radius: 48, alpha: open ? 0.7 : 0.5);
+    // the chapter's painting in a round paper window
+    final thumb = Rect.fromCircle(center: Offset(r.left + 104, r.center.dy), radius: 74);
+    canvas.drawCircle(thumb.center, 78, Paint()..color = Palette.white.withValues(alpha: 0.9));
+    canvas.drawCircle(thumb.center, 74, Paint()..color = Palette.canvasPaper);
     final pts = game.table.paintings[spec.painting];
     if (pts != null) {
-      drawPainting(canvas, thumb.deflate(14), pts, p.chapterDone(c) / kLevelsPerChapter, game.skin.trail);
+      canvas.save();
+      canvas.clipPath(Path()..addOval(thumb));
+      drawPainting(canvas, thumb.deflate(18), pts, done / kLevelsPerChapter, game.skin.trail);
+      canvas.restore();
     }
-    final (t1, t2, t3) = _headers.putIfAbsent(c, () {
-      final done = p.chapterDone(c);
-      return (
-        textPainter('Chapter ${c + 1} · ${spec.painting}', Fonts.display(54, color: harmony.ink)),
-        textPainter(open ? '$done/25 painted   ·   ${p.chapterStars(c)}/75 stars' : 'Finish chapter $c to unlock',
-            Fonts.body(36, color: harmony.inkSoft)),
-        textPainter('${spec.grid}×${spec.grid} · ${spec.speed}s per tile', Fonts.body(32, color: harmony.inkSoft)),
-      );
-    });
-    t1.paint(canvas, Offset(r.left + 200, r.top + 26));
-    t2.paint(canvas, Offset(r.left + 200, r.top + 96));
-    t3.paint(canvas, Offset(r.left + 200, r.top + 140));
+    final x = r.left + 210;
+    cachedText('Chapter ${c + 1}', Fonts.body(30, color: harmony.inkSoft, weight: 800)).paint(canvas, Offset(x, r.top + 24));
+    cachedText(spec.painting, Fonts.display(56, color: open ? harmony.ink : harmony.inkSoft)).paint(canvas, Offset(x, r.top + 62));
+    if (open) {
+      // progress as a soft bar, not numbers to read
+      final bar = Rect.fromLTWH(x, r.top + 140, 400, 18);
+      canvas.drawRRect(RRect.fromRectAndRadius(bar, const Radius.circular(9)), Paint()..color = harmony.cardLip);
+      if (done > 0) {
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(bar.left, bar.top, bar.width * done / kLevelsPerChapter, bar.height),
+            const Radius.circular(9)), Paint()..color = harmony.next);
+      }
+      final st = cachedText('${p.chapterStars(c)}', Fonts.display(38, color: harmony.ink));
+      canvas.drawPath(starPath(18).shift(Offset(bar.right + 44, bar.center.dy)), Paint()..color = Palette.star);
+      st.paint(canvas, Offset(bar.right + 70, bar.center.dy - st.height / 2));
+    } else {
+      cachedText('Finish chapter $c to walk on', Fonts.body(32, color: harmony.inkSoft)).paint(canvas, Offset(x, r.top + 134));
+    }
     if (!open) {
       canvas.save();
       canvas.translate(r.right - 70, r.center.dy);
-      Icons2.lock(canvas, 70, harmony.nodeLockedLip);
+      Icons2.lock(canvas, 60, harmony.inkSoft.withValues(alpha: 0.6));
       canvas.restore();
     } else if (p.trophies.contains(c) && game.sprites != null) {
-      // F-13: the chapter's boss trophy
-      game.sprites!.draw(canvas, 'trophy', Offset(r.right - 78, r.center.dy - 8), 150);
+      game.sprites!.draw(canvas, 'trophy', Offset(r.right - 78, r.center.dy - 8), 140); // F-13: the chapter's boss trophy
     }
   }
+
+  final Paint _pebble = Paint();
+  final Paint _ring = Paint()..style = PaintingStyle.stroke;
 
   void _node(Canvas canvas, int i) {
     final p = game.progress;
@@ -329,86 +352,84 @@ class HomeScene extends Screen {
     if (_shakeNode == i && _t - _shakeAt < 0.35) o = o.translate(math.sin((_t - _shakeAt) * 60) * 10, 0);
     final current = i == p.nextLevel && p.isUnlocked(i);
     final done = p.isDone(i);
-    final r = current ? 74 + math.sin(_t * 4) * 4 : 62.0;
+    final open = p.isUnlocked(i);
+    final breathe = math.sin(_t * 2.2);
+    final r = current ? 70 + breathe * 3 : 58.0;
+    // a frosted glass pebble: soft shadow, milky body (or the level's colour), bright rim
+    canvas.drawCircle(o.translate(0, 8), r, _pebble..color = harmony.ink.withValues(alpha: 0.12));
     if (current) {
-      canvas.drawCircle(o, r + 26 + math.sin(_t * 4) * 6, Paint()..color = harmony.play.withValues(alpha: 0.22));
-      candyCircle(canvas, o, r, harmony.play, harmony.playLip);
-    } else if (done) {
-      candyCircle(canvas, o, r, harmony.nodeDone, harmony.nodeDoneLip);
-    } else if (p.isUnlocked(i)) {
-      candyCircle(canvas, o, r, harmony.node, harmony.cardLip);
-    } else {
-      candyCircle(canvas, o, r, harmony.nodeLocked, harmony.nodeLockedLip);
+      canvas.drawCircle(o, r + 22 + breathe * 6, _ring
+        ..strokeWidth = 6
+        ..color = harmony.play.withValues(alpha: 0.35 + 0.15 * breathe));
     }
-    if (!p.isUnlocked(i)) {
+    final body = current ? harmony.play : done ? harmony.next : harmony.card.withValues(alpha: open ? 0.78 : 0.42);
+    canvas.drawCircle(o, r, _pebble..color = body);
+    canvas.drawCircle(o, r - 2, _ring
+      ..strokeWidth = 4
+      ..color = Palette.white.withValues(alpha: open ? 0.85 : 0.5));
+    canvas.drawOval(Rect.fromCenter(center: o.translate(-r * 0.2, -r * 0.48), width: r * 0.9, height: r * 0.3),
+        _pebble..color = Palette.white.withValues(alpha: 0.35));
+    final ink = current ? harmony.playText : done ? harmony.nextText : harmony.ink;
+    if (!open) {
       canvas.save();
       canvas.translate(o.dx, o.dy);
-      Icons2.lock(canvas, 52, Palette.white);
+      Icons2.lock(canvas, 40, harmony.ink.withValues(alpha: 0.35));
       canvas.restore();
+    } else if (i % kLevelsPerChapter == kLevelsPerChapter - 1) {
+      canvas.drawPath(starPath(30).shift(o), Paint()..color = done || current ? ink : Palette.star);
     } else {
-      final finale = i % kLevelsPerChapter == kLevelsPerChapter - 1;
-      if (finale) {
-        canvas.drawPath(starPath(34).shift(o), Paint()..color = done || current ? Palette.white : Palette.star);
-      } else {
-        final n = _numbers.putIfAbsent(
-            i, () => textPainter('${i + 1}', Fonts.display(50, color: done || current ? Palette.white : harmony.ink)));
-        n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
-      }
+      final n = cachedText('${i + 1}', Fonts.display(46, color: ink));
+      n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
     }
     if (done) {
+      // the level's stars: three small lights under the pebble
       final s = p.starsOf(i);
       for (var k = 0; k < 3; k++) {
-        final sp = starPath(20).shift(o.translate((k - 1) * 40.0, r + 34 - (k == 1 ? 8 : 0)));
-        canvas.drawPath(sp, Paint()..color = k < s ? Palette.star : Palette.white.withValues(alpha: 0.7));
-        canvas.drawPath(sp, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.5
-          ..strokeJoin = StrokeJoin.round
-          ..color = harmony.ink.withValues(alpha: k < s ? 0.85 : 0.3));
+        final c = o.translate((k - 1) * 34.0, r + 26 - (k == 1 ? 6 : 0));
+        if (k < s) {
+          canvas.drawPath(starPath(16).shift(c), Paint()..color = Palette.star);
+        } else {
+          canvas.drawCircle(c, 6, Paint()..color = Palette.white.withValues(alpha: 0.6));
+        }
       }
     }
     if (i % kLevelsPerChapter == kLevelsPerChapter - 1 && p.trophies.contains(i ~/ kLevelsPerChapter) && game.sprites != null) {
-      game.sprites!.draw(canvas, 'trophy', o.translate(-r * 0.8, -r * 0.62), 96); // F-13: boss beaten
+      game.sprites!.draw(canvas, 'trophy', o.translate(-r * 0.85, -r * 0.6), 88); // F-13: boss beaten
     }
     final md = p.medal[i] ?? 0;
     if (done && md > 0 && game.sprites != null) {
-      // F-11: the best speed medal pinned to the node's shoulder
-      game.sprites!.draw(canvas, Medal.values[md].sprite, o.translate(r * 0.78, -r * 0.62), 84);
+      game.sprites!.draw(canvas, Medal.values[md].sprite, o.translate(r * 0.82, -r * 0.6), 76); // F-11: best speed medal
     }
     if (current) {
-      // the snake peeks out of its node, bobbing
-      final head = o.translate(0, -r - 34 + math.sin(_t * 3) * 6);
+      // the snake peeks out of its pebble, bobbing slowly
+      final head = o.translate(0, -r - 32 + math.sin(_t * 2.4) * 6);
       final sp = game.sprites;
       if (sp != null) {
-        sp.draw(canvas, 'snake_ball', head, 92 / 0.84, tint: game.skin.head);
+        sp.draw(canvas, 'snake_ball', head, 86 / 0.84, tint: game.skin.head);
       } else {
-        canvas.drawCircle(head, 46, Paint()..color = game.skin.head);
+        canvas.drawCircle(head, 43, Paint()..color = game.skin.head);
       }
       for (final s in [-1.0, 1.0]) {
-        canvas.drawCircle(head.translate(s * 18, -4), 13, Paint()..color = Palette.white);
-        canvas.drawCircle(head.translate(s * 18, -2), 7, Paint()..color = harmony.ink);
+        canvas.drawCircle(head.translate(s * 17, -4), 12, Paint()..color = Palette.white);
+        canvas.drawCircle(head.translate(s * 17, -2), 6.5, Paint()..color = harmony.ink);
       }
     }
   }
 
   void _topBar(Canvas canvas) {
     final v = game.visibleDesign;
-    // sky fade so the road slides under the title bar
-    // (same gradient as the backdrop, so the band is invisible except as a fade)
-    canvas.drawRect(Rect.fromLTRB(v.left, v.top, v.right, 250), Paint()
-      ..shader = Gradient.linear(const Offset(0, -300), const Offset(0, 1700), [Palette.skyTop, Palette.skyBottom]));
-    final edge = Color.lerp(Palette.skyTop, Palette.skyBottom, 0.275)!;
-    canvas.drawRect(Rect.fromLTRB(v.left, 250, v.right, 310), Paint()
-      ..shader = Gradient.linear(const Offset(0, 250), const Offset(0, 310), [edge, edge.withValues(alpha: 0)]));
-    candyCard(canvas, const Rect.fromLTWH(40, 100, 250, 104), radius: 52, depth: 10);
-    canvas.drawPath(starPath(34).shift(const Offset(100, 152)), Paint()..color = Palette.star);
-    canvas.drawPath(starPath(34).shift(const Offset(100, 152)), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
-      ..strokeJoin = StrokeJoin.round
-      ..color = harmony.ink);
-    _stars.paint(canvas, Offset(150, 152 - _stars.height / 2));
-    _logo.paint(canvas, Offset(600 - _logo.width / 2, 152 - _logo.height / 2));
+    // the sky deepens toward the top so the trail slips under the bar
+    final (top, _) = skyAt(_journey, tint: harmony.ink);
+    canvas.drawRect(Rect.fromLTRB(v.left, v.top, v.right, 300),
+        Paint()..shader = Gradient.linear(Offset(0, v.top), const Offset(0, 300), [top, top.withValues(alpha: 0)]));
+    // star chip (glass)
+    glassRect(canvas, const Rect.fromLTWH(40, 104, 250, 100), radius: 50, lift: 8);
+    canvas.drawPath(starPath(30).shift(const Offset(98, 154)), Paint()..color = Palette.star);
+    final st = cachedText('${game.progress.totalStars}', Fonts.display(50, color: Glass.text));
+    st.paint(canvas, Offset(142, 154 - st.height / 2));
+    final night = nightAt(_journey);
+    final logo = cachedText('Wiggle Loop', Fonts.display(74, color: night > 0.5 ? Palette.white : harmony.ink));
+    logo.paint(canvas, Offset(604 - logo.width / 2, 152 - logo.height / 2));
     for (final b in _buttons) {
       if (b.id == 'settings') b.render(canvas);
     }
@@ -416,10 +437,11 @@ class HomeScene extends Screen {
 
   void _bottomBar(Canvas canvas) {
     final v = game.visibleDesign;
-    canvas.drawRect(Rect.fromLTRB(v.left, 1560, v.right, v.bottom),
-        Paint()..shader = Gradient.linear(const Offset(0, 1560), const Offset(0, 1640), [Palette.hillFront.withValues(alpha: 0), Palette.hillFront]));
+    // the glass dock: PLAY is the one solid action, the rest are glass keys
+    final dock = Rect.fromLTRB(v.left + 24, 1564, v.right - 24, math.min(v.bottom - 16, 1904));
+    glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
-      if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 3.4) * 0.025 : 0);
+      if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
     }
   }
 

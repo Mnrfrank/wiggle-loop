@@ -11,6 +11,7 @@ import '../game/wiggle_game.dart';
 import '../meta/events.dart';
 import '../meta/skins.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 
@@ -88,11 +89,11 @@ class EventPanel {
     canvas.save();
     canvas.translate(kEventBadge.dx, kEventBadge.dy);
     canvas.scale(pulse, pulse);
-    candyCircle(canvas, Offset.zero, kEventBadgeR, live ? const Color(0xFFFFF2E4) : harmony.hudBtn, live ? const Color(0xFFF3C9A4) : harmony.hudBtnLip);
+    frostPebble(canvas, Offset.zero, kEventBadgeR, glow: live ? harmony.play : null); // C-2: frosted glass
     game.sprites?.draw(canvas, shown.emblem, const Offset(0, -2), 150, opacity: live ? 1 : 0.45);
     if (live) {
       final done = game.progress.eventDone(e, e.seasonOf(today));
-      final n = _tp('$done/$kEventLevels', Fonts.display(30, color: Palette.white));
+      final n = _tp('$done/$kEventLevels', Fonts.display(30, color: harmony.playText));
       final r = Rect.fromCenter(center: const Offset(0, 62), width: n.width + 30, height: 42);
       canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 3)), const Radius.circular(21)), Paint()..color = harmony.playLip);
       canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(21)), Paint()..color = harmony.play);
@@ -112,13 +113,13 @@ class EventPanel {
     canvas.translate(540, _card.center.dy);
     canvas.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k);
     canvas.translate(-540, -_card.center.dy);
-    candyCard(canvas, _card, radius: 60, face: const Color(0xFFFFFBF4));
+    frostCard(canvas, _card, radius: 60, alpha: 0.95);
     if (e == null) {
       final (n, start) = nextEvent(today);
       game.sprites?.draw(canvas, n.emblem, Offset(540, _card.top + 170), 280, opacity: 0.6);
       _line(canvas, 'Next event', Fonts.body(40, color: harmony.inkSoft, weight: 800), _card.top + 310);
       _line(canvas, n.name, Fonts.display(72, color: harmony.ink), _card.top + 370);
-      _line(canvas, 'starts in ${start - today} day${start - today == 1 ? '' : 's'}', Fonts.display(52, color: harmony.play), _card.top + 470);
+      _line(canvas, 'starts in ${start - today} day${start - today == 1 ? '' : 's'}', Fonts.display(52, color: harmony.accentInk), _card.top + 470);
       _line(canvas, n.tagline, Fonts.body(36, color: harmony.inkSoft, weight: 700), _card.top + 580);
       _skinPreview(canvas, skinById(n.skin), _card.top + 760, owned: game.progress.eventSkins.contains(n.skin));
     } else {
@@ -127,7 +128,7 @@ class EventPanel {
       game.sprites?.draw(canvas, e.emblem, Offset(540, _card.top + 160), 280);
       _line(canvas, e.name, Fonts.display(72, color: harmony.ink), _card.top + 300);
       _line(canvas, e.tagline, Fonts.body(36, color: harmony.inkSoft, weight: 800), _card.top + 385);
-      _line(canvas, '${end - today} day${end - today == 1 ? '' : 's'} left', Fonts.display(44, color: harmony.play), _card.top + 432);
+      _line(canvas, '${end - today} day${end - today == 1 ? '' : 's'} left', Fonts.display(44, color: harmony.accentInk), _card.top + 432);
       if (!game.progress.dailyOpen) {
         _line(canvas, 'Clear 10 levels to join events', Fonts.body(44, color: harmony.ink, weight: 800), _card.top + 520);
       } else {
@@ -135,7 +136,7 @@ class EventPanel {
           final best = game.progress.eventBest[eventKey(e, season, i)];
           final o = Offset(540 + (i - 4.5) * 80, _card.top + 528);
           candyCircle(canvas, o, 30, best != null ? harmony.next : Palette.white, best != null ? harmony.nextLip : harmony.cardLip, depth: 5);
-          final n = _tp('${i + 1}', Fonts.display(30, color: best != null ? Palette.white : harmony.inkSoft));
+          final n = _tp('${i + 1}', Fonts.display(30, color: best != null ? harmony.nextText : harmony.inkSoft));
           n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
         }
       }

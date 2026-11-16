@@ -11,6 +11,7 @@ import 'package:flutter/painting.dart' show TextPainter, TextStyle;
 import '../game/wiggle_game.dart';
 import '../meta/daily.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 
@@ -73,7 +74,7 @@ class DailyPanel {
     canvas.save();
     canvas.translate(kDailyBadge.dx, kDailyBadge.dy);
     canvas.scale(pulse, pulse);
-    candyCircle(canvas, Offset.zero, kDailyBadgeR, harmony.hudBtn, harmony.hudBtnLip);
+    frostPebble(canvas, Offset.zero, kDailyBadgeR); // C-2: frosted glass, like the map's pebbles
     _calendar(canvas, const Offset(0, 4), 150, dailySpec(today).date.day, 40);
     if (!ready) {
       canvas.drawCircle(Offset.zero, kDailyBadgeR, Paint()..color = Palette.white.withValues(alpha: 0.55));
@@ -87,7 +88,7 @@ class DailyPanel {
       canvas.drawCircle(const Offset(54, 52), 26, Paint()..color = harmony.next);
       canvas.save();
       canvas.translate(54, 52);
-      Icons2.check(canvas, 34, Palette.white);
+      Icons2.check(canvas, 34, harmony.nextText);
       canvas.restore();
     }
     final streak = log.streakOn(today);
@@ -96,7 +97,7 @@ class DailyPanel {
   }
 
   void _streakBadge(Canvas canvas, Offset at, int streak) {
-    final n = _tp('$streak', Fonts.display(34, color: Palette.white));
+    final n = _tp('$streak', Fonts.display(34, color: harmony.playText));
     final w = math.max(58.0, n.width + 40);
     final r = Rect.fromCenter(center: at.translate(w / 2 - 20, 6), width: w, height: 50);
     canvas.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 4)), const Radius.circular(25)), Paint()..color = harmony.playLip);
@@ -129,7 +130,7 @@ class DailyPanel {
     canvas.translate(540, _card.center.dy);
     canvas.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k);
     canvas.translate(-540, -_card.center.dy);
-    candyCard(canvas, _card, radius: 60);
+    frostCard(canvas, _card, radius: 60, alpha: 0.95);
     _calendar(canvas, Offset(540, _card.top + 165), 300, ds.date.day, 92);
     final title = _tp('Daily puzzle', Fonts.display(72, color: harmony.ink));
     title.paint(canvas, Offset(540 - title.width / 2, _card.top + 300));
@@ -137,7 +138,7 @@ class DailyPanel {
     sub.paint(canvas, Offset(540 - sub.width / 2, _card.top + 390));
     if (!p.dailyOpen) {
       _line(canvas, 'Clear $kDailyUnlockAfter levels to open it', Fonts.body(44, color: harmony.ink, weight: 800), _card.top + 520);
-      final have = _tp('${math.min(p.best.length, kDailyUnlockAfter)} / $kDailyUnlockAfter cleared', Fonts.display(64, color: harmony.play));
+      final have = _tp('${math.min(p.best.length, kDailyUnlockAfter)} / $kDailyUnlockAfter cleared', Fonts.display(64, color: harmony.accentInk));
       have.paint(canvas, Offset(540 - have.width / 2, _card.top + 610));
       _line(canvas, 'A new puzzle every day,', Fonts.body(38, color: harmony.inkSoft, weight: 700), _card.top + 790);
       _line(canvas, 'the same for every player', Fonts.body(38, color: harmony.inkSoft, weight: 700), _card.top + 840);
@@ -172,7 +173,7 @@ class DailyPanel {
         candyCircle(canvas, o, 42, harmony.nodeDone, harmony.nodeDoneLip, depth: 6);
         canvas.save();
         canvas.translate(o.dx, o.dy);
-        Icons2.check(canvas, 46, Palette.white);
+        Icons2.check(canvas, 46, harmony.nextText);
         canvas.restore();
         for (var s = 0; s < 3; s++) {
           final sp = starPath(11).shift(o.translate((s - 1) * 24.0, 62));
@@ -193,7 +194,7 @@ class DailyPanel {
         candyCircle(canvas, o, 42, d < today ? harmony.nodeLocked : Palette.white, d < today ? harmony.nodeLockedLip : harmony.cardLip,
             depth: 6);
       }
-      final l = _tp(_letters[i], Fonts.display(38, color: done || d == today ? Palette.white : harmony.inkSoft));
+      final l = _tp(_letters[i], Fonts.display(38, color: d == today ? harmony.playText : harmony.inkSoft));
       if (!done) l.paint(canvas, o - Offset(l.width / 2, l.height / 2));
     }
   }
