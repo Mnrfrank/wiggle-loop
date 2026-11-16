@@ -106,8 +106,10 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
       final c = Color.lerp(Color.lerp(bottom, top, 0.35)!, ridge, 0.16 + 0.22 * depth)!;
       _ridgePaint[l].shader = Gradient.linear(const Offset(0, 0), const Offset(0, 620), [c, c.withValues(alpha: 0.0)]);
     }
+    // three colours need their stops: without them a phone's renderer rejects
+    // the gradient (the web build forgave it) and the sky drew black bands
     _mist.shader = Gradient.linear(const Offset(0, -40), const Offset(0, 140),
-        [bottom.withValues(alpha: 0), bottom.withValues(alpha: 0.55), bottom.withValues(alpha: 0)]);
+        [bottom.withValues(alpha: 0), bottom.withValues(alpha: 0.55), bottom.withValues(alpha: 0)], const [0.0, 0.5, 1.0]);
   }
 
   @override
