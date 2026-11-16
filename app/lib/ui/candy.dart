@@ -6,6 +6,9 @@ import 'dart:ui';
 import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection;
 
 import 'glass.dart';
+import 'harmony.dart';
+
+export 'harmony.dart' show Harmony, Tone, harmony;
 import 'theme.dart';
 
 TextPainter textPainter(String text, TextStyle style, {double? maxWidth}) => TextPainter(
@@ -36,16 +39,19 @@ class CandyButton {
     required this.rect,
     required String label,
     required this.onTap,
-    this.face = Palette.play,
-    this.lip = Palette.playLip,
-    this.textColor = Palette.white,
+    this.tone = Tone.play,
+    Color? face,
+    Color? lip,
+    Color? textColor,
     this.icon,
     this.look = ButtonLook.candy,
     this.caption,
     double fontSize = 56,
-  })  : _label = label,
-        _fontSize = fontSize,
-        _text = textPainter(label, Fonts.display(fontSize, color: textColor));
+  })  : _faceSet = face,
+        _lipSet = lip,
+        _textSet = textColor,
+        _txt = label,
+        _size = fontSize;
 
   /// Optional vector icon drawn instead of the label (fonts lack symbol glyphs).
   final void Function(Canvas canvas, double size, Color color)? icon;
@@ -59,19 +65,23 @@ class CandyButton {
 
   final String id;
   Rect rect;
-  String _label;
-  final double _fontSize;
-  String get label => _label;
+  String _txt;
+  final double _size;
+  String get label => _txt;
   set label(String v) {
-    if (v == _label) return;
-    _label = v;
+    if (v == _txt) return;
+    _txt = v;
     _glassText = null;
-    _text = textPainter(v, Fonts.display(_fontSize, color: textColor));
   }
 
   final void Function() onTap;
-  final Color face, lip, textColor;
-  TextPainter _text;
+  /// G-2: a solid key's colours follow the board ([harmony]) unless given.
+  final Tone tone;
+  final Color? _faceSet, _lipSet, _textSet;
+  Color get face => _faceSet ?? harmony.face(tone);
+  Color get lip => _lipSet ?? harmony.lip(tone);
+  Color get textColor => _textSet ?? harmony.text(tone);
+  TextPainter get _text => cachedText(_txt, Fonts.display(_size, color: textColor));
   bool visible = true;
   double _press = 0;
   bool down = false;
@@ -99,7 +109,7 @@ class CandyButton {
       icon!(canvas, keyRect.shortestSide * 0.5, ink);
       canvas.restore();
     } else {
-      final t = _glassText ??= textPainter(label, Fonts.display(_fontSize, color: ink));
+      final t = _glassText ??= textPainter(label, Fonts.display(_size, color: ink));
       if (icon != null) {
         final h = keyRect.height, total = h * 0.42 + 14 + t.width;
         canvas.save();

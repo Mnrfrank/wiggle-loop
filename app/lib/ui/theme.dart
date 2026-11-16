@@ -4,6 +4,8 @@
 
 import 'package:flutter/painting.dart';
 
+import 'harmony.dart';
+
 /// The fixed design space every scene is laid out in (portrait, scale-to-fit).
 const double kDesignW = 1080;
 const double kDesignH = 1920;
@@ -94,10 +96,10 @@ abstract final class Fonts {
         fontVariations: const [FontVariation('wght', 650)],
       );
 
-  static TextStyle body(double size, {Color color = Palette.ink, double weight = 700}) => TextStyle(
+  static TextStyle body(double size, {Color? color, double weight = 700}) => TextStyle(
         fontFamily: 'Nunito',
         fontSize: size,
-        color: color,
+        color: color ?? harmony.ink, // G-2: text follows the board
         height: 1.15,
         fontVariations: [FontVariation('wght', weight)],
       );

@@ -9,6 +9,9 @@ import 'daily.dart';
 import 'events.dart';
 import 'skins.dart';
 
+/// G-4: ambient loops (GameAudio.tracks) and the calmest one, 'Still'.
+const kTrackCount = 4, kCalmTrack = 3;
+
 class CompleteResult {
   CompleteResult({required this.firstClear, required this.newBest, required this.chapterDone, this.newSkin});
   final bool firstClear, newBest, chapterDone; // chapterDone: this clear finished the chapter's painting
@@ -30,7 +33,7 @@ class Progress {
 
   /// G-3: the board's look (a ready-made theme plus the player's own choices).
   final BoardStyle board = BoardStyle();
-  int track = 0; // ambient music track (0..2)
+  int track = kCalmTrack; // ambient music track (0..kTrackCount-1); new players get 'Still'
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
@@ -103,7 +106,7 @@ class Progress {
       p.focus = flag('focus', false);
       p.board.copyFrom(BoardStyle.fromJson(j['board']));
       p.adsRemoved = flag('adsRemoved', false);
-      if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, 2);
+      if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, kTrackCount - 1);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
       p.daily.readJson(j['daily']);

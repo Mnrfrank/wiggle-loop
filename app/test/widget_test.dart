@@ -47,7 +47,7 @@ void main() {
     final bad = Progress.fromJson({'best': {'x': 'y', '7': 99, '-3': 1}, 'unlocked': 'lots', 'track': 99});
     expect(bad.best, {7: 3});
     expect(bad.unlocked, 1);
-    expect(bad.track, 2);
+    expect(bad.track, kTrackCount - 1);
   });
 
   testWithGame<WiggleGame>('save: an escape is written and loads back on the next launch', WiggleGame.new, (game) async {

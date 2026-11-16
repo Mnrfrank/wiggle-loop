@@ -123,7 +123,7 @@ class BoardStyleScene extends MenuScreen {
   @override
   void paintContent(Canvas canvas) {
     final th = _theme;
-    void label(String t, double y) => cachedText(t, Fonts.display(46, color: Palette.ink)).paint(canvas, Offset(56, y));
+    void label(String t, double y) => cachedText(t, Fonts.display(46, color: harmony.ink)).paint(canvas, Offset(56, y));
 
     // themes
     label(_labels[0], 0);
@@ -133,11 +133,11 @@ class BoardStyleScene extends MenuScreen {
       final on = _style.base == p.id;
       _card(canvas, r, on);
       _mini(canvas, Rect.fromLTWH(r.left + 22, r.top + 20, r.width - 44, 148), p);
-      final n = cachedText(p.name, Fonts.display(40, color: Palette.ink));
+      final n = cachedText(p.name, Fonts.display(40, color: harmony.ink));
       n.paint(canvas, Offset(r.center.dx - n.width / 2, r.bottom - 66));
     }
     if (_style.customised) {
-      final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: Palette.inkSoft, weight: 800));
+      final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: harmony.inkSoft, weight: 800));
       t.paint(canvas, Offset(1030 - t.width, 10));
     }
 
@@ -167,21 +167,21 @@ class BoardStyleScene extends MenuScreen {
 
     // reset
     final rr = _reset;
-    candyCard(canvas, rr, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 60, depth: 8);
-    final t = cachedText(_style.customised ? 'Back to ${themeById(_style.base).name}' : 'Theme as made', Fonts.display(44, color: Palette.ink));
+    candyCard(canvas, rr, face: harmony.hudBtn, lip: harmony.hudBtnLip, radius: 60, depth: 8);
+    final t = cachedText(_style.customised ? 'Back to ${themeById(_style.base).name}' : 'Theme as made', Fonts.display(44, color: harmony.ink));
     t.paint(canvas, rr.center - Offset(t.width / 2, t.height / 2 + 4));
   }
 
   /// A white card; the chosen one gets a thick ink ring and a tick (shape, not colour).
   void _card(Canvas c, Rect r, bool on) {
-    candyCard(c, r, face: Palette.white, lip: on ? Palette.ink : Palette.cardLip, radius: 34, depth: on ? 10 : 8);
+    candyCard(c, r, face: harmony.card, lip: on ? harmony.ink : harmony.cardLip, radius: 34, depth: on ? 10 : 8);
     if (on) {
       c.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(31)), Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
-        ..color = Palette.ink);
+        ..color = harmony.ink);
       final o = Offset(r.right - 30, r.top + 30);
-      c.drawCircle(o, 22, Paint()..color = Palette.ink);
+      c.drawCircle(o, 22, Paint()..color = harmony.ink);
       c.save();
       c.translate(o.dx, o.dy);
       Icons2.check(c, 30, Palette.white);
@@ -190,21 +190,21 @@ class BoardStyleScene extends MenuScreen {
   }
 
   void _chip(Canvas c, Rect r, String text, bool on) {
-    candyCard(c, r, face: on ? Palette.ink : Palette.white, lip: on ? const Color(0xFF0E1430) : Palette.cardLip, radius: r.height / 2, depth: 7);
-    final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : Palette.ink));
+    candyCard(c, r, face: on ? harmony.ink : harmony.card, lip: on ? Color.lerp(harmony.ink, const Color(0xFF000000), 0.45)! : harmony.cardLip, radius: r.height / 2, depth: 7);
+    final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : harmony.ink));
     t.paint(c, r.center - Offset(t.width / 2, t.height / 2 + 3));
   }
 
   void _swatchDot(Canvas c, Offset o, Color col, bool on) {
     c.drawCircle(o.translate(0, 6), 44, Paint()..color = const Color(0x33000000));
-    if (on) c.drawCircle(o, 52, Paint()..color = Palette.ink);
+    if (on) c.drawCircle(o, 52, Paint()..color = harmony.ink);
     c.drawCircle(o, 44, Paint()..color = Palette.white);
     c.drawCircle(o, 38, Paint()..color = col);
     if (on) {
       final light = col.computeLuminance() > 0.45;
       c.save();
       c.translate(o.dx, o.dy);
-      Icons2.check(c, 40, light ? Palette.ink : Palette.white);
+      Icons2.check(c, 40, light ? harmony.ink : Palette.white);
       c.restore();
     }
   }
@@ -252,7 +252,7 @@ class BoardStyleScene extends MenuScreen {
       }
     }
     for (var i = 0; i < TubeLook.values.length; i++) {
-      if (_look(i).inflate(8).contains(p)) {
+      if (_look(i).inflate(18).contains(p)) {
         _style.look = TubeLook.values[i];
         _style.glow = null; // the texture brings its natural glow
         return _changed();
@@ -261,23 +261,24 @@ class BoardStyleScene extends MenuScreen {
     for (var row = 0; row < _rows.length; row++) {
       final sw = kThemeSwatches[_rows[row]]!;
       for (var i = 0; i < sw.length; i++) {
-        if ((p - _swatch(row, i)).distance < 56) {
+        // G-5: the whole cell is the target (~40 x 47 dp on a small phone), not just the dot
+        if (Rect.fromCenter(center: _swatch(row, i), width: 122, height: 140).contains(p)) {
           _setRow(_rows[row], sw[i]);
           return _changed();
         }
       }
     }
     for (var i = 0; i < Scenery.values.length; i++) {
-      if (_scene(i).inflate(8).contains(p)) {
+      if (_scene(i).inflate(18).contains(p)) {
         _style.scenery = Scenery.values[i];
         return _changed();
       }
     }
-    if (_glowChip.inflate(8).contains(p)) {
+    if (_glowChip.inflate(18).contains(p)) {
       _style.glow = !_theme.glow;
       return _changed();
     }
-    if (_reset.inflate(8).contains(p)) {
+    if (_reset.inflate(18).contains(p)) {
       _style.pick(_style.base);
       return _changed();
     }

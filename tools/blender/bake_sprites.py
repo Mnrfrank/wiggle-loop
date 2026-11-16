@@ -703,6 +703,529 @@ def bake_event_sunny():
     render('event_sunny')
 
 
+# ===== G-3b: THEMED BOARD OBJECTS =====
+# Every board look has its OWN objects, made of the look's material — not a
+# recolour: Glass = crystal and frosted glass with a mint glow, Clay = chunky
+# matte toy clay (soft pastels, cute eyes), Stone = carved speckled stone with
+# bronze and moss. Each set covers the den, flag, star, key, lock, portal, rest
+# pad, the three power-ups, the obstacles and the snake's bead (baked white,
+# tinted by the skin). Sprite names are '<set>_<candy name>'; the game falls
+# back to the candy sprite for anything a set lacks. Same cameras as the candy
+# pieces, so every object sits on its tile the same way.
+def glass_mat(name, tint='#ffffff', frost=0.06, emission=None, strength=0.0, trans=0.85):
+    m = mat(name, tint, rough=frost, coat=1.0, emission=emission, emit_strength=strength)
+    p = m.node_tree.nodes['Principled BSDF']
+    if 'Transmission Weight' in p.inputs:
+        p.inputs['Transmission Weight'].default_value = trans
+    p.inputs['IOR'].default_value = 1.45
+    return m
+
+
+def clay_mat(name, color):
+    m = mat(name, color, rough=0.82)
+    p = m.node_tree.nodes['Principled BSDF']
+    if 'Subsurface Weight' in p.inputs:
+        p.inputs['Subsurface Weight'].default_value = 0.12
+    return m
+
+
+def stone_mat(name, color, rough=0.85, metallic=0.0):
+    """The speckled terrazzo of the stone tubes, in a colour."""
+    m = neutral_mat('stone')
+    m.name = name
+    nt = m.node_tree
+    p = nt.nodes['Principled BSDF']
+    p.inputs['Roughness'].default_value = rough
+    p.inputs['Metallic'].default_value = metallic
+    src = p.inputs['Base Color'].links[0].from_socket
+    mul = nt.nodes.new('ShaderNodeMix')
+    mul.data_type = 'RGBA'
+    mul.blend_type = 'MULTIPLY'
+    mul.inputs['Factor'].default_value = 1.0
+    nt.links.new(src, mul.inputs['A'])
+    mul.inputs['B'].default_value = hexcol(color)
+    nt.links.new(mul.outputs['Result'], p.inputs['Base Color'])
+    return m
+
+
+def sphere(r, loc, material, scale=(1, 1, 1), seg=48):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, segments=seg, ring_count=seg // 2)
+    o = smooth(bpy.context.active_object)
+    o.scale = scale
+    o.data.materials.append(material)
+    return o
+
+
+def torus(R, r, loc, material, scale=(1, 1, 1), rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, location=loc, major_segments=64, minor_segments=24)
+    o = smooth(bpy.context.active_object)
+    o.scale = scale
+    o.rotation_euler = rot
+    o.data.materials.append(material)
+    return o
+
+
+def cyl(r, depth, loc, material, bevel=0.0, verts=48, scale=(1, 1, 1)):
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=depth, location=loc, vertices=verts)
+    o = smooth(bpy.context.active_object, bevel=bevel, segments=5)
+    o.scale = scale
+    o.data.materials.append(material)
+    return o
+
+
+def pennant(material, top=0.62, bottom=0.34, tip=0.4, thick=0.02, x0=0.02):
+    me = bpy.data.meshes.new('cloth')
+    me.from_pydata([(x0, 0, top), (tip, 0.02, (top + bottom) / 2), (x0, 0, bottom)], [], [(0, 1, 2)])
+    cl = link(bpy.data.objects.new('cloth', me))
+    cl.modifiers.new('solid', 'SOLIDIFY').thickness = thick
+    cl.data.materials.append(material)
+    return cl
+
+
+def eyes(x, y, z, gap, r=0.045):
+    white, black = mat('eyew', '#ffffff', rough=0.3, coat=0.6), mat('eyeb', '#1d2333', rough=0.2, coat=1)
+    for sx in (-1, 1):
+        sphere(r, (x + sx * gap, y, z), white, scale=(1, 0.7, 1.15))
+        sphere(r * 0.55, (x + sx * gap, y - r * 0.55, z + r * 0.1), black)
+
+
+def key_shape(m, bow=0.11, bow_r=0.035, chunk=1.0):
+    torus(bow, bow_r * chunk, (-0.14, 0, 0.05), m)
+    box(0.3, 0.06 * chunk, 0.05 * chunk, 0.05, m, bevel=0.015 * chunk).location = (0.09, 0, 0.05)
+    box(0.05 * chunk, 0.1, 0.05 * chunk, 0.05, m, bevel=0.012 * chunk).location = (0.2, -0.06, 0.05)
+
+
+def hourglass_frame(cap, bulb, sand, post, cap_r=0.2, chunky=False):
+    bpy.context.scene.camera.data.ortho_scale = 1.35
+    bpy.context.scene.camera.location.z += 0.25
+    bpy.context.scene.camera.location.y += 0.2
+    for z in (0.03, 0.57):
+        cyl(cap_r, 0.07 if chunky else 0.05, (0, 0, z), cap, bevel=0.025 if chunky else 0.012)
+    for z, flip in ((0.17, False), (0.43, True)):
+        bpy.ops.mesh.primitive_cone_add(radius1=0.15, radius2=0.03, depth=0.26, location=(0, 0, z), vertices=48)
+        c = smooth(bpy.context.active_object)
+        if flip:
+            c.rotation_euler = (math.radians(180), 0, 0)
+        c.data.materials.append(bulb)
+    bpy.ops.mesh.primitive_cone_add(radius1=0.12, radius2=0.0, depth=0.12, location=(0, 0, 0.11), vertices=32)
+    smooth(bpy.context.active_object).data.materials.append(sand)
+    if post is not None:
+        for a in (0, 120, 240):
+            x, y = 0.17 * math.cos(math.radians(a)), 0.17 * math.sin(math.radians(a))
+            box(0.04 if chunky else 0.03, 0.04 if chunky else 0.03, 0.52, 0.3, post, bevel=0.012).location = (x, y, 0.3)
+
+
+# ---- Glass: crystal and frosted glass, a mint glow ----------------------------
+MINT, SMOKE = '#3ce0a8', '#2b3457'
+
+
+def glass_snake_ball():
+    reset(sun_tilt_deg=30, sun_strength=2.4, ambient=0.5, world_col='#ffffff')
+    sphere(0.42, (0, 0, 0.42), glass_mat('bead', '#ffffff', frost=0.02, trans=0.95))
+    # a deeper core inside a clear shell: tinted, the bead glows lighter at its rim
+    sphere(0.24, (0, 0, 0.42), mat('beadcore', '#9a9a9a', rough=0.25, coat=1.0))
+    render('glass_snake_ball')
+
+
+def glass_burrow():
+    reset(sun_tilt_deg=20, ambient=0.5)
+    shadow_catcher(0)
+    torus(0.25, 0.07, (0, 0, 0.04), glass_mat('ring', '#dce6ff', frost=0.25), scale=(1.15, 0.95, 0.6))
+    torus(0.2, 0.018, (0, 0, 0.06), mat('mint', MINT, rough=0.2, emission=MINT, emit_strength=1.5), scale=(1.15, 0.95, 1))
+    cyl(0.24, 0.01, (0, 0, 0.005), mat('hole', '#141a2e', rough=0.4, coat=1), scale=(1.15, 0.95, 1))
+    render('glass_burrow')
+
+
+def glass_flag():
+    reset(tilt_deg=40, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    cyl(0.018, 0.62, (0, 0, 0.31), glass_mat('rod', '#ffffff', frost=0.03))
+    sphere(0.055, (0, 0, 0.65), glass_mat('gem', MINT, frost=0.02, emission=MINT, strength=0.6))
+    pennant(glass_mat('pane', '#bff3e0', frost=0.3, trans=0.6), thick=0.025)
+    cyl(0.13, 0.04, (0, 0, 0.02), glass_mat('foot', '#dce6ff', frost=0.3), bevel=0.015)
+    render('glass_flag')
+
+
+def glass_star():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.4, ambient=0.5)
+    shadow_catcher(0)
+    o = star_mesh(0.35, 0.15, 0.24, glass_mat('citrine', '#ffe08a', frost=0.01, emission='#ffb300', strength=0.25, trans=0.75), 0.12)
+    o.modifiers.clear()  # crisp facets: a cut crystal, not a puffy candy
+    render('glass_star')
+
+
+def glass_key():
+    reset(tilt_deg=15, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    key_shape(glass_mat('gkey', '#bff3e0', frost=0.05, emission=MINT, strength=0.25, trans=0.7))
+    render('glass_key')
+
+
+def glass_lock():
+    reset(tilt_deg=45, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    box(0.4, 0.16, 0.32, 0.16, glass_mat('glock', '#dce6ff', frost=0.3, trans=0.7), bevel=0.05)
+    cyl(0.04, 0.17, (0, -0.075, 0.17), mat('slot', MINT, emission=MINT, emit_strength=1.2), scale=(1, 0.3, 1))
+    torus(0.12, 0.035, (0, 0, 0.34), mat('chrome', '#e6ebf5', rough=0.12, metallic=1.0), rot=(math.radians(90), 0, 0))
+    render('glass_lock')
+
+
+def glass_portal():
+    reset(sun_tilt_deg=10, ambient=0.5)
+    shadow_catcher(0)
+    for r, mr, z, c in ((0.34, 0.03, 0.03, '#b98cff'), (0.25, 0.025, 0.05, '#9be7ff'), (0.16, 0.02, 0.07, MINT)):
+        torus(r, mr, (0, 0, z), glass_mat('pr' + c, c, frost=0.05, emission=c, strength=0.9, trans=0.5))
+    cyl(0.11, 0.01, (0, 0, 0.01), mat('void', '#1a1440', emission='#6d4cff', emit_strength=0.5))
+    render('glass_portal')
+
+
+def glass_restpad():
+    reset(sun_tilt_deg=18, ambient=0.5)
+    shadow_catcher(0)
+    cyl(0.31, 0.05, (0, 0, 0.025), glass_mat('pad', '#ffe1ee', frost=0.35, trans=0.6), bevel=0.02)
+    torus(0.27, 0.014, (0, 0, 0.055), mat('padglow', '#ff9cc6', emission='#ff9cc6', emit_strength=1.2))
+    render('glass_restpad')
+
+
+def glass_pickup_apple():
+    reset(tilt_deg=28, sun_tilt_deg=30, sun_strength=2.4, ambient=0.5)
+    shadow_catcher(0)
+    o = sphere(0.26, (0, 0, 0.24), glass_mat('gapple', '#ff6b81', frost=0.03, trans=0.65), scale=(1.05, 1.05, 0.92))
+    for v in o.data.vertices:
+        if v.co.z > 0:
+            v.co.z -= 0.09 * math.exp(-(math.hypot(v.co.x, v.co.y) / 0.08) ** 2)
+    box(0.025, 0.025, 0.14, 0.5, glass_mat('gstem', '#e0fff3', frost=0.1), bevel=0.01).rotation_euler = (0, math.radians(12), 0)
+    leaf = sphere(0.1, (0.1, 0, 0.5), glass_mat('gleaf', MINT, frost=0.05, emission=MINT, strength=0.3, trans=0.6), scale=(1.1, 0.5, 0.15))
+    leaf.rotation_euler = (0, math.radians(-25), math.radians(15))
+    render('glass_pickup_apple')
+
+
+def glass_pickup_hourglass():
+    reset(tilt_deg=40, sun_tilt_deg=30, sun_strength=2.2, ambient=0.5)
+    shadow_catcher(0)
+    chrome = mat('hchrome', '#e6ebf5', rough=0.15, metallic=1.0)
+    hourglass_frame(chrome, glass_mat('hbulb', '#ffffff', frost=0.02, trans=0.9),
+                    mat('hsand', MINT, rough=0.5, emission=MINT, emit_strength=0.5), chrome)
+    render('glass_pickup_hourglass')
+
+
+def glass_pickup_bubble():
+    reset(tilt_deg=20, sun_tilt_deg=30, sun_strength=2.0, ambient=0.55)
+    shadow_catcher(0)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.25, location=(0, 0, 0.27))
+    gem = bpy.context.active_object  # a cut crystal orb: flat facets, not a soap film
+    gem.data.materials.append(glass_mat('orb', '#bfe9ff', frost=0.02, emission='#9be7ff', strength=0.3, trans=0.75))
+    sphere(0.12, (0, 0, 0.27), mat('orbcore', MINT, emission=MINT, emit_strength=1.0))
+    render('glass_pickup_bubble')
+
+
+def glass_rock():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    for i, (x, y, h, r, lean, c) in enumerate(((0, 0.02, 0.42, 0.09, 0, '#c7b8ff'), (-0.13, -0.02, 0.28, 0.07, -18, '#a8d8ff'),
+                                                (0.12, -0.04, 0.32, 0.075, 16, '#d6c8ff'), (0.03, -0.12, 0.2, 0.06, 8, '#bfe9ff'))):
+        x, y, h, r = x * 1.35, y * 1.35, h * 1.3, r * 1.35
+        bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=r, radius2=r * 0.25, depth=h, location=(x, y, h / 2))
+        o = bpy.context.active_object  # hexagonal crystal points
+        o.rotation_euler = (math.radians(lean * 0.5), math.radians(lean), i * 0.4)
+        o.data.materials.append(glass_mat(f'cr{i}', c, frost=0.08, trans=0.6, emission=c, strength=0.15))
+    render('glass_rock')
+
+
+def glass_critter():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    jelly = glass_mat('jelly', '#9be7ff', frost=0.12, trans=0.6)
+    sphere(0.3, (0, 0, 0.2), jelly, scale=(1.1, 0.9, 0.7))
+    sphere(0.13, (0, 0, 0.2), mat('jcore', MINT, emission=MINT, emit_strength=0.6))  # a glowing heart
+    eyes(0, -0.2, 0.3, 0.09, r=0.04)
+    render('glass_critter')
+
+
+def glass_signpost():
+    reset(tilt_deg=50, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    cyl(0.03, 0.36, (0, 0, 0.18), mat('spost', '#e6ebf5', rough=0.15, metallic=1.0))
+    box(0.56, 0.05, 0.26, 0.42, glass_mat('spane', '#dce6ff', frost=0.3, trans=0.7), bevel=0.03).location = (0, -0.04, 0.42)
+    box(0.4, 0.06, 0.03, 0.42, mat('sline', MINT, emission=MINT, emit_strength=1.0), bevel=0.01).location = (0, -0.07, 0.42)
+    render('glass_signpost')
+
+
+# ---- Clay: chunky matte toy clay, soft pastels, cute eyes ----------------------
+CREAM, PINK, BLUE, NAVY, BUTTER, SAGE = '#f1e9de', '#f2899f', '#4fa9e0', '#2f4e77', '#f2db8a', '#a9d39a'
+
+
+def clay_snake_ball():
+    reset(sun_tilt_deg=30, sun_strength=2.1, ambient=0.5, world_col='#ffffff')
+    sphere(0.42, (0, 0, 0.36), clay_mat('cball', '#ffffff'), scale=(1, 1, 0.86))  # soft, slightly squashed
+    render('clay_snake_ball')
+
+
+def clay_burrow():
+    reset(sun_tilt_deg=20, ambient=0.5)
+    shadow_catcher(0)
+    torus(0.24, 0.1, (0, 0, 0.05), clay_mat('crim', CREAM), scale=(1.15, 0.95, 0.65))
+    cyl(0.2, 0.01, (0, 0, 0.005), clay_mat('chole', NAVY), scale=(1.15, 0.95, 1))
+    for a in (40, 160, 280):  # three little clay pebbles on the rim
+        sphere(0.035, (0.31 * math.cos(math.radians(a)), 0.25 * math.sin(math.radians(a)), 0.1), clay_mat('cp' + str(a), [PINK, BLUE, BUTTER][a // 120]))
+    render('clay_burrow')
+
+
+def clay_flag():
+    reset(tilt_deg=40, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    cyl(0.035, 0.6, (0, 0, 0.32), clay_mat('cpole', CREAM), bevel=0.02)
+    sphere(0.07, (0, 0, 0.64), clay_mat('cknob', BUTTER))
+    pennant(clay_mat('ccloth', PINK), thick=0.05, x0=0.03)
+    sphere(0.15, (0, 0, 0.02), clay_mat('cbase', SAGE), scale=(1, 1, 0.4))
+    render('clay_flag')
+
+
+def clay_star():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.1, ambient=0.5)
+    shadow_catcher(0)
+    o = star_mesh(0.33, 0.17, 0.16, clay_mat('cstar', '#ffcf5a'), 0.13)
+    o.modifiers.clear()
+    smooth(o, bevel=0.06, segments=6)  # pillowy, hand-rolled
+    eyes(0, -0.11, 0.25, 0.075, r=0.045)
+    render('clay_star')
+
+
+def clay_key():
+    reset(tilt_deg=15, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    key_shape(clay_mat('ckey', '#ffcf5a'), chunk=1.6)
+    render('clay_key')
+
+
+def clay_lock():
+    reset(tilt_deg=45, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    box(0.42, 0.18, 0.32, 0.16, clay_mat('clock', PINK), bevel=0.09)
+    torus(0.12, 0.05, (0, 0, 0.34), clay_mat('cshack', CREAM), rot=(math.radians(90), 0, 0))
+    sphere(0.04, (0, -0.09, 0.17), clay_mat('chole2', NAVY), scale=(1, 0.5, 1.3))
+    render('clay_lock')
+
+
+def clay_portal():
+    reset(sun_tilt_deg=10, ambient=0.5)
+    shadow_catcher(0)
+    for r, mr, z, c in ((0.32, 0.055, 0.04, '#b9a3ef'), (0.21, 0.05, 0.08, '#9cc7ef'), (0.1, 0.045, 0.12, '#f2b8d0')):
+        torus(r, mr, (0, 0, z), clay_mat('cpr' + c, c), scale=(1, 1, 0.8))
+    render('clay_portal')
+
+
+def clay_restpad():
+    reset(sun_tilt_deg=18, ambient=0.5)
+    shadow_catcher(0)
+    o = box(0.62, 0.62, 0.12, 0.06, clay_mat('cushion', '#ffc3d6'), bevel=0.0)
+    smooth(o, subsurf=2)  # a soft cushion
+    sphere(0.04, (0, 0, 0.13), clay_mat('button', '#e96f8e'), scale=(1, 1, 0.5))
+    render('clay_restpad')
+
+
+def clay_pickup_apple():
+    reset(tilt_deg=28, sun_tilt_deg=30, sun_strength=2.1, ambient=0.5)
+    shadow_catcher(0)
+    o = sphere(0.26, (0, 0, 0.24), clay_mat('capple', '#f0606f'), scale=(1.08, 1.08, 0.9))
+    for v in o.data.vertices:
+        if v.co.z > 0:
+            v.co.z -= 0.08 * math.exp(-(math.hypot(v.co.x, v.co.y) / 0.09) ** 2)
+    box(0.045, 0.045, 0.12, 0.49, clay_mat('cstem', '#9a6a45'), bevel=0.02)
+    leaf = sphere(0.11, (0.12, 0, 0.49), clay_mat('cleaf', SAGE), scale=(1.1, 0.6, 0.3))
+    leaf.rotation_euler = (0, math.radians(-25), math.radians(15))
+    eyes(0, -0.24, 0.27, 0.07, r=0.035)
+    render('clay_pickup_apple')
+
+
+def clay_pickup_hourglass():
+    reset(tilt_deg=40, sun_tilt_deg=30, sun_strength=2.1, ambient=0.5)
+    shadow_catcher(0)
+    hourglass_frame(clay_mat('hcap', CREAM), clay_mat('hbulb', '#bfe0f5'), clay_mat('hsand', BUTTER), clay_mat('hpost', BLUE), cap_r=0.21, chunky=True)
+    render('clay_pickup_hourglass')
+
+
+def clay_pickup_bubble():
+    reset(tilt_deg=20, sun_tilt_deg=30, sun_strength=2.0, ambient=0.55)
+    shadow_catcher(0)
+    sphere(0.25, (0, 0, 0.26), clay_mat('cbub', '#a9dcf5'))
+    sphere(0.06, (-0.1, -0.17, 0.38), clay_mat('cbubhl', '#ffffff'), scale=(1.4, 0.6, 0.9))  # a pressed-on shine
+    sphere(0.03, (0.04, -0.23, 0.42), clay_mat('cbubhl2', '#ffffff'))
+    render('clay_pickup_bubble')
+
+
+def clay_rock():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    sphere(0.24, (0, 0.02, 0.1), clay_mat('peb1', '#9fb0c8'), scale=(1.25, 1.0, 0.5))
+    sphere(0.16, (0.03, 0.0, 0.26), clay_mat('peb2', '#c3cfdf'), scale=(1.2, 1.0, 0.55))
+    sphere(0.08, (0.0, 0.0, 0.36), clay_mat('peb3', SAGE), scale=(1.2, 1.0, 0.6))  # a stacked pebble tower
+    render('clay_rock')
+
+
+def clay_critter():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    body = clay_mat('ccrit', '#b6a6ee')
+    sphere(0.3, (0, 0, 0.2), body, scale=(1.1, 0.9, 0.72))
+    for sx in (-1, 1):
+        sphere(0.07, (sx * 0.18, 0.1, 0.38), body)
+        sphere(0.05, (sx * 0.2, -0.22, 0.2), clay_mat('cheek' + str(sx), '#f7a8bd'), scale=(1, 0.5, 0.7))
+    eyes(0, -0.22, 0.28, 0.08, r=0.045)
+    render('clay_critter')
+
+
+def clay_signpost():
+    reset(tilt_deg=50, sun_tilt_deg=30, ambient=0.5)
+    shadow_catcher(0)
+    box(0.09, 0.09, 0.36, 0.18, clay_mat('cspost', '#c98f62'), bevel=0.03)
+    box(0.58, 0.09, 0.28, 0.42, clay_mat('cspane', BUTTER), bevel=0.07).location = (0, -0.04, 0.42)
+    render('clay_signpost')
+
+
+# ---- Stone: carved speckled stone, bronze, moss --------------------------------
+SAND, SLATE, BRONZE, MOSS = '#dccbb4', '#8a929e', '#b0793a', '#7fa65a'
+
+
+def stone_snake_ball():
+    reset(sun_tilt_deg=30, sun_strength=2.0, ambient=0.5, world_col='#ffffff')
+    o = sphere(0.42, (0, 0, 0.34), neutral_mat('stone'), scale=(1, 0.94, 0.82))  # a polished pebble
+    o.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.45
+    render('stone_snake_ball')
+
+
+def stone_burrow():
+    reset(sun_tilt_deg=20, ambient=0.45)
+    shadow_catcher(0)
+    o = torus(0.25, 0.085, (0, 0, 0.04), stone_mat('srim', SLATE), scale=(1.15, 0.95, 0.65))
+    for i, v in enumerate(o.data.vertices):  # rough-hewn
+        v.co *= 1 + 0.05 * math.sin(i * 12.9898) * math.cos(i * 78.233)
+    cyl(0.23, 0.01, (0, 0, 0.005), mat('shole', '#1f1a16', rough=1.0), scale=(1.15, 0.95, 1))
+    sphere(0.09, (-0.2, 0.18, 0.09), mat('smoss', MOSS, rough=0.95), scale=(1.4, 0.8, 0.35))
+    render('stone_burrow')
+
+
+def stone_flag():
+    reset(tilt_deg=40, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    for i, (r, z) in enumerate(((0.15, 0.03), (0.11, 0.08), (0.075, 0.125))):  # a little cairn
+        cyl(r, 0.05, (0.01 * i, 0, z), stone_mat(f'cairn{i}', [SLATE, SAND, SLATE][i]), bevel=0.02, verts=12, scale=(1.1, 0.95, 1))
+    box(0.035, 0.035, 0.52, 0.4, mat('swood', '#7a5a3c', rough=0.75), bevel=0.01)
+    pennant(mat('sbanner', '#d9873b', rough=0.7), top=0.66, bottom=0.42, tip=0.38, thick=0.015)
+    render('stone_flag')
+
+
+def stone_star():
+    reset(tilt_deg=18, sun_tilt_deg=28, sun_strength=2.3, ambient=0.45)
+    shadow_catcher(0)
+    star_mesh(0.34, 0.16, 0.12, stone_mat('sstar', '#e8b64a', rough=0.35, metallic=0.55), 0.12)  # gold-flecked stone
+    render('stone_star')
+
+
+def stone_key():
+    reset(tilt_deg=15, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    key_shape(mat('bronze', BRONZE, rough=0.35, metallic=0.85), chunk=1.25)
+    render('stone_key')
+
+
+def stone_lock():
+    reset(tilt_deg=45, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    box(0.42, 0.18, 0.32, 0.16, stone_mat('sblock', SAND), bevel=0.035)
+    torus(0.12, 0.04, (0, 0, 0.34), mat('sbronze', BRONZE, rough=0.35, metallic=0.85), rot=(math.radians(90), 0, 0))
+    plate = cyl(0.05, 0.03, (0, -0.095, 0.18), mat('splate', BRONZE, rough=0.35, metallic=0.85))  # bronze keyhole plate
+    plate.rotation_euler = (math.radians(90), 0, 0)
+    render('stone_lock')
+
+
+def stone_portal():
+    reset(sun_tilt_deg=10, ambient=0.45)
+    shadow_catcher(0)
+    torus(0.31, 0.065, (0, 0, 0.04), stone_mat('sring', SLATE), scale=(1, 1, 0.7))
+    torus(0.22, 0.016, (0, 0, 0.06), mat('rune', '#b98cff', emission='#a35cf0', emit_strength=1.6))
+    cyl(0.2, 0.01, (0, 0, 0.01), mat('swirl', '#2a1d4a', emission='#5b3bb5', emit_strength=0.5))
+    for a in range(0, 360, 45):  # carved notches
+        box(0.03, 0.06, 0.03, 0.08, stone_mat('notch' + str(a), SAND), bevel=0.008).location = (0.31 * math.cos(math.radians(a)), 0.31 * math.sin(math.radians(a)), 0.08)
+    render('stone_portal')
+
+
+def stone_restpad():
+    reset(sun_tilt_deg=18, ambient=0.45)
+    shadow_catcher(0)
+    o = cyl(0.3, 0.06, (0, 0, 0.03), stone_mat('step', SAND), bevel=0.025, verts=14)
+    for i, v in enumerate(o.data.vertices):
+        v.co.x *= 1 + 0.04 * math.sin(i * 3.1)
+    for a in (30, 150, 250):
+        sphere(0.05, (0.29 * math.cos(math.radians(a)), 0.29 * math.sin(math.radians(a)), 0.05), mat('smoss2', MOSS, rough=0.95), scale=(1.5, 1, 0.5))
+    render('stone_restpad')
+
+
+def stone_pickup_apple():
+    reset(tilt_deg=28, sun_tilt_deg=30, sun_strength=2.3, ambient=0.45)
+    shadow_catcher(0)
+    o = sphere(0.26, (0, 0, 0.24), stone_mat('jasper', '#c8463f', rough=0.3), scale=(1.05, 1.05, 0.92))  # polished red jasper
+    for v in o.data.vertices:
+        if v.co.z > 0:
+            v.co.z -= 0.09 * math.exp(-(math.hypot(v.co.x, v.co.y) / 0.08) ** 2)
+    box(0.03, 0.03, 0.14, 0.5, mat('sstem', BRONZE, rough=0.35, metallic=0.85), bevel=0.01).rotation_euler = (0, math.radians(12), 0)
+    leaf = sphere(0.1, (0.1, 0, 0.5), stone_mat('jade', '#5fa37a', rough=0.3), scale=(1.1, 0.5, 0.18))
+    leaf.rotation_euler = (0, math.radians(-25), math.radians(15))
+    render('stone_pickup_apple')
+
+
+def stone_pickup_hourglass():
+    reset(tilt_deg=40, sun_tilt_deg=30, sun_strength=2.2, ambient=0.45)
+    shadow_catcher(0)
+    hourglass_frame(stone_mat('scap', SLATE), glass_mat('sbulb', '#fff7e6', frost=0.04, trans=0.85),
+                    mat('ssand', '#e8c27a', rough=0.6), mat('sbpost', BRONZE, rough=0.35, metallic=0.85), chunky=True)
+    render('stone_pickup_hourglass')
+
+
+def stone_pickup_bubble():
+    reset(tilt_deg=20, sun_tilt_deg=30, sun_strength=2.0, ambient=0.5)
+    shadow_catcher(0)
+    sphere(0.25, (0, 0, 0.26), stone_mat('moonstone', '#dfe9f5', rough=0.15))  # a polished moonstone
+    sphere(0.255, (0, 0, 0.26), mat('sheen', '#9be7ff', rough=0.1, emission='#9be7ff', emit_strength=0.25)).data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = 0.18
+    render('stone_pickup_bubble')
+
+
+def stone_rock():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    for i, (x, h, w) in enumerate(((-0.17, 0.46, 0.15), (0.03, 0.58, 0.17), (0.21, 0.36, 0.14))):  # standing stones
+        o = box(w, w * 0.8, h, h / 2, stone_mat(f'menhir{i}', [SLATE, SAND, SLATE][i]), bevel=0.04)
+        o.location = (x, 0.02 * i, h / 2)
+        o.rotation_euler = (0, math.radians((i - 1) * 6), 0)
+    sphere(0.08, (0.08, -0.06, 0.03), mat('smoss3', MOSS, rough=0.95), scale=(1.6, 1, 0.35))
+    render('stone_rock')
+
+
+def stone_critter():
+    reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    sphere(0.28, (0, 0.02, 0.17), stone_mat('shell', SLATE), scale=(1.15, 0.95, 0.62))  # a stone tortoise
+    sphere(0.18, (0, 0.04, 0.3), mat('smoss4', MOSS, rough=0.95), scale=(1.1, 0.9, 0.35))
+    sphere(0.1, (0, -0.27, 0.15), stone_mat('shead', SAND), scale=(1, 0.9, 0.85))
+    eyes(0, -0.35, 0.18, 0.045, r=0.025)
+    render('stone_critter')
+
+
+def stone_signpost():
+    reset(tilt_deg=50, sun_tilt_deg=30, ambient=0.45)
+    shadow_catcher(0)
+    box(0.24, 0.2, 0.08, 0.04, stone_mat('sbase', SLATE), bevel=0.02)
+    box(0.5, 0.1, 0.36, 0.3, stone_mat('stablet', SAND), bevel=0.05).location = (0, 0, 0.3)
+    for k in (-1, 1):
+        box(0.3, 0.02, 0.02, 0.3, mat('sgroove', '#7a6a58', rough=0.9), bevel=0.005).location = (0, -0.055, 0.3 + k * 0.06)
+    render('stone_signpost')
+
+
+THEMED_OBJECTS = ('snake_ball', 'burrow', 'flag', 'star', 'key', 'lock', 'portal', 'restpad',
+                  'pickup_apple', 'pickup_hourglass', 'pickup_bubble', 'rock', 'critter', 'signpost')
+THEMED = {f'{k}_{o}': globals()[f'{k}_{o}'] for k in ('glass', 'clay', 'stone') for o in THEMED_OBJECTS}
+
+
 SPRITES = {
     **{f'track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in TRACK_SHAPES for v in ('off', 'lit')},
     **{f'tube_{s}_{k}': (lambda s=s, k=k: bake_tube(s, k)) for s in TRACK_SHAPES for k in ('matte', 'stone', 'gloss')},
@@ -733,6 +1256,7 @@ SPRITES = {
     'event_snow': bake_event_snow,
     'event_blossom': bake_event_blossom,
     'event_sunny': bake_event_sunny,
+    **THEMED,
 }
 
 

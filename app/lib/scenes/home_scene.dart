@@ -77,17 +77,15 @@ class HomeScene extends Screen {
           rect: const Rect.fromLTWH(918, 96, 120, 116),
           label: '',
           icon: Icons2.gear,
-          face: Palette.hudBtn,
-          lip: Palette.hudBtnLip,
-          textColor: Palette.ink,
+          tone: Tone.key,
           onTap: game.showSettings),
     ];
     daily = DailyPanel(game);
     if (openDaily) daily.show();
     events = EventPanel(game);
     if (openEvent) events.show();
-    _logo = textPainter('Wiggle Loop', Fonts.display(76, color: Palette.ink));
-    _stars = textPainter('${p.totalStars}', Fonts.display(52, color: Palette.ink));
+    _logo = textPainter('Wiggle Loop', Fonts.display(76, color: harmony.ink));
+    _stars = textPainter('${p.totalStars}', Fonts.display(52, color: harmony.ink));
     addAll([Backdrop(), PaintLayer(_paint)]);
   }
 
@@ -98,9 +96,7 @@ class HomeScene extends Screen {
           label: label,
           icon: icon,
           fontSize: 44,
-          face: Palette.hudBtn,
-          lip: Palette.hudBtnLip,
-          textColor: Palette.ink,
+          tone: Tone.key,
           onTap: go);
 
   double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
@@ -119,6 +115,7 @@ class HomeScene extends Screen {
         if (b.hit(p) && _btnPointer == null) {
           _pressed = b..down = true;
           _btnPointer = pointer;
+          game.keyDown();
           return;
         }
       }
@@ -129,17 +126,20 @@ class HomeScene extends Screen {
     if (daily.hitBadge(p) && _btnPointer == null) {
       _badgeDown = true;
       _btnPointer = pointer;
+      game.keyDown();
       return;
     }
     if (events.hitBadge(p) && _btnPointer == null) {
       _eventDown = true;
       _btnPointer = pointer;
+      game.keyDown();
       return;
     }
     for (final b in _active) {
       if (b.hit(p) && _btnPointer == null) {
         _pressed = b..down = true;
         _btnPointer = pointer;
+        game.keyDown();
         return;
       }
     }
@@ -283,9 +283,9 @@ class HomeScene extends Screen {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..color = c;
-    canvas.drawPath(path.shift(const Offset(0, 12)), st(78, Palette.roadLip));
-    canvas.drawPath(path, st(78, Palette.road));
-    canvas.drawPath(path, st(8, Palette.roadLip.withValues(alpha: 0.6)));
+    canvas.drawPath(path.shift(const Offset(0, 12)), st(78, harmony.roadLip));
+    canvas.drawPath(path, st(78, harmony.road));
+    canvas.drawPath(path, st(8, harmony.roadLip.withValues(alpha: 0.6)));
   }
 
   void _header(Canvas canvas, int c, double y) {
@@ -303,10 +303,10 @@ class HomeScene extends Screen {
     final (t1, t2, t3) = _headers.putIfAbsent(c, () {
       final done = p.chapterDone(c);
       return (
-        textPainter('Chapter ${c + 1} · ${spec.painting}', Fonts.display(54, color: Palette.ink)),
+        textPainter('Chapter ${c + 1} · ${spec.painting}', Fonts.display(54, color: harmony.ink)),
         textPainter(open ? '$done/25 painted   ·   ${p.chapterStars(c)}/75 stars' : 'Finish chapter $c to unlock',
-            Fonts.body(36, color: Palette.inkSoft)),
-        textPainter('${spec.grid}×${spec.grid} · ${spec.speed}s per tile', Fonts.body(32, color: Palette.inkSoft)),
+            Fonts.body(36, color: harmony.inkSoft)),
+        textPainter('${spec.grid}×${spec.grid} · ${spec.speed}s per tile', Fonts.body(32, color: harmony.inkSoft)),
       );
     });
     t1.paint(canvas, Offset(r.left + 200, r.top + 26));
@@ -315,7 +315,7 @@ class HomeScene extends Screen {
     if (!open) {
       canvas.save();
       canvas.translate(r.right - 70, r.center.dy);
-      Icons2.lock(canvas, 70, Palette.nodeLockedLip);
+      Icons2.lock(canvas, 70, harmony.nodeLockedLip);
       canvas.restore();
     } else if (p.trophies.contains(c) && game.sprites != null) {
       // F-13: the chapter's boss trophy
@@ -331,14 +331,14 @@ class HomeScene extends Screen {
     final done = p.isDone(i);
     final r = current ? 74 + math.sin(_t * 4) * 4 : 62.0;
     if (current) {
-      canvas.drawCircle(o, r + 26 + math.sin(_t * 4) * 6, Paint()..color = Palette.play.withValues(alpha: 0.22));
-      candyCircle(canvas, o, r, Palette.play, Palette.playLip);
+      canvas.drawCircle(o, r + 26 + math.sin(_t * 4) * 6, Paint()..color = harmony.play.withValues(alpha: 0.22));
+      candyCircle(canvas, o, r, harmony.play, harmony.playLip);
     } else if (done) {
-      candyCircle(canvas, o, r, Palette.nodeDone, Palette.nodeDoneLip);
+      candyCircle(canvas, o, r, harmony.nodeDone, harmony.nodeDoneLip);
     } else if (p.isUnlocked(i)) {
-      candyCircle(canvas, o, r, Palette.node, Palette.cardLip);
+      candyCircle(canvas, o, r, harmony.node, harmony.cardLip);
     } else {
-      candyCircle(canvas, o, r, Palette.nodeLocked, Palette.nodeLockedLip);
+      candyCircle(canvas, o, r, harmony.nodeLocked, harmony.nodeLockedLip);
     }
     if (!p.isUnlocked(i)) {
       canvas.save();
@@ -351,7 +351,7 @@ class HomeScene extends Screen {
         canvas.drawPath(starPath(34).shift(o), Paint()..color = done || current ? Palette.white : Palette.star);
       } else {
         final n = _numbers.putIfAbsent(
-            i, () => textPainter('${i + 1}', Fonts.display(50, color: done || current ? Palette.white : Palette.ink)));
+            i, () => textPainter('${i + 1}', Fonts.display(50, color: done || current ? Palette.white : harmony.ink)));
         n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
       }
     }
@@ -364,7 +364,7 @@ class HomeScene extends Screen {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3.5
           ..strokeJoin = StrokeJoin.round
-          ..color = Palette.ink.withValues(alpha: k < s ? 0.85 : 0.3));
+          ..color = harmony.ink.withValues(alpha: k < s ? 0.85 : 0.3));
       }
     }
     if (i % kLevelsPerChapter == kLevelsPerChapter - 1 && p.trophies.contains(i ~/ kLevelsPerChapter) && game.sprites != null) {
@@ -386,7 +386,7 @@ class HomeScene extends Screen {
       }
       for (final s in [-1.0, 1.0]) {
         canvas.drawCircle(head.translate(s * 18, -4), 13, Paint()..color = Palette.white);
-        canvas.drawCircle(head.translate(s * 18, -2), 7, Paint()..color = Palette.ink);
+        canvas.drawCircle(head.translate(s * 18, -2), 7, Paint()..color = harmony.ink);
       }
     }
   }
@@ -406,7 +406,7 @@ class HomeScene extends Screen {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4
       ..strokeJoin = StrokeJoin.round
-      ..color = Palette.ink);
+      ..color = harmony.ink);
     _stars.paint(canvas, Offset(150, 152 - _stars.height / 2));
     _logo.paint(canvas, Offset(600 - _logo.width / 2, 152 - _logo.height / 2));
     for (final b in _buttons) {

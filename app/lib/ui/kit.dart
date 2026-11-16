@@ -9,6 +9,7 @@ import 'package:flame/components.dart';
 
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
+import 'harmony.dart';
 import 'theme.dart';
 
 /// Draws with a callback at a given priority (children render after their
@@ -156,7 +157,9 @@ class Scroller {
 }
 
 // ---- candy shapes -------------------------------------------------------------
-void candyCard(Canvas c, Rect r, {Color face = Palette.card, Color lip = Palette.cardLip, double radius = 40, double depth = 12}) {
+void candyCard(Canvas c, Rect r, {Color? face, Color? lip, double radius = 40, double depth = 12}) {
+  face ??= harmony.card; // G-2: cards follow the board
+  lip ??= harmony.cardLip;
   final rr = RRect.fromRectAndRadius(r, Radius.circular(radius));
   c.drawRRect(rr.shift(Offset(0, depth)), Paint()..color = lip);
   c.drawRRect(rr, Paint()..color = face);

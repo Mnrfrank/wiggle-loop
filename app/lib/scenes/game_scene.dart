@@ -20,6 +20,7 @@ import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
+import '../meta/feel.dart';
 import '../meta/skins.dart';
 import '../meta/medals.dart';
 import '../meta/rival.dart';
@@ -194,14 +195,13 @@ class GameScene extends Screen {
           rect: const Rect.fromLTWH(560, 1790, 420, 124),
           label: daily || (event != null && eventLevel == kEventLevels - 1) ? 'DONE' : 'NEXT',
           fontSize: 70,
-          face: Palette.next,
-          lip: Palette.nextLip,
+          tone: Tone.next,
           onTap: _next)
         ..visible = false,
       CandyButton(id: 'retry', rect: const Rect.fromLTWH(100, 1790, 420, 124), label: 'RETRY', fontSize: 70, onTap: () => _load(index))
         ..visible = false,
       CandyButton(id: 'rescue', rect: const Rect.fromLTWH(560, 1790, 420, 124), label: 'RESCUE', fontSize: 60, icon: Icons2.video,
-          face: Palette.next, lip: Palette.nextLip, onTap: _rescue)
+          tone: Tone.next, onTap: _rescue)
         ..visible = false,
       CandyButton(id: 'skipad', rect: const Rect.fromLTWH(770, 1600, 220, 84), label: 'SKIP', fontSize: 40, icon: Icons2.video,
           look: ButtonLook.soloKey, onTap: _skip)
@@ -239,6 +239,7 @@ class GameScene extends Screen {
             b.on = get();
             game.applySettings();
             game.saveProgress();
+            game.switchFeedback(get()); // after applying: turning sound off is silent
           })
         ..on = get();
       return b;
@@ -247,7 +248,7 @@ class GameScene extends Screen {
     final pr = game.progress;
     _pauseButtons = [
       CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 770, 500, 150), label: 'RESUME', fontSize: 72,
-          face: Palette.next, lip: Palette.nextLip, onTap: () => paused = false),
+          tone: Tone.next, onTap: () => paused = false),
       CandyButton(id: 'prestart', rect: const Rect.fromLTWH(290, 962, 500, 116), label: 'Restart', fontSize: 56,
           look: ButtonLook.key, onTap: () => _load(index)),
       CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1104, 500, 116), label: zen ? 'Zen page' : 'Level map', fontSize: 56,
@@ -257,11 +258,11 @@ class GameScene extends Screen {
       toggle('thaptic', 2, 'Vibration', Icons2.vibrate, () => pr.haptics, (v) => pr.haptics = v),
     ];
     _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
-        fontSize: 70, face: Palette.next, lip: Palette.nextLip, onTap: _afterCelebration);
+        fontSize: 70, tone: Tone.next, onTap: _afterCelebration);
     _hud = _Hud(this);
     // focus mode dims the scenery behind the board (it fades with the camera)
     final dim = PaintLayer((c) {
-      if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = Palette.ink.withValues(alpha: 0.28 * cam.blend));
+      if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = harmony.ink.withValues(alpha: 0.28 * cam.blend));
     }, priority: 0);
     backLayers = [zen ? PaperBackdrop() : Backdrop(), dim, view];
     addAll([...backLayers, _hud]);
@@ -617,6 +618,7 @@ class GameScene extends Screen {
 
   void _hint() {
     void use() {
+      final before = board.connected.length, solvedBefore = board.solved;
       final t = _fixNext();
       if (t == null) {
         _toast('Nothing to fix — the route ahead is right!');
@@ -625,7 +627,7 @@ class GameScene extends Screen {
       game.progress.hints--;
       game.saveProgress();
       view.callout(t, 'Hint!');
-      game.audio.click();
+      _rotationFeel(t, 1, before, solvedBefore, true);
     }
 
     if (game.progress.hints > 0) {
@@ -683,6 +685,7 @@ class GameScene extends Screen {
       if (b.hit(p) && _buttonPointer == null) {
         _pressedButton = b..down = true;
         _buttonPointer = pointer;
+        game.keyDown();
         return;
       }
     }
@@ -783,13 +786,13 @@ class GameScene extends Screen {
   void _rotate(Tile t, int turns) {
     if (paused || run.phase == RunPhase.escaped || run.phase == RunPhase.failed) return;
     if (zen && (board.solved || run.phase != RunPhase.build)) return; // zen: the closed route rests
+    final before = board.connected.length, solvedBefore = board.solved;
     final (r, fresh) = board.rotate(t, turns, view.nowMs, view.renderTurns(t));
     if (r != RotateResult.rotated) {
-      game.haptic(HapticFeedback.heavyImpact);
+      game.feel(Feel.refused); // a dull thud: it will not turn
       return;
     }
-    game.haptic(HapticFeedback.selectionClick);
-    game.audio.tick();
+    _rotationFeel(t, turns, before, solvedBefore, fresh.isNotEmpty);
     view.ripple(t);
     if (view.coachTile != null) {
       view.coachTile = null;
@@ -797,13 +800,21 @@ class GameScene extends Screen {
       game.saveProgress();
     }
     if (fresh.isNotEmpty) {
-      game.haptic(HapticFeedback.lightImpact);
-      game.audio.click(); // every new edge match clicks (plan §2)
       view.onFreshJoints(fresh);
       _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
       _lastJointAt = view.nowMs;
       if (_combo >= 3) view.callout(t, _comboWords[math.min(_combo - 3, _comboWords.length - 1)]);
     }
+  }
+
+  /// G-4: the piece's own click, then (on the snap) what the turn did to the
+  /// route: a chime that climbs with the den's route, a chord when it reaches
+  /// the exit, a wooden clack for loose joints (every new match sounds, plan §2).
+  void _rotationFeel(Tile t, int turns, int before, bool solvedBefore, bool fresh) {
+    game.audio.play(Feel.rotateSound(t.type, turns));
+    game.haptic(HapticFeedback.selectionClick);
+    game.feel(Feel.afterRotate(
+        before: before, after: board.connected.length, fresh: fresh, solvedBefore: solvedBefore, solvedAfter: board.solved));
   }
 
   @override
@@ -845,6 +856,9 @@ class GameScene extends Screen {
   }
 
   List<CandyButton> get buttons => [..._buttons, ..._focusButtons];
+
+  /// Every button of this screen, sheets included (play-test drivers find one by id).
+  List<CandyButton> get allButtons => [..._buttons, ..._focusButtons, ..._pauseButtons, _celebrateButton];
 }
 
 /// Titles, hints, star slots, banners, the pause menu and the celebration.
@@ -870,12 +884,12 @@ class _Hud extends Component {
   }
   final Paint _topShade = Paint()
     ..shader = Gradient.linear(const Offset(0, 40), const Offset(0, 330),
-        [Palette.ink.withValues(alpha: 0.42), Palette.ink.withValues(alpha: 0)]);
+        [harmony.ink.withValues(alpha: 0.42), harmony.ink.withValues(alpha: 0)]);
 
   void relayout() {
     final l = scene.level;
     final finale = l.meta?.picture ?? false;
-    final ink = scene.zen ? Palette.zenInk : Palette.ink;
+    final ink = scene.zen ? Palette.zenInk : harmony.ink;
     final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
     final ev = scene.event;
     _title = textPainter(
@@ -1054,7 +1068,7 @@ class _Hud extends Component {
           }
           final ns = s.result?.newSkin ?? s.eventSkinWon;
           if (ns != null) {
-            _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Palette.ink, weight: 900));
+            _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: harmony.ink, weight: 900));
             final r = Rect.fromCenter(center: const Offset(540, 470), width: _skinToast!.width + 90, height: 96);
             candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
             _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
@@ -1063,10 +1077,10 @@ class _Hud extends Component {
           if (rb != null) {
             // F-13: the boss race result, under the skin toast if both show
             _rivalLine ??= textPainter(rb ? 'You beat the $kRivalName! Trophy won' : 'The $kRivalName won the race — try again!',
-                Fonts.body(40, color: Palette.ink, weight: 900));
+                Fonts.body(40, color: harmony.ink, weight: 900));
             final w = _rivalLine!.width + (rb ? 190 : 90);
             final r = Rect.fromCenter(center: const Offset(540, 1470), width: w, height: 104); // above the win card
-            candyCard(canvas, r, face: rb ? Palette.star : Palette.hudBtn, lip: rb ? Palette.starLip : Palette.hudBtnLip, radius: 52, depth: 8);
+            candyCard(canvas, r, face: rb ? Palette.star : harmony.hudBtn, lip: rb ? Palette.starLip : harmony.hudBtnLip, radius: 52, depth: 8);
             final sp = game.sprites;
             if (rb && sp != null) sp.draw(canvas, 'trophy', Offset(r.left + 70, r.center.dy - 6), 130);
             _rivalLine!.paint(canvas, Offset(r.right - 45 - _rivalLine!.width, r.center.dy - _rivalLine!.height / 2));
@@ -1086,7 +1100,7 @@ class _Hud extends Component {
       if (b.id == 'hint' && b.visible) {
         // hint count badge (a video badge when out of hints)
         final o = Offset(b.rect.center.dx + 46, b.rect.top + 12);
-        canvas.drawCircle(o, 26, Paint()..color = Palette.play);
+        canvas.drawCircle(o, 26, Paint()..color = harmony.play);
         final h = game.progress.hints;
         if (h > 0) {
           final tp = cachedText('$h', Fonts.body(30, color: Palette.white, weight: 900));
@@ -1105,7 +1119,7 @@ class _Hud extends Component {
       final tp = cachedText('${(s.cam.zoom * 100).round()}%', Fonts.display(40, color: Palette.white));
       final a = za < 800 ? 1.0 : 1 - (za - 800) / 300;
       final r = Rect.fromCenter(center: const Offset(867, 1740), width: tp.width + 56, height: 70);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(35)), Paint()..color = Palette.ink.withValues(alpha: 0.85 * a));
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(35)), Paint()..color = harmony.ink.withValues(alpha: 0.85 * a));
       if (a > 0.5) tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
     // F-15: the 3-star stamp thumps in over the board, then fades
@@ -1130,8 +1144,10 @@ class _Hud extends Component {
       final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
       // a glass pill between the chips and the board (it grows upward if it wraps)
       final h = tp.height + 36;
-      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, 522 - h, tp.width + 70, h);
-      glassRect(canvas, r, radius: math.min(h / 2, 46), lift: 8, color: const Color(0xE6161B2E));
+      // G-5: in focus mode the zoomed board rises higher: keep the pill above it
+      final bottom = math.max(300.0, math.min(522.0, s.view.position.y - 14));
+      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, bottom - h, tp.width + 70, h);
+      glassRect(canvas, r, radius: math.min(h / 2, 46), lift: 8, color: harmony.smoke.withValues(alpha: 0.9));
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
     final vis = game.visibleDesign;
@@ -1209,12 +1225,12 @@ class _Hud extends Component {
     for (var i = 0; i < kEventLevels; i++) {
       final on = game.progress.eventBest.containsKey(eventKey(e, s.eventSeason, i));
       final o = Offset(-218 + i * 34.0, 70);
-      c.drawCircle(o, 12, Paint()..color = on ? Palette.next : Palette.nodeLocked);
+      c.drawCircle(o, 12, Paint()..color = on ? harmony.next : harmony.nodeLocked);
       if (i == s.eventLevel) {
         c.drawCircle(o, 16, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4
-          ..color = Palette.play);
+          ..color = harmony.play);
       }
     }
     _starRow(c, const Offset(250, -30), 38, s.run.starsCollected, age);
@@ -1232,7 +1248,7 @@ class _Hud extends Component {
     } else {
       candyCard(c, Rect.fromCenter(center: at, width: 150, height: 140), radius: 22, depth: 6);
     }
-    final dn = cachedText('${ds.date.day}', Fonts.display(64, color: Palette.ink));
+    final dn = cachedText('${ds.date.day}', Fonts.display(64, color: harmony.ink));
     dn.paint(c, at.translate(-dn.width / 2, -dn.height / 2 + 14));
     _dailyDone ??= textPainter('Daily done!', Fonts.display(70, color: Glass.text));
     _dailyDone!.paint(c, const Offset(-230, -90));

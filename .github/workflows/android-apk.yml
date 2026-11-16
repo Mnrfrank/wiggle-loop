@@ -104,9 +104,11 @@ jobs:
   # Real-device playtest: boots Android emulators (old + new System WebView),
   # installs the APK, drives the game through the WebView debugger with real
   # touch input, and publishes screenshots / recording / logs / summary to the
-  # "playtest-report" release.
+  # "playtest-report" release. Paused with the Flutter one to save Actions
+  # minutes: runs only when the repository variable RUN_EMULATOR is 'true'.
   playtest:
     needs: build
+    if: vars.RUN_EMULATOR == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:

@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
+import '../debug/game_loop.dart';
 import '../levels/chapters.dart' show kLevelCount, kLevelsPerChapter;
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
@@ -20,6 +21,7 @@ import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
+import '../meta/feel.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import '../meta/medals.dart';
@@ -30,6 +32,7 @@ import '../meta/skins.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
+import '../ui/harmony.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
@@ -86,7 +89,15 @@ class WiggleGame extends FlameGame {
   BoardTheme? _theme;
 
   /// The board's look right now (the player's style resolved on its theme).
-  BoardTheme get boardTheme => _theme ??= progress.board.resolve();
+  BoardTheme get boardTheme => _theme ??= _resolveTheme();
+
+  // G-2: the menus' palette is derived from the board each time its look changes
+  BoardTheme _resolveTheme() {
+    final t = progress.board.resolve();
+    harmony = Harmony.of(t);
+    sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
+    return t;
+  }
 
   /// Bumped whenever the look changes: baked board and backdrop layers re-bake.
   int themeVersion = 0;
@@ -94,6 +105,7 @@ class WiggleGame extends FlameGame {
   /// Call after changing [Progress.board]: redraws every board and saves.
   void boardStyleChanged({bool save = true}) {
     _theme = null;
+    boardTheme; // re-derives the menus' palette now
     themeVersion++;
     if (save) saveProgress();
   }
@@ -118,8 +130,9 @@ class WiggleGame extends FlameGame {
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
     sprites = await SpriteAtlas.load();
-    table = LevelTable(LevelTable.parsePaintings(
-        jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>));
+    table = LevelTable(
+      LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
+    );
     await _loadProgress();
     // audio loads in the background: preparing ~40 sound players takes seconds
     // on a slow phone and must never hold back the first screen
@@ -128,82 +141,120 @@ class WiggleGame extends FlameGame {
     iap.init(_grantSku);
     applySettings();
     showHome();
-    installBridge(() {
-      final g = gameScene;
-      return jsonEncode({
-        'scene': _scene?.id,
-        'totalStars': progress.totalStars,
-        'unlocked': progress.unlocked,
-        if (g != null) ...{
-          'level': g.index,
-          'grid': g.board.grid,
-          'focus': g.cam.on,
-          'zoom': g.cam.zoom,
-          'zen': g.zen,
-          'paused': g.paused,
-          'phase': g.run.phase.name,
-          'stars': g.run.starsCollected,
-          'dist': g.run.dist,
-          'bumped': g.run.bumped,
-          'solved': g.board.solved,
-          'buttons': [for (final b in g.buttons) if (b.visible) b.id],
-          if (g.daily) 'daily': g.dailyDay!,
-        },
-        'streak': progress.daily.streakOn(today()),
-        'hints': progress.hints,
-        if (_bridgePlan != null) 'plan': _bridgePlan,
-      });
-    }, (i) {
-      currentLevel = i;
-      startGame(i);
-    }, (cmd) {
-      // play-test driver commands (web build only): complete:N, home, gallery,
-      // zen, skins, settings, solve, zenplay:N, daily, day:N
-      final parts = cmd.split(':');
-      switch (parts[0]) {
-        case 'complete':
-          for (var i = 0; i < int.parse(parts[1]); i++) {
-            progress.complete(i, i % 5 == 0 ? 1 : i % 3 == 0 ? 2 : 3);
-            progress.recordRun(i, 20000 + i * 100, i % 4); // F-11: a spread of medals for screenshots
-          }
-        case 'home':
-          showHome();
-        case 'gallery':
-          showGallery();
-        case 'zen':
-          showZen();
-        case 'skins':
-          showSkins();
-        case 'settings':
-          showSettings();
-        case 'solve': // closes the route on the open level (driver shortcut)
-          gameScene?.board.applySolution();
-        case 'solve3': // the 3-star route instead (every star detour walked)
-          final g = gameScene;
-          if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
-        case 'zenplay':
-          startGame(int.parse(parts[1]), zen: true);
-        case 'daily': // F-10: today's daily puzzle
-          startDaily();
-        case 'event': // F-14: event level N (1-based) of the running event
-          startEvent(int.parse(parts[1]) - 1);
-        case 'focus': // P-8: toggle focus mode on the open level
-          gameScene?.toggleFocus();
-        case 'zoom': // zoom to N x the fitted board (focus mode)
-          gameScene?.zoomTo(double.parse(parts[1]));
-        case 'boardstyle':
-          showBoardStyle();
-        case 'theme': // G-3: pick a ready-made board theme (screenshots)
-          progress.board.pick(parts[1]);
-          boardStyleChanged();
-          gameScene?.view.refreshTheme();
-        case 'plan': // taps for an N-star route on the open level (real-tap driver)
-          _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
-        case 'day': // pin the calendar to day N (play-test driver)
-          final d = int.parse(parts[1]);
-          today = () => d;
-      }
+    installBridge(debugState, debugOpen, debugCommand);
+    // Firebase Test Lab: a TEST_LOOP launch plays itself, then closes
+    gameLoopScenario().then((n) {
+      if (n > 0) startGameLoop(n);
     });
+  }
+
+  // ---- play-test driver (web bridge + Firebase Test Lab game loop) ----------
+  /// The running Test Lab game loop, if this launch is one.
+  GameLoop? gameLoop;
+
+  /// The current screen's id ('home', 'game', 'gallery', ...).
+  String? get sceneId => _scene?.id;
+
+  /// Plays Test Lab scenario [n] (see lib/debug/game_loop.dart), then closes.
+  Future<void> startGameLoop(int n, {bool close = true}) async {
+    final l = gameLoop = GameLoop(this, n);
+    await l.run();
+    if (close) await l.finish();
+  }
+
+  /// The game state as JSON for play-test drivers.
+  String debugState() {
+    final g = gameScene;
+    return jsonEncode({
+      'scene': _scene?.id,
+      'totalStars': progress.totalStars,
+      'unlocked': progress.unlocked,
+      if (g != null) ...{
+        'level': g.index,
+        'grid': g.board.grid,
+        'focus': g.cam.on,
+        'zoom': g.cam.zoom,
+        'zen': g.zen,
+        'paused': g.paused,
+        'phase': g.run.phase.name,
+        'stars': g.run.starsCollected,
+        'dist': g.run.dist,
+        'bumped': g.run.bumped,
+        'solved': g.board.solved,
+        'buttons': [
+          for (final b in g.buttons)
+            if (b.visible) b.id,
+        ],
+        if (g.daily) 'daily': g.dailyDay!,
+      },
+      'streak': progress.daily.streakOn(today()),
+      'hints': progress.hints,
+      if (_bridgePlan != null) 'plan': _bridgePlan,
+    });
+  }
+
+  void debugOpen(int i) {
+    currentLevel = i;
+    startGame(i);
+  }
+
+  /// Play-test driver commands: complete:N, home, gallery, zen, skins,
+  /// settings, solve, solve3, zenplay:N, daily, event:N, focus, zoom:N,
+  /// boardstyle, theme:ID, plan:N, day:N.
+  void debugCommand(String cmd) {
+    // play-test driver commands (web build only): complete:N, home, gallery,
+    // zen, skins, settings, solve, zenplay:N, daily, day:N
+    final parts = cmd.split(':');
+    switch (parts[0]) {
+      case 'complete':
+        for (var i = 0; i < int.parse(parts[1]); i++) {
+          progress.complete(
+            i,
+            i % 5 == 0
+                ? 1
+                : i % 3 == 0
+                ? 2
+                : 3,
+          );
+          progress.recordRun(i, 20000 + i * 100, i % 4); // F-11: a spread of medals for screenshots
+        }
+      case 'home':
+        showHome();
+      case 'gallery':
+        showGallery();
+      case 'zen':
+        showZen();
+      case 'skins':
+        showSkins();
+      case 'settings':
+        showSettings();
+      case 'solve': // closes the route on the open level (driver shortcut)
+        gameScene?.board.applySolution();
+      case 'solve3': // the 3-star route instead (every star detour walked)
+        final g = gameScene;
+        if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
+      case 'zenplay':
+        startGame(int.parse(parts[1]), zen: true);
+      case 'daily': // F-10: today's daily puzzle
+        startDaily();
+      case 'event': // F-14: event level N (1-based) of the running event
+        startEvent(int.parse(parts[1]) - 1);
+      case 'focus': // P-8: toggle focus mode on the open level
+        gameScene?.toggleFocus();
+      case 'zoom': // zoom to N x the fitted board (focus mode)
+        gameScene?.zoomTo(double.parse(parts[1]));
+      case 'boardstyle':
+        showBoardStyle();
+      case 'theme': // G-3: pick a ready-made board theme (screenshots)
+        progress.board.pick(parts[1]);
+        boardStyleChanged();
+        gameScene?.view.refreshTheme();
+      case 'plan': // taps for an N-star route on the open level (real-tap driver)
+        _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
+      case 'day': // pin the calendar to day N (play-test driver)
+        final d = int.parse(parts[1]);
+        today = () => d;
+    }
   }
 
   List<Map<String, Object>>? _bridgePlan;
@@ -265,8 +316,7 @@ class WiggleGame extends FlameGame {
     world.add(scene);
   }
 
-  void showHome({int? focus, bool daily = false, bool event = false}) =>
-      _show(HomeScene(focus: focus, openDaily: daily, openEvent: event));
+  void showHome({int? focus, bool daily = false, bool event = false}) => _show(HomeScene(focus: focus, openDaily: daily, openEvent: event));
   void showGallery() => _show(GalleryScene());
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
@@ -316,11 +366,34 @@ class WiggleGame extends FlameGame {
     if (progress.haptics) fn();
   }
 
-  /// Button press feedback: haptic tick + UI pop.
-  void uiFeedback() {
-    haptic(HapticFeedback.selectionClick);
-    audio.ui();
+  // ===== G-4: TOUCH + SOUND =====
+  /// The phone's haptic for a [Buzz] (respects the Vibration setting).
+  void buzz(Buzz b) => switch (b) {
+    Buzz.none => null,
+    Buzz.tick => haptic(HapticFeedback.selectionClick),
+    Buzz.light => haptic(HapticFeedback.lightImpact),
+    Buzz.medium => haptic(HapticFeedback.mediumImpact),
+    Buzz.heavy => haptic(HapticFeedback.heavyImpact),
+  };
+
+  /// A sound + haptic pair from [Feel].
+  void feel(Touch t) {
+    audio.play(t.sound);
+    buzz(t.buzz);
   }
+
+  /// A key going down: a soft felt press and a haptic tick (the release only
+  /// sounds, so one press never buzzes twice).
+  void keyDown() {
+    haptic(HapticFeedback.selectionClick);
+    audio.play('sfx_keydown');
+  }
+
+  /// A key coming back up (its action runs).
+  void uiFeedback() => audio.play('sfx_keyup');
+
+  /// A switch flipped (sound / music / vibration / settings rows).
+  void switchFeedback(bool on) => feel(Feel.switched(on));
 
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;
@@ -373,13 +446,15 @@ class WiggleGame extends FlameGame {
   /// loading (a quick double tap on a menu) must not reach its late fields.
   Screen? get _input => (_scene?.isLoaded ?? false) ? _scene : null;
 
-  void pointerDown(int pointer, Offset screen, Duration ts) =>
-      _input?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
-  void pointerMove(int pointer, Offset screen, Duration ts) =>
-      _input?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
-  void pointerUp(int pointer, Offset screen, Duration ts) =>
-      _input?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerDown(int pointer, Offset screen, Duration ts) => _input?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerMove(int pointer, Offset screen, Duration ts) => _input?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerUp(int pointer, Offset screen, Duration ts) => _input?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerCancel(int pointer) => _input?.pointerCancel(pointer);
+
+  /// The same input path in design coordinates (the Test Lab game loop's
+  /// fingers): exactly what a real touch reaches after the screen mapping.
+  void designDown(int pointer, Offset p, double ms) => _input?.pointerDown(pointer, p, ms);
+  void designUp(int pointer, Offset p, double ms) => _input?.pointerUp(pointer, p, ms);
   void pointerScroll(Offset screen, double dy) => _input?.wheel(_toDesign(screen), dy);
 
   @override
@@ -434,6 +509,7 @@ class WiggleGame extends FlameGame {
 
   @override
   void update(double dt) {
+    gameLoop?.tick(dt);
     _clockSec += dt;
     _govern(dt);
     clock.advance(dt, (step) {

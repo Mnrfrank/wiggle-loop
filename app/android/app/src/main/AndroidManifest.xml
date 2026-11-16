@@ -32,7 +32,18 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Firebase Test Lab game loop: the game plays itself (lib/debug/game_loop.dart) -->
+            <intent-filter>
+                <action android:name="com.google.intent.action.TEST_LOOP"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/javascript"/>
+            </intent-filter>
         </activity>
+        <!-- Test Lab game loop scenarios: 1 tour, 2 board looks, 3 stress (8x8, focus, zoomed) -->
+        <meta-data android:name="com.google.test.loops" android:value="3"/>
+        <meta-data android:name="com.google.test.loops.tour" android:value="1"/>
+        <meta-data android:name="com.google.test.loops.looks" android:value="2"/>
+        <meta-data android:name="com.google.test.loops.stress" android:value="3"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
