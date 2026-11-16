@@ -310,8 +310,8 @@ class SettingsScene extends MenuScreen {
 
   late final List<(String, String, bool Function(), void Function(bool))> _rows = [
     ('Music', 'calm ambient loops', () => game.progress.music, (v) => game.progress.music = v),
-    ('Sound effects', 'clicks, pops and rising trail notes', () => game.progress.sound, (v) => game.progress.sound = v),
-    ('Haptics', 'a tick on every rotation', () => game.progress.haptics, (v) => game.progress.haptics = v),
+    ('Sound effects', 'piece clicks, rising route chimes, trail notes', () => game.progress.sound, (v) => game.progress.sound = v),
+    ('Haptics', 'a tick on every turn, a tap on every joint', () => game.progress.haptics, (v) => game.progress.haptics = v),
     ('Reduce effects', 'fewer sparks and glows on slow phones', () => game.progress.reduceFx, (v) => game.progress.reduceFx = v),
   ];
 
@@ -389,7 +389,7 @@ class SettingsScene extends MenuScreen {
         set(!get());
         game.applySettings();
         game.saveProgress();
-        game.haptic(HapticFeedback.selectionClick);
+        game.switchFeedback(get());
         return;
       }
     }

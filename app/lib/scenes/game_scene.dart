@@ -20,6 +20,7 @@ import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
+import '../meta/feel.dart';
 import '../meta/skins.dart';
 import '../meta/medals.dart';
 import '../meta/rival.dart';
@@ -239,6 +240,7 @@ class GameScene extends Screen {
             b.on = get();
             game.applySettings();
             game.saveProgress();
+            game.switchFeedback(get()); // after applying: turning sound off is silent
           })
         ..on = get();
       return b;
@@ -617,6 +619,7 @@ class GameScene extends Screen {
 
   void _hint() {
     void use() {
+      final before = board.connected.length, solvedBefore = board.solved;
       final t = _fixNext();
       if (t == null) {
         _toast('Nothing to fix — the route ahead is right!');
@@ -625,7 +628,7 @@ class GameScene extends Screen {
       game.progress.hints--;
       game.saveProgress();
       view.callout(t, 'Hint!');
-      game.audio.click();
+      _rotationFeel(t, 1, before, solvedBefore, true);
     }
 
     if (game.progress.hints > 0) {
@@ -683,6 +686,7 @@ class GameScene extends Screen {
       if (b.hit(p) && _buttonPointer == null) {
         _pressedButton = b..down = true;
         _buttonPointer = pointer;
+        game.keyDown();
         return;
       }
     }
@@ -783,13 +787,13 @@ class GameScene extends Screen {
   void _rotate(Tile t, int turns) {
     if (paused || run.phase == RunPhase.escaped || run.phase == RunPhase.failed) return;
     if (zen && (board.solved || run.phase != RunPhase.build)) return; // zen: the closed route rests
+    final before = board.connected.length, solvedBefore = board.solved;
     final (r, fresh) = board.rotate(t, turns, view.nowMs, view.renderTurns(t));
     if (r != RotateResult.rotated) {
-      game.haptic(HapticFeedback.heavyImpact);
+      game.feel(Feel.refused); // a dull thud: it will not turn
       return;
     }
-    game.haptic(HapticFeedback.selectionClick);
-    game.audio.tick();
+    _rotationFeel(t, turns, before, solvedBefore, fresh.isNotEmpty);
     view.ripple(t);
     if (view.coachTile != null) {
       view.coachTile = null;
@@ -797,13 +801,21 @@ class GameScene extends Screen {
       game.saveProgress();
     }
     if (fresh.isNotEmpty) {
-      game.haptic(HapticFeedback.lightImpact);
-      game.audio.click(); // every new edge match clicks (plan §2)
       view.onFreshJoints(fresh);
       _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
       _lastJointAt = view.nowMs;
       if (_combo >= 3) view.callout(t, _comboWords[math.min(_combo - 3, _comboWords.length - 1)]);
     }
+  }
+
+  /// G-4: the piece's own click, then (on the snap) what the turn did to the
+  /// route: a chime that climbs with the den's route, a chord when it reaches
+  /// the exit, a wooden clack for loose joints (every new match sounds, plan §2).
+  void _rotationFeel(Tile t, int turns, int before, bool solvedBefore, bool fresh) {
+    game.audio.play(Feel.rotateSound(t.type, turns));
+    game.haptic(HapticFeedback.selectionClick);
+    game.feel(Feel.afterRotate(
+        before: before, after: board.connected.length, fresh: fresh, solvedBefore: solvedBefore, solvedAfter: board.solved));
   }
 
   @override

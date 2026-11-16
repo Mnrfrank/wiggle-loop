@@ -45,8 +45,8 @@ def tone(freq, sec, decay=0.25, harmonics=((1, 1.0), (2, 0.25), (3, 0.08)), atta
     return s * env(len(x), attack, decay)
 
 
-def noise(sec, decay=0.05, lp=0.5):
-    n = rng.standard_normal(int(sec * SR))
+def noise(sec, decay=0.05, lp=0.5, r=None):
+    n = (r or rng).standard_normal(int(sec * SR))
     out = np.zeros_like(n)
     acc = 0.0
     for i, v in enumerate(n):  # one-pole low-pass
@@ -94,6 +94,106 @@ def sfx():
     fan = [523.3, 659.3, 784.0, 1046.5, 784.0, 1046.5, 1318.5, 1568.0]
     write_wav('sfx_chapter', mix(*[(k * 0.11, tone(f, 0.9, 0.4)) for k, f in enumerate(fan)],
                                  (0.8, noise(1.0, 0.4, 0.95) * 0.06)), 0.7)
+
+
+# ===== G-4: TOUCH + SOUND =====
+# A calm click family for the board. Own random stream (rng4), so the F-7
+# sounds and loops above stay byte-identical when this file is re-run.
+rng4 = np.random.default_rng(20261116)
+LEAD = 0.075  # joint sounds wait for the ~120 ms rotation snap to land
+
+# the chain chime climbs a C-major pentatonic from G4 as the den's route grows
+CHIME = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51,
+         1567.98, 1760.0, 2093.0, 2349.32, 2637.02]
+# each rotatable piece has its own wooden voice (lighter pieces sit higher)
+PIECE = {'corner': 760.0, 'straight': 640.0, 'tee': 540.0, 'cross': 450.0}
+WOOD = ((1, 1.0), (2.32, 0.3), (4.13, 0.08))
+BELL = ((1, 1.0), (2.0, 0.2), (3.0, 0.05), (4.2, 0.05))
+
+
+def mixp(*parts):
+    """mix() that also makes room for parts starting late (mix() keeps the
+    longest part's length, which the F-7 sounds rely on)."""
+    n = max(int(off * SR) + len(p) for off, p in parts)
+    out = np.zeros(n)
+    for off, p in parts:
+        i = int(off * SR)
+        out[i:i + len(p)] += p
+    return out
+
+
+def lead(x, sec=LEAD):
+    return np.concatenate([np.zeros(int(sec * SR)), x])
+
+
+def rot_click(f):
+    """A light lift as the piece leaves, then the seat as it snaps home."""
+    lift = noise(0.02, 0.003, 0.6, rng4) * 0.25
+    seat = mixp((0, tone(f, 0.09, 0.022, WOOD, attack=0.001)), (0, noise(0.03, 0.006, 0.45, rng4) * 0.5),
+               (0.006, tone(f * 0.5, 0.08, 0.03, ((1, 1),)) * 0.35))
+    return mixp((0, lift), (0.092, seat))
+
+
+def sfx_touch():
+    for name, f in PIECE.items():
+        write_wav(f'sfx_rot_{name}', rot_click(f), 0.42)
+        write_wav(f'sfx_rot_{name}_ccw', rot_click(f * 0.89), 0.4)  # a turn back sits a step lower
+    for i, f in enumerate(CHIME):  # glass chime, softer as it climbs
+        write_wav(f'sfx_chime{i}', lead(mixp((0, tone(f, 0.9, 0.5, BELL, attack=0.003)),
+                                            (0, tone(f * 2, 0.4, 0.12, ((1, 1),)) * 0.08))), 0.5 - i * 0.012)
+    write_wav('sfx_link', lead(mixp((0, tone(330, 0.08, 0.028, WOOD, attack=0.001)), (0, noise(0.03, 0.008, 0.35, rng4) * 0.4))), 0.32)
+    write_wav('sfx_unlink', tone(560, 0.16, 0.07, ((1, 1), (2, 0.1)), bend=-0.25), 0.2)
+    write_wav('sfx_sealed', lead(mixp(*[(k * 0.045, tone(f, 1.3, 0.7, BELL, attack=0.004)) for k, f in enumerate([523.25, 659.25, 783.99, 1046.5])],
+                                     (0.12, noise(0.8, 0.35, 0.92, rng4) * 0.04))), 0.55)
+    write_wav('sfx_locked', mixp((0, tone(170, 0.12, 0.045, ((1, 1), (2.1, 0.2)), attack=0.002)), (0, noise(0.06, 0.02, 0.15, rng4) * 0.6)), 0.5)
+    write_wav('sfx_keydown', mixp((0, tone(250, 0.07, 0.02, ((1, 1), (2.4, 0.15)), attack=0.001)), (0, noise(0.025, 0.006, 0.3, rng4) * 0.5)), 0.38)
+    write_wav('sfx_keyup', mixp((0, noise(0.015, 0.003, 0.7, rng4) * 0.4), (0, tone(990, 0.06, 0.016, ((1, 1),)))), 0.3)
+    write_wav('sfx_switch_on', mixp((0, tone(1400, 0.05, 0.012, ((1, 1),))), (0.035, tone(2100, 0.06, 0.016, ((1, 1),)))), 0.32)
+    write_wav('sfx_switch_off', mixp((0, tone(1800, 0.05, 0.012, ((1, 1),))), (0.035, tone(1200, 0.06, 0.016, ((1, 1),)))), 0.3)
+
+
+def soften(x, cutoff=2400.0):
+    """Gentle low-pass (FFT, smooth roll-off) for the calm loop."""
+    spec = np.fft.rfft(x)
+    fr = np.fft.rfftfreq(len(x), 1 / SR)
+    spec *= 1 / (1 + (fr / cutoff) ** 4)
+    return np.fft.irfft(spec, len(x))
+
+
+def music_still():
+    """'Still': the calmest loop — slow open chords, a rare soft bell, no beat."""
+    r = rng4
+    bpm, beat = 46, 60 / 46
+    chords = [[174.6, 261.6, 329.6, 440.0], [220.0, 261.6, 329.6, 392.0], [130.8, 196.0, 246.9, 329.6], [196.0, 246.9, 293.7, 392.0]] * 2
+    total = len(chords) * 4 * beat
+    out = np.zeros(int(total * SR) + SR * 3)
+    for b, ch in enumerate(chords):
+        x = t(4 * beat + 2.0)
+        s = sum(np.sin(2 * np.pi * f * x + r.uniform(0, 6.28)) * (1 + 0.15 * np.sin(2 * np.pi * 0.11 * x + k)) for k, f in enumerate(ch))
+        fade = np.minimum(1, np.minimum(x / 2.0, (x[-1] - x) / 2.0))
+        i = int(b * 4 * beat * SR)
+        out[i:i + len(x)] += s * fade * 0.1
+        for step in range(4):
+            if r.random() < 0.22:
+                f = [523.25, 587.33, 659.25, 783.99, 880.0][r.integers(5)]
+                n = tone(f, 2.4, 0.9, BELL, attack=0.006) * 0.16
+                j = int((b * 4 + step) * beat * SR)
+                out[j:j + len(n)] += n[: max(0, len(out) - j)]
+    tail = out[int(total * SR):]
+    out = out[: int(total * SR)]
+    out[: len(tail)] += tail
+    out = soften(out)
+    out = out / (np.max(np.abs(out)) + 1e-9) * 0.5
+    os.makedirs(TMP, exist_ok=True)
+    wav = os.path.join(TMP, 'music_still.wav')
+    with wave.open(wav, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((out * 32767).astype('<i2').tobytes())
+    m4a = os.path.join(OUT, 'music_still.m4a')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-c:a', 'aac', '-b:a', '80k', m4a], check=True)
+    print('music music_still', f'{total:.1f}s', os.path.getsize(m4a) // 1024, 'KB')
 
 
 # ---- ambient music: three gentle loops -------------------------------------------
@@ -149,3 +249,5 @@ def music():
 if __name__ == '__main__':
     sfx()
     music()
+    sfx_touch()
+    music_still()

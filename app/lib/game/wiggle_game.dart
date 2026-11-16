@@ -20,6 +20,7 @@ import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
+import '../meta/feel.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import '../meta/medals.dart';
@@ -316,11 +317,34 @@ class WiggleGame extends FlameGame {
     if (progress.haptics) fn();
   }
 
-  /// Button press feedback: haptic tick + UI pop.
-  void uiFeedback() {
-    haptic(HapticFeedback.selectionClick);
-    audio.ui();
+  // ===== G-4: TOUCH + SOUND =====
+  /// The phone's haptic for a [Buzz] (respects the Vibration setting).
+  void buzz(Buzz b) => switch (b) {
+        Buzz.none => null,
+        Buzz.tick => haptic(HapticFeedback.selectionClick),
+        Buzz.light => haptic(HapticFeedback.lightImpact),
+        Buzz.medium => haptic(HapticFeedback.mediumImpact),
+        Buzz.heavy => haptic(HapticFeedback.heavyImpact),
+      };
+
+  /// A sound + haptic pair from [Feel].
+  void feel(Touch t) {
+    audio.play(t.sound);
+    buzz(t.buzz);
   }
+
+  /// A key going down: a soft felt press and a haptic tick (the release only
+  /// sounds, so one press never buzzes twice).
+  void keyDown() {
+    haptic(HapticFeedback.selectionClick);
+    audio.play('sfx_keydown');
+  }
+
+  /// A key coming back up (its action runs).
+  void uiFeedback() => audio.play('sfx_keyup');
+
+  /// A switch flipped (sound / music / vibration / settings rows).
+  void switchFeedback(bool on) => feel(Feel.switched(on));
 
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;

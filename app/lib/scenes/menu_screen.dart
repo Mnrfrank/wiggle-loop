@@ -81,6 +81,7 @@ abstract class MenuScreen extends Screen {
       if (b.hit(p) && _backPointer == null) {
         b.down = true;
         _backPointer = pointer;
+        game.keyDown();
         return;
       }
     }

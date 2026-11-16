@@ -119,6 +119,7 @@ class HomeScene extends Screen {
         if (b.hit(p) && _btnPointer == null) {
           _pressed = b..down = true;
           _btnPointer = pointer;
+          game.keyDown();
           return;
         }
       }
@@ -129,17 +130,20 @@ class HomeScene extends Screen {
     if (daily.hitBadge(p) && _btnPointer == null) {
       _badgeDown = true;
       _btnPointer = pointer;
+      game.keyDown();
       return;
     }
     if (events.hitBadge(p) && _btnPointer == null) {
       _eventDown = true;
       _btnPointer = pointer;
+      game.keyDown();
       return;
     }
     for (final b in _active) {
       if (b.hit(p) && _btnPointer == null) {
         _pressed = b..down = true;
         _btnPointer = pointer;
+        game.keyDown();
         return;
       }
     }

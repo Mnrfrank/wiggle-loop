@@ -7,9 +7,19 @@ name: Flutter app (Android + iOS)
 #           (the last working version; the one before it is kept as "previous")
 #  ios      compile check for iPhone (unsigned; signing needs an Apple account)
 #  smoke    plays a real session on an Android 14 emulator (taps, escape, save
-#           across a cold restart), records it, fails on a failed check or crash
+#           across a cold restart), records it, fails on a failed check or crash.
+#           PAUSED to save Actions minutes (the owner's call, 2026-11-16): it runs
+#           only when the repository variable RUN_EMULATOR is 'true' (Settings ->
+#           Secrets and variables -> Actions -> Variables) or when a manual run
+#           ticks "emulator". While paused, stable is promoted without it and its
+#           release notes say so.
 on:
   workflow_dispatch:
+    inputs:
+      emulator:
+        description: 'Also run the Android emulator play-test'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -91,7 +101,7 @@ jobs:
         run: |
           git tag -f flutter-apk
           git push -f origin flutter-apk
-          NOTES="BETA: the newest build, #${{ github.run_number }} from commit ${GITHUB_SHA::7}. Published as soon as it compiles, before the emulator play-test has finished, so it may be broken.
+          NOTES="BETA: the newest build, #${{ github.run_number }} from commit ${GITHUB_SHA::7}. Published as soon as it compiles, before the other checks have finished, so it may be broken.
 
           The last version that passed every check is in the 'stable' release.
 
@@ -176,6 +186,7 @@ jobs:
 
   smoke:
     needs: android
+    if: vars.RUN_EMULATOR == 'true' || inputs.emulator
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -224,7 +235,11 @@ jobs:
   # numbered stable-N tag, so any stable version's code can be checked out).
   promote:
     needs: [test, android, ios, smoke]
-    if: github.ref == 'refs/heads/main'
+    # every check that RAN must be green; the emulator may be skipped while paused
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' &&
+      (needs.smoke.result == 'success' || needs.smoke.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -242,6 +257,11 @@ jobs:
         run: |
           set -euo pipefail
           N=${{ github.run_number }}
+          if [ "${{ needs.smoke.result }}" = success ]; then
+            CHECKS="tests, the Android and iOS builds, and a real play-through on an Android emulator"
+          else
+            CHECKS="tests (incl. all 500-level batteries) and the Android and iOS builds. The emulator play-test is paused to save Actions minutes, so it did not run"
+          fi
           cp dist/wiggle-loop-flutter.apk dist/wiggle-loop-stable.apk
           FILES="dist/wiggle-loop-stable.apk"
           # keep the stable build this one replaces (one step back, always available)
@@ -251,7 +271,7 @@ jobs:
           git tag -f stable
           git tag -f "stable-$N"
           git push -f origin stable "stable-$N"
-          NOTES="STABLE: build #$N from commit ${GITHUB_SHA::7}. It passed every check: tests, the Android and iOS builds, and a real play-through on an Android emulator.
+          NOTES="STABLE: build #$N from commit ${GITHUB_SHA::7}. It passed every check that ran: $CHECKS.
 
           - wiggle-loop-stable.apk: this build.
           - wiggle-loop-stable-previous.apk: the stable build before it, in case this one misbehaves on a real phone.

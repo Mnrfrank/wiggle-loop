@@ -6,10 +6,14 @@
 // never interrupt the music. Trail notes rise along the pentatonic scale as the
 // snake clears tiles. Respects the Sound / Music settings, pauses with the app.
 // Never throws: a device without audio just plays silently.
+// G-4: the board's click family (lib/meta/feel.dart decides which sound) and a
+// fourth, calmest ambient loop ('Still', the default for new players).
 import 'dart:io' show Platform;
 
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
+
+import 'feel.dart';
 
 /// One effect: [n] players with the clip loaded once, played in turn.
 class _Voice {
@@ -26,16 +30,22 @@ class _Voice {
 }
 
 class GameAudio {
-  static const tracks = ['music_meadow.m4a', 'music_breeze.m4a', 'music_night.m4a'];
-  static const trackNames = ['Meadow', 'Breeze', 'Night'];
+  static const tracks = ['music_meadow.m4a', 'music_breeze.m4a', 'music_night.m4a', 'music_still.m4a'];
+  static const trackNames = ['Meadow', 'Breeze', 'Night', 'Still'];
+  static const musicVolume = 0.36; // the ambience sits under the board's clicks
 
-  /// Effect -> (volume, players). Ticks/clicks/notes can overlap, so they get more.
+  /// Effect -> (volume, players). Clicks and key sounds can overlap, so they get more.
   static final Map<String, (double, int)> _sfx = {
-    'sfx_tick': (0.5, 3), 'sfx_click': (0.7, 3), 'sfx_star': (0.8, 2), 'sfx_key': (0.7, 2),
-    'sfx_bump': (0.9, 1), 'sfx_fail': (0.7, 1), 'sfx_escape': (0.8, 1), 'sfx_ui': (0.5, 2),
+    'sfx_star': (0.8, 2), 'sfx_key': (0.7, 2),
+    'sfx_bump': (0.8, 1), 'sfx_fail': (0.6, 1), 'sfx_escape': (0.8, 1),
     'sfx_rest': (0.6, 1), 'sfx_chapter': (0.9, 1),
-    for (var i = 0; i < 10; i++) 'sfx_note$i': (0.55, 1),
+    for (var i = 0; i < 10; i++) 'sfx_note$i': (0.5, 1),
+    for (final s in Feel.sounds)
+      s: s.startsWith('sfx_rot_') || s.startsWith('sfx_key') || s == 'sfx_link' ? (0.75, 2) : (0.7, 1),
   };
+
+  /// Every effect this build loads (a test checks each file exists).
+  static Iterable<String> get effects => _sfx.keys;
 
   bool sound = true, music = true;
   int track = 0;
@@ -87,8 +97,10 @@ class GameAudio {
     _voices[name]?.play();
   }
 
-  void tick() => _play('sfx_tick');
-  void click() => _play('sfx_click');
+  /// A Feel sound by name (rotation clicks, chimes, keys, switches).
+  void play(String? name) {
+    if (name != null) _play(name);
+  }
 
   /// Rising pentatonic note for the [n]th cleared tile.
   void note(int n) => _play('sfx_note${n % 10}');
@@ -97,7 +109,6 @@ class GameAudio {
   void bump() => _play('sfx_bump');
   void fail() => _play('sfx_fail');
   void escape() => _play('sfx_escape');
-  void ui() => _play('sfx_ui');
   void rest() => _play('sfx_rest');
   void chapter() => _play('sfx_chapter');
 
@@ -111,11 +122,11 @@ class GameAudio {
         _playing = -1;
         return;
       }
-      final t = track.clamp(0, 2);
+      final t = track.clamp(0, tracks.length - 1);
       if (_bgmOn && _playing == t) return; // already on: another setting changed, keep playing
       _playing = t;
       _bgmOn = true;
-      await FlameAudio.bgm.play(tracks[t], volume: 0.45);
+      await FlameAudio.bgm.play(tracks[t], volume: musicVolume);
     } catch (e) {
       _bgmOn = false;
       _playing = -1;
