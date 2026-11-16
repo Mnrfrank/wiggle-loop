@@ -8,7 +8,10 @@
 #   2. a real-tap play-through of every screen on the WEB build (headless Chromium)
 #   3. a release APK (same app id + test key as CI)
 #   4. --publish: uploads it to the BETA release (flutter-apk) with a note that
-#      it is a local fallback build, using the gh CLI (needs push rights)
+#      it is a local fallback build, using the gh CLI (needs push rights).
+#      Works on the owner's own computer (gh logged in). In a Claude Code cloud
+#      session releases and tags cannot be changed (platform rule): there, run
+#      without --publish and hand the APK to the owner directly.
 # It NEVER touches the stable release or tags: stable still requires the full
 # GitHub Actions run (Android emulator play-test + iOS compile), see CLAUDE.md.
 #
@@ -55,7 +58,7 @@ if [ $PUBLISH = 1 ]; then
 NOT run for this build: the Android emulator play-test and the iOS compile. That is why it is beta only; stable still comes only from a fully green GitHub Actions run.
 
 Install: download wiggle-loop-beta.apk on your Android phone and open it."
-  git tag -f flutter-apk && git push -f origin flutter-apk
+  # (the flutter-apk tag stays where CI last put it: the notes name this build's commit)
   gh release edit flutter-apk --title "Wiggle Loop 2 — BETA (local build $BUILD, $SHA)" --notes "$NOTES" --prerelease
   gh release upload flutter-apk "$APK" "$OUT/wiggle-loop-flutter.apk" --clobber
   REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
