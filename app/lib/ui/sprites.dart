@@ -36,11 +36,30 @@ class SpriteAtlas {
 
   bool has(String name) => frames.containsKey(name);
 
+  // ===== G-3b: THEMED BOARD OBJECTS =====
+  /// The board look's object set ('glass', 'clay', 'stone'; null = candy).
+  /// Every lookup then prefers '[set]_[name]' (glass den, clay star, stone
+  /// bead...) and falls back to the candy sprite when the set has no such piece.
+  String? get objectSet => _set;
+  set objectSet(String? v) {
+    if (v == _set) return;
+    _set = v;
+    _alias.clear();
+  }
+
+  String? _set;
+  final Map<String, String> _alias = {};
+  String resolve(String name) {
+    final s = _set;
+    if (s == null) return name;
+    return _alias.putIfAbsent(name, () => frames.containsKey('${s}_$name') ? '${s}_$name' : name);
+  }
+
   /// Draws [name] at tile size [size], centred on [center], rotated by [angle]
   /// radians and optionally tinted (modulate) or faded.
   void draw(Canvas c, String name, Offset center, double size,
       {double angle = 0, double scale = 1, Color? tint, double opacity = 1}) {
-    final src = frames[name];
+    final src = frames[resolve(name)];
     if (src == null) return;
     final p = _paint
       ..colorFilter = tint == null ? null : ColorFilter.mode(tint, BlendMode.modulate)
@@ -70,7 +89,7 @@ class SpriteBatch {
   final Paint _paint = Paint()..filterQuality = FilterQuality.medium;
 
   void add(String name, Offset center, double size, {double angle = 0, Color tint = const Color(0xFFFFFFFF)}) {
-    final src = atlas.frames[name];
+    final src = atlas.frames[atlas.resolve(name)];
     if (src == null) return;
     _xf.add(RSTransform.fromComponents(
         rotation: angle, scale: size / src.width, anchorX: src.width / 2, anchorY: src.height / 2, translateX: center.dx, translateY: center.dy));

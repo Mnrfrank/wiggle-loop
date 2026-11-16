@@ -56,6 +56,16 @@ class BoardTheme {
   /// stripe on candy.
   double get trailWidth => look == TubeLook.candy ? 0.19 : 0.27;
 
+  /// G-3b: the board's objects (den, flag, stars, keys, portals, power-ups,
+  /// obstacles, the snake's bead) are made of the track's material: each
+  /// texture has its own set of baked sprites (null = the original candy set).
+  String? get objectSet => switch (look) {
+        TubeLook.candy => null,
+        TubeLook.soft => 'clay',
+        TubeLook.stone => 'stone',
+        TubeLook.glass => 'glass',
+      };
+
   /// Joined track shows a white core stripe (shape, not hue alone) when there
   /// is no neon glow to tell it apart.
   bool get coreStripe => !glow || look != TubeLook.candy;

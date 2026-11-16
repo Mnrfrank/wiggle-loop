@@ -1,5 +1,6 @@
 // ===== G-3: BOARD THEMES =====
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
@@ -9,6 +10,7 @@ import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/meta/board_theme.dart';
 import 'package:wiggle_loop/meta/progress.dart';
 import 'package:wiggle_loop/scenes/board_style.dart';
+import 'package:wiggle_loop/ui/sprites.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -105,5 +107,46 @@ void main() {
       s.renderTree(Canvas(rec));
       rec.endRecording().dispose();
     }
+  });
+
+  // ===== G-3b: THEMED BOARD OBJECTS =====
+  test('every look has its own complete set of board objects (the candy set stays as it was)', () {
+    final frames = (jsonDecode(File('assets/sprites/atlas.json').readAsStringSync()) as Map)['frames'] as Map;
+    const objects = ['snake_ball', 'burrow', 'flag', 'star', 'key', 'lock', 'portal', 'restpad', 'pickup_apple', 'pickup_hourglass',
+        'pickup_bubble', 'rock', 'critter', 'signpost'];
+    final sets = {for (final t in kBoardThemes) t.objectSet};
+    expect(sets, {null, 'glass', 'clay', 'stone'}, reason: 'each ready-made look brings its own set');
+    for (final o in objects) {
+      expect(frames.containsKey(o), isTrue, reason: 'candy $o');
+      for (final s in sets.whereType<String>()) {
+        expect(frames.containsKey('${s}_$o'), isTrue, reason: '${s}_$o');
+      }
+    }
+    // the material decides: a candy board with the stone texture gets stone objects
+    expect(themeById('candy').copyWith(look: TubeLook.stone).objectSet, 'stone');
+    final rec = PictureRecorder();
+    Canvas(rec);
+    final atlas = SpriteAtlas(rec.endRecording().toImageSync(1, 1), {for (final k in frames.keys) k as String: Rect.zero});
+    expect(atlas.resolve('star'), 'star');
+    atlas.objectSet = 'clay';
+    expect(atlas.resolve('star'), 'clay_star');
+    expect(atlas.resolve('medal_gold'), 'medal_gold', reason: 'no clay medal: falls back to candy');
+    atlas.objectSet = null;
+    expect(atlas.resolve('star'), 'star');
+  });
+
+  testWithGame<WiggleGame>('picking a look switches the objects everywhere at once', WiggleGame.new, (game) async {
+    await game.ready();
+    final sp = game.sprites;
+    if (sp == null) return; // no atlas in this test run
+    game.progress.board.pick('glass');
+    game.boardStyleChanged(save: false);
+    expect(sp.resolve('burrow'), 'glass_burrow');
+    game.progress.board.look = TubeLook.soft;
+    game.boardStyleChanged(save: false);
+    expect(sp.resolve('burrow'), 'clay_burrow', reason: 'the texture is the material');
+    game.progress.board.pick('candy');
+    game.boardStyleChanged(save: false);
+    expect(sp.resolve('burrow'), 'burrow');
   });
 }

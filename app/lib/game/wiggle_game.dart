@@ -94,6 +94,7 @@ class WiggleGame extends FlameGame {
   BoardTheme _resolveTheme() {
     final t = progress.board.resolve();
     harmony = Harmony.of(t);
+    sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
     return t;
   }
 
