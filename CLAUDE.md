@@ -35,6 +35,14 @@ Full design: `wiggle-loop-game-plan.md` — read the sections relevant to the cu
 - Monetization: ids live in `app/lib/meta/monetization_config.dart` (+ AdMob app ids in the Android manifest / iOS Info.plist); rules in `AdRules` (tested). Store steps: `docs/store-checklist.md`.
 - Banner comments per step: `// ===== F-2: CORE BOARD =====`. End of step: `flutter analyze` clean, `flutter test` green, CI green.
 
+## Release channels: beta and stable (never skip this)
+Two versions of the app always exist, so a bad update can never leave us without a working game:
+- **Beta** = the newest build of `main`: release `flutter-apk` (`wiggle-loop-beta.apk`, also `wiggle-loop-flutter.apk`). Published as soon as it compiles, before the emulator play-test ends, so it can be broken.
+- **Stable** = the last build that passed EVERY check (tests, Android build, iOS compile, emulator play-test): release `stable` (`wiggle-loop-stable.apk`), with the stable build it replaced kept beside it as `wiggle-loop-stable-previous.apk`. Git tag `stable` points at its commit; every stable build also gets a numbered tag `stable-<build number>`.
+- **Automatic:** the `promote` job in `.github/workflows/flutter-app.yml` runs after every green run on `main` and updates all of these places (stable APK, previous APK, `stable` tag, `stable-N` tag, release notes) with no manual step. A red run changes nothing: stable stays on the last working build.
+- **If an update breaks the game:** install `wiggle-loop-stable.apk` (or `-previous`), and fix forward from `git checkout stable` (or `stable-N`). Never delete or hand-edit the `stable` release or tags; never promote by hand a build that did not go green.
+- When telling the user where to download, give both links and say which is which.
+
 ## Hard constraints (v1 web build, `index.html`)
 - ONE file: `index.html`. Zero dependencies, no build step.
 - Canvas 2D. requestAnimationFrame with fixed-step logic, interpolated rendering.

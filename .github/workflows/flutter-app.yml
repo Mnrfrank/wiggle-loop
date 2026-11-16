@@ -2,7 +2,9 @@ name: Flutter app (Android + iOS)
 
 # Wiggle Loop 2 — the Flutter + Flame rewrite in app/.
 #  test     analyze + unit/widget tests
-#  android  release APK (stable test key) -> "flutter-apk" release on main
+#  android  release APK (stable test key) -> BETA: the "flutter-apk" release on main
+#  promote  after EVERY job is green on main -> STABLE: the "stable" release + tag
+#           (the last working version; the one before it is kept as "previous")
 #  ios      compile check for iPhone (unsigned; signing needs an Apple account)
 #  smoke    plays a real session on an Android 14 emulator (taps, escape, save
 #           across a cold restart), records it, fails on a failed check or crash
@@ -89,15 +91,18 @@ jobs:
         run: |
           git tag -f flutter-apk
           git push -f origin flutter-apk
-          NOTES="Flutter build #${{ github.run_number }} from commit ${GITHUB_SHA::7} (Wiggle Loop 2 preview).
+          NOTES="BETA: the newest build, #${{ github.run_number }} from commit ${GITHUB_SHA::7}. Published as soon as it compiles, before the emulator play-test has finished, so it may be broken.
 
-          Install: download wiggle-loop-flutter.apk on your Android phone and open it.
-          It installs as an update over the web-based test build (same app id and key)."
+          The last version that passed every check is in the 'stable' release.
+
+          Install: download wiggle-loop-beta.apk (or wiggle-loop-flutter.apk, the same file) on your Android phone and open it.
+          Beta and stable share one app id and key, so either installs over the other."
+          cp ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk
           if gh release view flutter-apk >/dev/null 2>&1; then
-            gh release edit flutter-apk --title "Wiggle Loop 2 (Flutter) — latest build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
-            gh release upload flutter-apk ../dist/wiggle-loop-flutter.apk --clobber
+            gh release edit flutter-apk --title "Wiggle Loop 2 — BETA (build #${{ github.run_number }})" --notes "$NOTES" --prerelease
+            gh release upload flutter-apk ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk --clobber
           else
-            gh release create flutter-apk ../dist/wiggle-loop-flutter.apk --title "Wiggle Loop 2 (Flutter) — latest build (#${{ github.run_number }})" --notes "$NOTES" --prerelease
+            gh release create flutter-apk ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk --title "Wiggle Loop 2 — BETA (build #${{ github.run_number }})" --notes "$NOTES" --prerelease
           fi
 
   # Google Play app bundle (AAB) signed with YOUR upload key. Runs on main when
@@ -210,3 +215,51 @@ jobs:
           gh release view playtest-report >/dev/null 2>&1 || \
             gh release create playtest-report --target main --prerelease --title "Wiggle Loop — emulator playtest reports" --notes "Screenshots, screen recording, logcat and summary from the latest emulator playtests."
           gh release upload playtest-report flutter-smoke-api34.zip --clobber
+
+  # STABLE channel. Runs only on main and only when every other job is green
+  # (tests, Android build, iOS compile, emulator play-test): the build that just
+  # passed becomes the "stable" release, the build it replaces is kept beside it
+  # as "previous", and the "stable" git tag moves to this commit (plus a
+  # numbered stable-N tag, so any stable version's code can be checked out).
+  promote:
+    needs: [test, android, ios, smoke]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: wiggle-loop-flutter-apk-${{ github.run_number }}
+          path: dist
+      - name: Promote this build to stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          N=${{ github.run_number }}
+          cp dist/wiggle-loop-flutter.apk dist/wiggle-loop-stable.apk
+          FILES="dist/wiggle-loop-stable.apk"
+          # keep the stable build this one replaces (one step back, always available)
+          if gh release download stable --pattern wiggle-loop-stable.apk --output dist/wiggle-loop-stable-previous.apk 2>/dev/null; then
+            FILES="$FILES dist/wiggle-loop-stable-previous.apk"
+          fi
+          git tag -f stable
+          git tag -f "stable-$N"
+          git push -f origin stable "stable-$N"
+          NOTES="STABLE: build #$N from commit ${GITHUB_SHA::7}. It passed every check: tests, the Android and iOS builds, and a real play-through on an Android emulator.
+
+          - wiggle-loop-stable.apk: this build.
+          - wiggle-loop-stable-previous.apk: the stable build before it, in case this one misbehaves on a real phone.
+
+          The code of any stable build is the git tag stable-<build number>; the tag 'stable' always points at this one."
+          if gh release view stable >/dev/null 2>&1; then
+            gh release edit stable --title "Wiggle Loop 2 — STABLE (build #$N)" --notes "$NOTES" --latest
+            gh release upload stable $FILES --clobber
+          else
+            gh release create stable $FILES --title "Wiggle Loop 2 — STABLE (build #$N)" --notes "$NOTES" --latest
+          fi
+          echo "stable is now build #$N (${GITHUB_SHA::7})"
