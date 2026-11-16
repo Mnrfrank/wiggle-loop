@@ -52,8 +52,9 @@ void main() {
               expect(Harmony.contrast(h.ink, h.card), greaterThanOrEqualTo(7), reason: 'title text: $why');
               expect(Harmony.contrast(h.inkSoft, h.card), greaterThanOrEqualTo(4.5), reason: 'small text: $why');
               expect(Harmony.contrast(h.ink, h.cardLip), greaterThanOrEqualTo(4.5), reason: 'text on a card lip: $why');
-              expect(Harmony.contrast(Palette.white, h.play), greaterThanOrEqualTo(2.5), reason: 'PLAY label: $why');
-              expect(Harmony.contrast(Palette.white, h.next), greaterThanOrEqualTo(2.5), reason: 'NEXT label: $why');
+              expect(Harmony.contrast(h.playText, h.play), greaterThanOrEqualTo(3), reason: 'PLAY label: $why');
+              expect(Harmony.contrast(h.nextText, h.next), greaterThanOrEqualTo(3), reason: 'NEXT label: $why');
+              expect(Harmony.contrast(h.accentInk, h.card), greaterThanOrEqualTo(4.5), reason: 'accent text: $why');
               expect(_gap(h.play, h.next), greaterThanOrEqualTo(35), reason: 'main action vs done: $why');
               // calm: no neon — the solid keys stay below full saturation
               expect(HSLColor.fromColor(h.play).saturation, lessThanOrEqualTo(0.8), reason: why);
@@ -65,6 +66,37 @@ void main() {
       }
     }
     expect(mixes, greaterThan(16000));
+  });
+
+  // ===== C-1: board editor colours =====
+  test('C-1: no red/blue sameness — every look has its own main colour, mixes spread across the wheel', () {
+    String bucket(Color c) => const ['red', 'orange', 'yellow', 'green', 'teal', 'cyan', 'blue', 'indigo', 'violet', 'pink']
+        [((HSLColor.fromColor(c).hue + 18) % 360 ~/ 36)];
+    final presets = [for (final id in ['glass', 'clay', 'stone']) Harmony.of(themeById(id)).play];
+    for (var i = 0; i < presets.length; i++) {
+      for (var j = i + 1; j < presets.length; j++) {
+        expect(_gap(presets[i], presets[j]), greaterThanOrEqualTo(25), reason: 'presets $i/$j share a PLAY colour');
+      }
+    }
+    // PLAY follows the player's own track colour whenever it has one (and
+    // keeps clear of "done"); the mixes spread across the colour wheel
+    final counts = <String, int>{};
+    for (final base in kBoardThemes) {
+      for (final off in kThemeSwatches['off']!) {
+        for (final lit in kThemeSwatches['lit']!) {
+          final t = base.copyWith(off: off, lit: lit);
+          final h = Harmony.of(t);
+          if (identical(h, Harmony.candy)) continue;
+          counts.update(bucket(h.play), (v) => v + 1, ifAbsent: () => 1);
+          final v = [off.r, off.g, off.b]..sort();
+          final chroma = v[2] - v[0];
+          if (chroma >= 0.12 && _gap(off, lit) >= 40) {
+            expect(_gap(h.play, off), lessThan(12), reason: 'PLAY should wear the track colour: ${base.id} off=$off lit=$lit');
+          }
+        }
+      }
+    }
+    expect(counts.length, greaterThanOrEqualTo(6), reason: '$counts');
   });
 
   test('the presets look like their boards: clay plays pink, the cards come from the tiles', () {

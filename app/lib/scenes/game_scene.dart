@@ -1103,7 +1103,7 @@ class _Hud extends Component {
         canvas.drawCircle(o, 26, Paint()..color = harmony.play);
         final h = game.progress.hints;
         if (h > 0) {
-          final tp = cachedText('$h', Fonts.body(30, color: Palette.white, weight: 900));
+          final tp = cachedText('$h', Fonts.body(30, color: harmony.playText, weight: 900));
           tp.paint(canvas, o - Offset(tp.width / 2, tp.height / 2));
         } else {
           canvas.save();

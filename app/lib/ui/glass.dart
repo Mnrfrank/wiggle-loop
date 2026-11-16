@@ -147,3 +147,35 @@ class Frost {
     c.drawRect(visible, _fill..color = img != null ? Glass.scrim : harmony.overlay);
   }
 }
+
+// ===== C-2: FROST CARD =====
+/// A light frosted card for the calm map and pages: milky glass over the sky
+/// with a soft shadow, a bright hairline and a brighter top rim.
+void frostCard(Canvas c, Rect r, {double radius = 44, double alpha = 0.66}) {
+  final rr = RRect.fromRectAndRadius(r, Radius.circular(radius));
+  c.drawRRect(rr.shift(const Offset(0, 10)).inflate(2), _fill..color = harmony.ink.withValues(alpha: 0.10));
+  c.drawRRect(rr, _fill..color = harmony.card.withValues(alpha: alpha));
+  c.drawRRect(rr.deflate(1.5), _line
+    ..strokeWidth = 3
+    ..color = const Color(0xD9FFFFFF));
+  c.save();
+  c.clipRRect(rr);
+  c.drawRect(Rect.fromLTWH(r.left, r.top, r.width, math.min(18, r.height / 3)), _fill..color = const Color(0x33FFFFFF));
+  c.restore();
+}
+
+/// A round frosted pebble (the map's badges): soft shadow, milky glass, bright
+/// rim, a highlight; an optional coloured [glow] ring marks something live.
+void frostPebble(Canvas c, Offset o, double r, {Color? glow}) {
+  c.drawCircle(o.translate(0, 8), r, _fill..color = harmony.ink.withValues(alpha: 0.14));
+  if (glow != null) {
+    c.drawCircle(o, r + 6, _line
+      ..strokeWidth = 6
+      ..color = glow.withValues(alpha: 0.6));
+  }
+  c.drawCircle(o, r, _fill..color = harmony.card.withValues(alpha: 0.88));
+  c.drawCircle(o, r - 2, _line
+    ..strokeWidth = 4
+    ..color = const Color(0xE6FFFFFF));
+  c.drawOval(Rect.fromCenter(center: o.translate(-r * 0.2, -r * 0.5), width: r * 0.9, height: r * 0.28), _fill..color = const Color(0x40FFFFFF));
+}
