@@ -285,6 +285,44 @@ abstract final class Icons2 {
     c.drawLine(Offset(0, s * 0.06), Offset(s * 0.12, -s * 0.06), _stroke(color, s * 0.07));
   }
 
+  // ---- G-1 pause-sheet switches ----
+  static void sound(Canvas c, double s, Color color) {
+    c.drawPath(
+        Path()
+          ..moveTo(-s * 0.34, -s * 0.1)
+          ..lineTo(-s * 0.18, -s * 0.1)
+          ..lineTo(s * 0.02, -s * 0.27)
+          ..lineTo(s * 0.02, s * 0.27)
+          ..lineTo(-s * 0.18, s * 0.1)
+          ..lineTo(-s * 0.34, s * 0.1)
+          ..close(),
+        Paint()..color = color);
+    final st = _stroke(color, s * 0.08);
+    c.drawArc(Rect.fromCircle(center: Offset(s * 0.02, 0), radius: s * 0.17), -0.9, 1.8, false, st);
+    c.drawArc(Rect.fromCircle(center: Offset(s * 0.02, 0), radius: s * 0.31), -0.9, 1.8, false, st);
+  }
+
+  static void music(Canvas c, double s, Color color) {
+    final st = _stroke(color, s * 0.08);
+    c.drawPath(
+        Path()
+          ..moveTo(-s * 0.12, s * 0.2)
+          ..lineTo(-s * 0.12, -s * 0.26)
+          ..lineTo(s * 0.26, -s * 0.34)
+          ..lineTo(s * 0.26, s * 0.12),
+        st);
+    final p = Paint()..color = color;
+    c.drawOval(Rect.fromCenter(center: Offset(-s * 0.2, s * 0.22), width: s * 0.22, height: s * 0.17), p);
+    c.drawOval(Rect.fromCenter(center: Offset(s * 0.18, s * 0.14), width: s * 0.22, height: s * 0.17), p);
+  }
+
+  static void vibrate(Canvas c, double s, Color color) {
+    final st = _stroke(color, s * 0.08);
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: s * 0.34, height: s * 0.6), Radius.circular(s * 0.07)), st);
+    c.drawLine(Offset(-s * 0.32, -s * 0.12), Offset(-s * 0.32, s * 0.12), st);
+    c.drawLine(Offset(s * 0.32, -s * 0.12), Offset(s * 0.32, s * 0.12), st);
+  }
+
   // ---- P-8 focus mode ----
   /// Four corner brackets pointing outward (enter focus) / inward (leave it).
   static void _corners(Canvas c, double s, Color color, bool outward) {

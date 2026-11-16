@@ -148,6 +148,7 @@ jobs:
           retention-days: 30
       - name: No upload key yet
         if: env.UPLOAD_KEYSTORE_BASE64 == ''
+        working-directory: . # nothing is checked out in this case, so app/ does not exist
         run: echo "Add the WIGGLE_UPLOAD_* repository secrets to build the Play bundle (docs/store-checklist.md)."
 
   ios:

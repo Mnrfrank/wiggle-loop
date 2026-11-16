@@ -5,6 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle, TextDirection;
 
+import 'glass.dart';
 import 'theme.dart';
 
 TextPainter textPainter(String text, TextStyle style, {double? maxWidth}) => TextPainter(
@@ -24,6 +25,10 @@ TextPainter cachedText(String text, TextStyle style, {double? maxWidth}) {
   return _textCache[key] = textPainter(text, style, maxWidth: maxWidth);
 }
 
+/// How a [CandyButton] is drawn: solid candy (the main action), a glass key
+/// resting on a glass panel, or a glass key standing alone on the scene.
+enum ButtonLook { candy, key, soloKey }
+
 /// A tappable candy pill. Fires on release inside its rect (menus/HUD).
 class CandyButton {
   CandyButton({
@@ -35,6 +40,8 @@ class CandyButton {
     this.lip = Palette.playLip,
     this.textColor = Palette.white,
     this.icon,
+    this.look = ButtonLook.candy,
+    this.caption,
     double fontSize = 56,
   })  : _label = label,
         _fontSize = fontSize,
@@ -42,6 +49,13 @@ class CandyButton {
 
   /// Optional vector icon drawn instead of the label (fonts lack symbol glyphs).
   final void Function(Canvas canvas, double size, Color color)? icon;
+
+  /// G-1: glass keys (white icon/label on smoked glass). [caption] is a small
+  /// label under a round key (dock buttons); [on] draws a switched-on toggle.
+  final ButtonLook look;
+  final String? caption;
+  bool on = false;
+  TextPainter? _cap, _glassText;
 
   final String id;
   Rect rect;
@@ -51,6 +65,7 @@ class CandyButton {
   set label(String v) {
     if (v == _label) return;
     _label = v;
+    _glassText = null;
     _text = textPainter(v, Fonts.display(_fontSize, color: textColor));
   }
 
@@ -65,8 +80,47 @@ class CandyButton {
 
   void update(double dt) => _press += ((down ? 1.0 : 0.0) - _press) * math.min(1, dt * 22);
 
+  void _renderGlass(Canvas canvas) {
+    // the key itself is the square/pill at the top of the rect; the caption sits under it
+    final cap = caption;
+    final keyRect = cap == null ? rect : Rect.fromLTWH(rect.center.dx - (rect.height - 54) / 2, rect.top, rect.height - 54, rect.height - 54);
+    final s = 1 - _press * 0.06;
+    final c = keyRect.center;
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.scale(s, s);
+    canvas.translate(-c.dx, -c.dy);
+    glassKey(canvas, keyRect, press: _press, on: on, solo: look == ButtonLook.soloKey);
+    final ink = on ? Glass.onInk : Glass.text;
+    final at = c.translate(0, 5 * _press - (on ? 3 : 0));
+    if (icon != null && label.isEmpty) {
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      icon!(canvas, keyRect.shortestSide * 0.5, ink);
+      canvas.restore();
+    } else {
+      final t = _glassText ??= textPainter(label, Fonts.display(_fontSize, color: ink));
+      if (icon != null) {
+        final h = keyRect.height, total = h * 0.42 + 14 + t.width;
+        canvas.save();
+        canvas.translate(at.dx - total / 2 + h * 0.21, at.dy);
+        icon!(canvas, h * 0.42, ink);
+        canvas.restore();
+        t.paint(canvas, Offset(at.dx - total / 2 + h * 0.42 + 14, at.dy - t.height / 2));
+      } else {
+        t.paint(canvas, Offset(at.dx - t.width / 2, at.dy - t.height / 2));
+      }
+    }
+    canvas.restore();
+    if (cap != null) {
+      final t = _cap ??= textPainter(cap, Fonts.body(30, color: Glass.text, weight: 800));
+      t.paint(canvas, Offset(rect.center.dx - t.width / 2, rect.bottom - 46));
+    }
+  }
+
   void render(Canvas canvas, {double pulse = 0}) {
     if (!visible) return;
+    if (look != ButtonLook.candy) return _renderGlass(canvas);
     final s = 1 + pulse - _press * 0.05;
     final c = rect.center;
     canvas.save();
