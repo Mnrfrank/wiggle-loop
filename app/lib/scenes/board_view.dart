@@ -15,6 +15,7 @@ import '../board/pickups.dart';
 import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
+import '../meta/board_theme.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart' show BakedLayer;
 import '../ui/sprites.dart';
@@ -102,6 +103,22 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
   }
   final BakedLayer _static = BakedLayer(); // tray, slabs, burrow, flag, obstacles
+
+  // ===== G-3: BOARD THEMES =====
+  BoardTheme get theme => game.boardTheme;
+  int _bakedTheme = -1;
+
+  /// Re-bakes the board in the current theme (the editor calls it on every pick).
+  void refreshTheme() {
+    _static.invalidate();
+    _bakedTheme = game.themeVersion;
+  }
+
+  static const Map<TubeLook, String> _tubeKind = {TubeLook.soft: 'matte', TubeLook.stone: 'stone', TubeLook.glass: 'matte'};
+  static final Map<(TileType, TubeLook), String> _tubeNames = {};
+  static String _tubeSprite(TileType t, TubeLook look) =>
+      _tubeNames.putIfAbsent((t, look), () => _trackSprite(t, false).replaceFirst('track_', 'tube_').replaceFirst('_off', '_${_tubeKind[look]}'));
+  final List<(Offset, double, TileType)> _cores = []; // joined pipes that get a white core stripe after the batch
   double get tile => kBoardPx / board.grid;
 
   /// Sparks spawned at freshly matched joints.
@@ -216,10 +233,18 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   // ---- static layer ---------------------------------------------------------
   void _bake(Canvas c) {
     final T = tile;
-    // tray: candy lavender with a chunky lip
+    // tray: the theme's colour with a chunky lip (the grooves between tiles are the tray)
+    final th = theme;
     final tray = RRect.fromLTRBR(-24, -24, kBoardPx + 24, kBoardPx + 24, const Radius.circular(48));
-    c.drawRRect(tray.shift(const Offset(0, 22)), Paint()..color = Palette.trayLip);
-    c.drawRRect(tray, Paint()..color = Palette.tray);
+    c.drawRRect(tray.shift(const Offset(0, 22)), Paint()..color = th.trayLip);
+    c.drawRRect(tray, Paint()..color = th.look == TubeLook.glass ? th.tray.withValues(alpha: 0.86) : th.tray);
+    if (th.look == TubeLook.glass) {
+      // smoked glass: a bright rim on top
+      c.drawRRect(tray.deflate(2), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = Palette.white.withValues(alpha: 0.28));
+    }
     final sp = game.sprites;
     if (sp != null) {
       _bakeSprites(c, sp, T);
@@ -266,15 +291,39 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
   }
 
+  /// A frosted glass tile: translucent body, hairline edge, bright top rim.
+  void _glassSlab(Canvas c, Offset o, double T, bool fixed) {
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T * 0.88, height: T * 0.86), Radius.circular(T * 0.2));
+    c.drawRRect(r.shift(Offset(0, T * 0.04)), Paint()..color = const Color(0x590A1030));
+    c.drawRRect(r, Paint()..color = (fixed ? theme.tileFixed : theme.tile).withValues(alpha: fixed ? 0.3 : 0.2));
+    c.drawRRect(r.deflate(1), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = Palette.white.withValues(alpha: 0.42));
+    c.drawLine(Offset(r.left + T * 0.2, r.top + T * 0.07), Offset(r.right - T * 0.2, r.top + T * 0.07), Paint()
+      ..strokeWidth = T * 0.03
+      ..strokeCap = StrokeCap.round
+      ..color = Palette.white.withValues(alpha: 0.7));
+  }
+
   /// Static layer from the Blender atlas: slabs, burrow, flag, portals, pads,
   /// rocks and signposts (the signpost arrow stays procedural: it points at
   /// this level's exit).
   void _bakeSprites(Canvas c, SpriteAtlas sp, double T) {
+    final th = theme;
     for (final row in board.tiles) {
       for (final t in row) {
         final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
         final isRock = t.type == TileType.rock;
-        sp.draw(c, isRock ? 'slab_moss' : t.fixed ? 'slab_fixed' : 'slab_cream', o, T);
+        switch (th.look) {
+          case TubeLook.candy:
+            sp.draw(c, isRock ? 'slab_moss' : t.fixed ? 'slab_fixed' : 'slab_cream', o, T);
+          case TubeLook.glass:
+            _glassSlab(c, o, T, isRock || t.fixed);
+          case TubeLook.soft:
+          case TubeLook.stone:
+            sp.draw(c, 'slab_soft', o, T, tint: isRock || t.fixed ? th.tileFixed : th.tile);
+        }
         if (t.fixed && t.type.rotatable) _rivets(c, Rect.fromCenter(center: o, width: T * 0.86, height: T * 0.86), T);
         if (t.def.rest) sp.draw(c, 'restpad', o, T, scale: 0.95);
         switch (t.type) {
@@ -472,6 +521,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   // ---- per frame ------------------------------------------------------------
   @override
   void render(Canvas canvas) {
+    if (_bakedTheme != game.themeVersion) refreshTheme();
     _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), game.pixelScale, _bake);
     final T = tile;
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
@@ -482,7 +532,20 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _track(canvas, t, T, board.connected.contains(t), solvedPulse);
       }
     }
-    _batch?.flush(canvas); // every candy pipe in one draw call
+    _batch?.flush(canvas); // every pipe in one draw call
+    if (_cores.isNotEmpty) {
+      // joined pipes: a white core stripe on top (shape, not hue alone)
+      final core = _stroke(T * 0.055, Palette.white.withValues(alpha: 0.92))..strokeCap = StrokeCap.round;
+      for (final (o, angle, type) in _cores) {
+        canvas.save();
+        canvas.translate(o.dx, o.dy);
+        canvas.rotate(angle);
+        _shape(canvas, type, T / 2, core);
+        canvas.restore();
+      }
+      _cores.clear();
+      _sp.strokeCap = StrokeCap.butt;
+    }
     _pops(canvas, T);
     canvas.save();
     canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
@@ -556,7 +619,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     if (!game.lowFx) canvas.drawPath(path, st..strokeWidth = T * 0.34..color = game.skin.trail.withValues(alpha: 0.22));
-    canvas.drawPath(path, st..strokeWidth = T * 0.19..color = game.skin.trail);
+    canvas.drawPath(path, st..strokeWidth = T * theme.trailWidth..color = game.skin.trail);
     canvas.drawPath(path, st..strokeWidth = T * 0.06..color = Palette.white.withValues(alpha: 0.6));
     if (r.phase == RunPhase.escaped && escapedAt >= 0) {
       // ignition WAVE: gold sweeps den -> exit along the painted route
@@ -902,6 +965,23 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final sp = game.sprites;
     if (sp != null) {
       final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
+      final th = theme;
+      if (th.look != TubeLook.candy) {
+        // G-3: a white Blender pipe tinted to the theme (glass: milky, see-through)
+        if (lit && th.glow && !game.lowFx) {
+          final boost = 1 + solvedPulse * 0.6;
+          canvas.save();
+          canvas.translate(o.dx, o.dy);
+          canvas.rotate(angle);
+          _shape(canvas, t.type, h, _stroke(w * 2.2, th.lit.withValues(alpha: 0.16 * boost)));
+          _shape(canvas, t.type, h, _stroke(w * 1.55, th.lit.withValues(alpha: 0.26 * boost)));
+          canvas.restore();
+        }
+        final col = lit ? th.lit : (th.look == TubeLook.glass ? th.off.withValues(alpha: 0.78) : th.off);
+        _batchFor(sp).add(_tubeSprite(t.type, th.look), o, T, angle: angle, tint: col);
+        if (lit && th.coreStripe) _cores.add((o, angle, t.type));
+        return;
+      }
       if (lit && !game.lowFx) {
         // neon halo under the candy pipe (procedural: it pulses when solved)
         final boost = 1 + solvedPulse * 0.6;
@@ -967,14 +1047,20 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final lit = board.connected.contains(a);
       final age = (nowMs - j.born).clamp(0.0, 400.0) / 400;
       final pop = age < 1 ? (1 + 0.8 * math.sin(age * math.pi)) : 1.0;
-      if (lit) {
-        canvas.drawCircle(p, T * 0.11 * pop, Paint()..color = Palette.neonGlow.withValues(alpha: 0.35));
+      final th = theme;
+      if (lit && th.look != TubeLook.candy && !th.glow) {
+        // a white ring where two joined pipes meet (the toy look)
+        canvas.drawCircle(p, T * 0.075 * pop, Paint()..color = Palette.white);
+        canvas.drawCircle(p, T * 0.048 * pop, Paint()..color = th.lit);
+      } else if (lit) {
+        final g = th.look == TubeLook.candy ? Palette.neonGlow : th.lit;
+        canvas.drawCircle(p, T * 0.11 * pop, Paint()..color = g.withValues(alpha: 0.35));
         canvas.drawCircle(p, T * 0.065 * pop, Paint()..color = Palette.neonCore);
         canvas.drawCircle(p, T * 0.1 * pop, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = T * 0.018
           ..color = Palette.white);
-      } else {
+      } else if (th.look == TubeLook.candy || th.look == TubeLook.glass) {
         canvas.drawCircle(p, T * 0.05 * pop, Paint()..color = Palette.white.withValues(alpha: 0.9));
       }
       if (age < 1) {

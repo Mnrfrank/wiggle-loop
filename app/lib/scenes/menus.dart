@@ -191,6 +191,10 @@ class SkinsScene extends MenuScreen {
   @override
   double get contentHeight => ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 200; // room above the toast
 
+  // G-3: the board's look lives next to the snake's
+  @override
+  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
+
   Rect _card(int i) => Rect.fromLTWH(i.isEven ? 50 : 560, (i ~/ 2) * (_ch + _gap) + 10, _cw, _ch);
 
   @override
@@ -301,6 +305,9 @@ class SettingsScene extends MenuScreen {
   SettingsScene() : super('Settings', 'Sound, music, effects and purchases');
 
   static const double _rowH = 150;
+  @override
+  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
+
   late final List<(String, String, bool Function(), void Function(bool))> _rows = [
     ('Music', 'calm ambient loops', () => game.progress.music, (v) => game.progress.music = v),
     ('Sound effects', 'clicks, pops and rising trail notes', () => game.progress.sound, (v) => game.progress.sound = v),

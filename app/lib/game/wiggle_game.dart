@@ -23,11 +23,13 @@ import '../meta/audio.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import '../meta/medals.dart';
+import '../meta/board_theme.dart';
 import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
+import '../scenes/board_style.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
@@ -79,6 +81,22 @@ class WiggleGame extends FlameGame {
   double _clockSec = 0;
   double get nowSec => _clockSec;
   Skin get skin => skinById(progress.skin);
+
+  // ===== G-3: BOARD THEMES =====
+  BoardTheme? _theme;
+
+  /// The board's look right now (the player's style resolved on its theme).
+  BoardTheme get boardTheme => _theme ??= progress.board.resolve();
+
+  /// Bumped whenever the look changes: baked board and backdrop layers re-bake.
+  int themeVersion = 0;
+
+  /// Call after changing [Progress.board]: redraws every board and saves.
+  void boardStyleChanged({bool save = true}) {
+    _theme = null;
+    themeVersion++;
+    if (save) saveProgress();
+  }
 
   /// Last campaign level opened (the home map centres on it).
   int currentLevel = 0;
@@ -173,6 +191,12 @@ class WiggleGame extends FlameGame {
           gameScene?.toggleFocus();
         case 'zoom': // zoom to N x the fitted board (focus mode)
           gameScene?.zoomTo(double.parse(parts[1]));
+        case 'boardstyle':
+          showBoardStyle();
+        case 'theme': // G-3: pick a ready-made board theme (screenshots)
+          progress.board.pick(parts[1]);
+          boardStyleChanged();
+          gameScene?.view.refreshTheme();
         case 'plan': // taps for an N-star route on the open level (real-tap driver)
           _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
         case 'day': // pin the calendar to day N (play-test driver)
@@ -247,6 +271,7 @@ class WiggleGame extends FlameGame {
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
   void showSettings() => _show(SettingsScene());
+  void showBoardStyle() => _show(BoardStyleScene());
   void startGame(int index, {bool zen = false}) {
     if (!zen) currentLevel = index;
     _show(GameScene(index: index, zen: zen));
@@ -313,6 +338,7 @@ class WiggleGame extends FlameGame {
       _prefs = await SharedPreferences.getInstance();
       final raw = _prefs!.getString(Progress.saveKey);
       if (raw != null) progress.copyFrom(Progress.fromJson(jsonDecode(raw) as Map<String, dynamic>));
+      boardStyleChanged(save: false);
       gameLog('loaded progress unlocked=${progress.unlocked} stars=${progress.totalStars}');
     } catch (e) {
       gameLog('save unavailable ($e): playing from memory');

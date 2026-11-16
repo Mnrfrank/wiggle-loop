@@ -16,9 +16,12 @@ abstract class MenuScreen extends Screen {
   final String title, subtitle;
   final bool zen; // calm paper look
 
-  static const double top = 330; // content starts here (screen y)
+  /// Screen y where the scrolling content starts (a screen with a fixed header
+  /// part, like the board-style preview, starts it lower).
+  double get top => 330;
   final Scroller scroll = Scroller();
   late CandyButton _back;
+  CandyButton? _action; // optional title-bar button on the right (e.g. 'Board')
   int? _backPointer;
   Offset? _downAt;
   late TextPainter _title, _sub;
@@ -29,6 +32,9 @@ abstract class MenuScreen extends Screen {
   void tapContent(Offset p) {} // content coords
   void paintOverlay(Canvas canvas) {} // screen coords, over the list
   void goBack();
+
+  /// G-3: a screen may offer one title-bar button on the right.
+  (String, void Function())? get headerAction => null;
   void swipeLeft() {}
   void swipeRight() {}
 
@@ -50,6 +56,10 @@ abstract class MenuScreen extends Screen {
         lip: zen ? Palette.ghost : Palette.hudBtnLip,
         textColor: ink,
         onTap: goBack);
+    final a = headerAction;
+    if (a != null) {
+      _action = CandyButton(id: 'action', rect: const Rect.fromLTWH(830, 96, 206, 120), label: a.$1, fontSize: 46, onTap: a.$2);
+    }
     _title = textPainter(title, Fonts.display(80, color: ink));
     _sub = textPainter(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft), maxWidth: 960);
     // tall phones show more than the 1920 design height: scroll to the real bottom
@@ -62,14 +72,17 @@ abstract class MenuScreen extends Screen {
     t += dt;
     scroll.update(dt);
     _back.update(dt);
+    _action?.update(dt);
   }
 
   @override
   void pointerDown(int pointer, Offset p, double ts) {
-    if (_back.hit(p) && _backPointer == null) {
-      _back.down = true;
-      _backPointer = pointer;
-      return;
+    for (final b in [_back, ?_action]) {
+      if (b.hit(p) && _backPointer == null) {
+        b.down = true;
+        _backPointer = pointer;
+        return;
+      }
     }
     _downAt = p;
     scroll.down(pointer, p, ts);
@@ -81,11 +94,14 @@ abstract class MenuScreen extends Screen {
   @override
   void pointerUp(int pointer, Offset p, double ts) {
     if (pointer == _backPointer) {
-      _back.down = false;
       _backPointer = null;
-      if (_back.hit(p)) {
-        game.uiFeedback();
-        goBack();
+      for (final b in [_back, ?_action]) {
+        if (!b.down) continue;
+        b.down = false;
+        if (b.hit(p)) {
+          game.uiFeedback();
+          b.onTap();
+        }
       }
       return;
     }
@@ -109,6 +125,7 @@ abstract class MenuScreen extends Screen {
     scroll.cancel(pointer);
     if (pointer == _backPointer) {
       _back.down = false;
+      _action?.down = false;
       _backPointer = null;
     }
   }
@@ -123,6 +140,7 @@ abstract class MenuScreen extends Screen {
     _title.paint(canvas, Offset(540 - _title.width / 2, 110));
     _sub.paint(canvas, Offset(540 - _sub.width / 2, 215));
     _back.render(canvas);
+    _action?.render(canvas);
     paintOverlay(canvas);
   }
 
