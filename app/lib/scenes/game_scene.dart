@@ -26,6 +26,7 @@ import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'board_view.dart';
@@ -94,6 +95,8 @@ class GameScene extends Screen {
   // ===== P-8: FOCUS MODE =====
   /// The board camera: zoom + pan in focus mode, the classic layout otherwise.
   final FocusCamera cam = FocusCamera();
+  /// Everything behind the HUD (frosted once behind the pause / celebration sheets).
+  late final List<Component> backLayers;
   final Map<int, Offset> _touches = {}; // fingers on the board (focus mode)
   ({double dist, double scale, Offset local})? _pinch; // two-finger zoom in progress
   Offset? _panFrom; // where a one-finger drag started
@@ -101,11 +104,13 @@ class GameScene extends Screen {
   double _lastManualAt = -1e9; // view ms of the player's last zoom/pan (pauses the snake-follow)
   double zoomShownAt = -1e9; // view ms the zoom changed (the % pill)
 
-  static const _focusSlots = [Offset(330, 182), Offset(410, 182), Offset(490, 182)];
-  static const _classicSlots = [Offset(450, 450), Offset(540, 450), Offset(630, 450)];
+  static const _focusSlots = [Offset(330, 175), Offset(410, 175), Offset(490, 175)];
+  // the star chip sits left of the timer chip on timed levels, centred otherwise
+  static const _timedSlots = [Offset(318, 345), Offset(408, 345), Offset(498, 345)];
+  static const _centredSlots = [Offset(450, 345), Offset(540, 345), Offset(630, 345)];
 
   void _applyFocusLayout() {
-    view.starSlots = cam.on ? _focusSlots : _classicSlots;
+    view.starSlots = cam.on ? _focusSlots : (timed ? _timedSlots : _centredSlots);
     _touches.clear();
     _pinch = null;
     _panning = false;
@@ -168,14 +173,22 @@ class GameScene extends Screen {
     board = BoardState(level);
     run = SnakeRun(board, zen: zen);
     view = BoardView(board)..run = run;
-    CandyButton hud(String id, Rect r, void Function(Canvas, double, Color) icon, void Function() onTap) =>
-        CandyButton(id: id, rect: r, label: '', icon: icon, face: Palette.hudBtn, lip: Palette.hudBtnLip,
-            textColor: Palette.ink, onTap: onTap);
+    // ===== G-1: GLASS HUD =====
+    // A glass bar on top (map, title, pause), star + timer chips under it, and
+    // a glass dock under the board (hint, focus, restart, slow-mo). The one
+    // main action of a moment (NEXT, RETRY, RESUME) stays solid candy.
+    CandyButton key(String id, Rect r, void Function(Canvas, double, Color) icon, void Function() onTap,
+            {String? caption, bool solo = false}) =>
+        CandyButton(id: id, rect: r, label: '', icon: icon, onTap: onTap, caption: caption,
+            look: solo ? ButtonLook.soloKey : ButtonLook.key);
+    Rect dock(int slot) => Rect.fromLTWH(70 + slot * 240.0, 1744, 220, 160);
     _buttons = [
-      hud('home', const Rect.fromLTWH(48, 120, 130, 120), zen ? Icons2.zen : Icons2.home, _leave),
-      hud('focus', const Rect.fromLTWH(476, 120, 124, 120), Icons2.expand, toggleFocus),
-      hud('pause', const Rect.fromLTWH(760, 120, 124, 120), Icons2.pause, pause),
-      hud('restart', const Rect.fromLTWH(902, 120, 130, 120), restartIcon, () => _load(index)),
+      key('home', const Rect.fromLTWH(54, 112, 126, 126), zen ? Icons2.zen : Icons2.home, _leave),
+      key('pause', const Rect.fromLTWH(900, 112, 126, 126), Icons2.pause, pause),
+      key('hint', dock(0), Icons2.bulb, _hint, caption: 'Hint'),
+      key('focus', dock(1), Icons2.expand, toggleFocus, caption: 'Focus'),
+      key('restart', dock(2), restartIcon, () => _load(index), caption: 'Restart'),
+      key('slowmo', dock(3), Icons2.timer, _slowmo, caption: 'Slow-mo')..visible = false,
       CandyButton(
           id: 'next',
           rect: const Rect.fromLTWH(560, 1790, 420, 124),
@@ -191,36 +204,57 @@ class GameScene extends Screen {
           face: Palette.next, lip: Palette.nextLip, onTap: _rescue)
         ..visible = false,
       CandyButton(id: 'skipad', rect: const Rect.fromLTWH(770, 1600, 220, 84), label: 'SKIP', fontSize: 40, icon: Icons2.video,
-          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _skip)
-        ..visible = false,
-      hud('hint', const Rect.fromLTWH(618, 120, 124, 120), Icons2.bulb, _hint),
-      CandyButton(id: 'slowmo', rect: const Rect.fromLTWH(760, 1800, 270, 96), label: 'Slow-mo', fontSize: 40, icon: Icons2.video,
-          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _slowmo)
+          look: ButtonLook.soloKey, onTap: _skip)
         ..visible = false,
     ];
     _focusButtons = [
-      hud('unfocus', const Rect.fromLTWH(48, 120, 130, 120), Icons2.compress, toggleFocus),
-      hud('fpause', const Rect.fromLTWH(902, 120, 130, 120), Icons2.pause, pause),
-      hud('zout', const Rect.fromLTWH(690, 1800, 110, 104), Icons2.minus, () {
+      key('unfocus', const Rect.fromLTWH(54, 112, 126, 126), Icons2.compress, toggleFocus, solo: true),
+      key('fpause', const Rect.fromLTWH(900, 112, 126, 126), Icons2.pause, pause, solo: true),
+      key('zout', const Rect.fromLTWH(690, 1800, 110, 104), Icons2.minus, () {
         cam.zoomBy(1 / 1.3);
         _zoomed();
-      }),
-      hud('zfit', const Rect.fromLTWH(812, 1800, 110, 104), Icons2.fit, () {
+      }, solo: true),
+      key('zfit', const Rect.fromLTWH(812, 1800, 110, 104), Icons2.fit, () {
         cam.fit();
         _zoomed();
-      }),
-      hud('zin', const Rect.fromLTWH(934, 1800, 110, 104), Icons2.plus, () {
+      }, solo: true),
+      key('zin', const Rect.fromLTWH(934, 1800, 110, 104), Icons2.plus, () {
         cam.zoomBy(1.3);
         _zoomed();
-      }),
+      }, solo: true),
     ];
+    // the pause sheet: RESUME in candy, the rest in glass, and three switches
+    CandyButton toggle(String id, int slot, String caption, void Function(Canvas, double, Color) icon, bool Function() get,
+        void Function(bool) set) {
+      late final CandyButton b;
+      b = CandyButton(
+          id: id,
+          rect: Rect.fromLTWH(230 + slot * 210.0, 1262, 200, 174),
+          label: '',
+          icon: icon,
+          caption: caption,
+          look: ButtonLook.key,
+          onTap: () {
+            set(!get());
+            b.on = get();
+            game.applySettings();
+            game.saveProgress();
+          })
+        ..on = get();
+      return b;
+    }
+
+    final pr = game.progress;
     _pauseButtons = [
-      CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 820, 500, 150), label: 'RESUME', fontSize: 72,
+      CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 770, 500, 150), label: 'RESUME', fontSize: 72,
           face: Palette.next, lip: Palette.nextLip, onTap: () => paused = false),
-      CandyButton(id: 'prestart', rect: const Rect.fromLTWH(290, 1010, 500, 130), label: 'Restart', fontSize: 60,
-          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: () => _load(index)),
-      CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1170, 500, 130), label: zen ? 'Zen page' : 'Level map', fontSize: 60,
-          face: Palette.hudBtn, lip: Palette.hudBtnLip, textColor: Palette.ink, onTap: _leave),
+      CandyButton(id: 'prestart', rect: const Rect.fromLTWH(290, 962, 500, 116), label: 'Restart', fontSize: 56,
+          look: ButtonLook.key, onTap: () => _load(index)),
+      CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1104, 500, 116), label: zen ? 'Zen page' : 'Level map', fontSize: 56,
+          look: ButtonLook.key, onTap: _leave),
+      toggle('tsound', 0, 'Sound', Icons2.sound, () => pr.sound, (v) => pr.sound = v),
+      toggle('tmusic', 1, 'Music', Icons2.music, () => pr.music, (v) => pr.music = v),
+      toggle('thaptic', 2, 'Vibration', Icons2.vibrate, () => pr.haptics, (v) => pr.haptics = v),
     ];
     _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
         fontSize: 70, face: Palette.next, lip: Palette.nextLip, onTap: _afterCelebration);
@@ -229,7 +263,8 @@ class GameScene extends Screen {
     final dim = PaintLayer((c) {
       if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = Palette.ink.withValues(alpha: 0.28 * cam.blend));
     }, priority: 0);
-    addAll([zen ? PaperBackdrop() : Backdrop(), dim, view, _hud]);
+    backLayers = [zen ? PaperBackdrop() : Backdrop(), dim, view];
+    addAll([...backLayers, _hud]);
     game.addTicker(_tick);
     cam.setArea(game.visibleDesign);
     if (game.progress.focus) {
@@ -377,9 +412,10 @@ class GameScene extends Screen {
         case 'slowmo':
           b.visible = !f && !zen && p == RunPhase.run && !slowmoUsed;
         case 'home':
+          b.visible = !f; // focus mode keeps only: leave focus, pause, zoom
         case 'restart':
         case 'focus':
-          b.visible = !f; // focus mode keeps only: leave focus, pause, zoom
+          b.visible = !f && live; // dock keys: the dock makes way for NEXT / RETRY
       }
     }
   }
@@ -824,6 +860,14 @@ class _Hud extends Component {
   late final TextPainter _stamp = textPainter('3 STARS!', Fonts.display(132, color: Palette.star)),
       _stampLip = textPainter('3 STARS!', Fonts.display(132, color: Palette.starLip));
   final Map<String, TextPainter> _clock = {};
+  final Frost _frost = Frost();
+  bool _frostTried = false;
+
+  @override
+  void onRemove() {
+    _frost.clear();
+    super.onRemove();
+  }
   final Paint _topShade = Paint()
     ..shader = Gradient.linear(const Offset(0, 40), const Offset(0, 330),
         [Palette.ink.withValues(alpha: 0.42), Palette.ink.withValues(alpha: 0)]);
@@ -844,7 +888,7 @@ class _Hud extends Component {
                 : finale
                     ? 'Chapter ${l.chapter} · Finale'
                     : 'Chapter ${l.chapter} · Level ${l.level}',
-        Fonts.display(64, color: ink));
+        Fonts.display(52, color: Glass.text));
     _sub = textPainter(
         ds != null
             ? '${ds.weekdayName}  ·  ${ds.label}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
@@ -853,7 +897,7 @@ class _Hud extends Component {
                 : scene.zen
                 ? 'the snake waits for the whole route'
                 : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
-        Fonts.body(38, color: scene.zen ? Palette.zenInk.withValues(alpha: 0.7) : Palette.inkSoft));
+        Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;
     _timeLine = null;
     _rivalLine = null;
@@ -865,16 +909,16 @@ class _Hud extends Component {
             : ev != null
                 ? [ev.tagline, 'Finish all $kEventLevels for the ${skinById(ev.skin).name} skin']
                 : l.hints;
-    _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(42, color: ink), maxWidth: 960)];
-    _escaped = textPainter('Escaped!', Fonts.display(76, color: Palette.ink));
-    _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Palette.inkSoft));
-    _zenDone = textPainter('zen — nothing to prove', Fonts.body(34, color: Palette.inkSoft));
-    _trapped = textPainter('Trapped!', Fonts.display(84, color: Palette.ink));
-    _trappedSub = textPainter('tap the board to try again', Fonts.body(36, color: Palette.inkSoft));
-    _paused = textPainter('Paused', Fonts.display(96, color: Palette.ink));
-    _tip = textPainter('Tip: build the whole route first —\nconnect the den last!', Fonts.body(40, color: Palette.playLip, weight: 800),
-        maxWidth: 940);
-    _celebrate = textPainter('Chapter ${l.chapter} painted!', Fonts.display(76, color: Palette.ink));
+    _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(34, color: ink, weight: 700), maxWidth: 980)];
+    _escaped = textPainter('Escaped!', Fonts.display(76, color: Glass.text));
+    _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Glass.textSoft));
+    _zenDone = textPainter('zen — nothing to prove', Fonts.body(34, color: Glass.textSoft));
+    _trapped = textPainter('Trapped!', Fonts.display(84, color: Glass.text));
+    _trappedSub = textPainter('tap the board to try again', Fonts.body(36, color: Glass.textSoft));
+    _paused = textPainter('Paused', Fonts.display(96, color: Glass.text));
+    _tip = textPainter('Tip: build the whole route first —\nconnect the den last!', Fonts.body(36, color: Glass.text, weight: 800),
+        maxWidth: 900);
+    _celebrate = textPainter('Chapter ${l.chapter} painted!', Fonts.display(76, color: Glass.text));
     _painted = null;
     _skinToast = null;
   }
@@ -885,8 +929,7 @@ class _Hud extends Component {
     canvas.translate(540, cy);
     canvas.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
     final card = RRect.fromRectAndRadius(Rect.fromLTRB(-480, -h / 2, 480, h / 2), const Radius.circular(48));
-    canvas.drawRRect(card.shift(const Offset(0, 14)), Paint()..color = Palette.hudBtnLip);
-    canvas.drawRRect(card, Paint()..color = Palette.banner);
+    glassPanel(canvas, card);
     body(canvas);
     canvas.restore();
   }
@@ -897,12 +940,12 @@ class _Hud extends Component {
       final sc = pp <= 0 ? 0.001 : pp < 1 ? 1 + 0.35 * math.sin(pp * math.pi) : 1.0;
       final sp = starPath(size * sc).shift(at.translate(i * size * 2.3, 0));
       final on = i < got;
-      c.drawPath(sp, Paint()..color = on ? Palette.star : Palette.white);
+      c.drawPath(sp, Paint()..color = on ? Palette.star : Palette.white.withValues(alpha: 0.2));
       c.drawPath(sp, Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5
         ..strokeJoin = StrokeJoin.round
-        ..color = Palette.ink.withValues(alpha: on ? 0.9 : 0.35));
+        ..color = on ? Palette.starLip : Palette.white.withValues(alpha: 0.75));
     }
   }
 
@@ -916,31 +959,39 @@ class _Hud extends Component {
       canvas.drawRect(Rect.fromLTRB(vis.left, vis.top, vis.right, 330),
           _topShade..color = Palette.white.withValues(alpha: s.cam.blend));
     }
+    final live = run.phase == RunPhase.build || run.phase == RunPhase.run;
     if (!focus) {
-      _title.paint(canvas, Offset(540 - _title.width / 2, 262));
-      if (s.toast == null || s.toastLeft <= 0) _sub.paint(canvas, Offset(540 - _sub.width / 2, 338));
+      // the glass top bar: map key, title + subtitle, pause key
+      glassRect(canvas, const Rect.fromLTWH(40, 100, 1000, 150), radius: 75);
+      _title.paint(canvas, Offset(204, 175 - 4 - _title.height + 12));
+      _sub.paint(canvas, const Offset(206, 186));
+      // ...and the glass dock under the board while the level is being played
+      if (live) glassRect(canvas, const Rect.fromLTWH(60, 1736, 960, 172), radius: 86);
     }
     if (!s.zen) {
+      // the star chip: three slots, gold as each star lands
+      final mid = v.starSlots[1];
+      glassRect(canvas, Rect.fromCenter(center: mid, width: 320, height: 96), radius: 48, lift: 9);
       for (var i = 0; i < 3; i++) {
         final c = v.starSlots[i];
         final got = i < run.starsCollected;
         final landed = got && !v.flyers.any((f) => f.slot == i);
-        final sp = starPath(landed ? 40 : 34).shift(c);
+        final sp = starPath(landed ? 38 : 32).shift(c);
         if (landed) {
           canvas.drawPath(sp.shift(const Offset(0, 5)), Paint()..color = Palette.starLip);
           canvas.drawPath(sp, Paint()..color = Palette.star);
         } else {
-          canvas.drawPath(sp, Paint()..color = Palette.white.withValues(alpha: 0.6));
+          canvas.drawPath(sp, Paint()..color = Palette.white.withValues(alpha: 0.2));
+          canvas.drawPath(sp, Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5
+            ..strokeJoin = StrokeJoin.round
+            ..color = Palette.white.withValues(alpha: 0.78));
         }
-        canvas.drawPath(sp, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..strokeJoin = StrokeJoin.round
-          ..color = Palette.ink.withValues(alpha: landed ? 0.9 : 0.5));
       }
     }
-    if (s.medals != null && (run.phase == RunPhase.build || run.phase == RunPhase.run)) {
-      _timerChip(canvas, s, focus ? const Offset(712, 182) : const Offset(880, 450));
+    if (s.medals != null && live) {
+      _timerChip(canvas, s, focus ? const Offset(712, 175) : const Offset(724, 345));
     }
     switch (run.phase) {
       case RunPhase.build:
@@ -948,14 +999,14 @@ class _Hud extends Component {
         if (focus) {
           // nothing under the board in focus mode
         } else if (s.tip && run.phase == RunPhase.build) {
-          final r = Rect.fromCenter(center: const Offset(540, 1655), width: 980, height: _tip.height + 50);
-          candyCard(canvas, r, face: const Color(0xFFFFF2E4), lip: const Color(0xFFF3C9A4), radius: 36, depth: 8);
-          _tip.paint(canvas, Offset(540 - _tip.width / 2, r.top + 25));
+          final r = Rect.fromCenter(center: const Offset(540, 1648), width: _tip.width + 90, height: _tip.height + 44);
+          glassRect(canvas, r, radius: 40, lift: 8);
+          _tip.paint(canvas, Offset(540 - _tip.width / 2, r.top + 22));
         } else {
-          var y = 1590.0;
+          var y = 1576.0;
           for (final h in _hints) {
             h.paint(canvas, Offset(540 - h.width / 2, y));
-            y += h.height + 8;
+            y += h.height + 6;
           }
         }
       case RunPhase.escaped:
@@ -981,7 +1032,7 @@ class _Hud extends Component {
               final pts = game.table.paintings[s.level.painting];
               if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail, still: grow >= 1);
               _escaped.paint(c, Offset(-240, -86));
-              _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Palette.inkSoft));
+              _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Glass.textSoft));
               _painted!.paint(c, Offset(-240, 2));
               if (s.medals == null) {
                 _tapNext.paint(c, Offset(-240, 50));
@@ -990,7 +1041,7 @@ class _Hud extends Component {
                 final m = s.medalWon;
                 _timeLine ??= textPainter(
                     '${formatTime(s.clockMs / 1000)}  ·  ${m == Medal.none ? 'no medal' : m.label}${s.newBestTime ? '  ·  best!' : ''}',
-                    Fonts.body(36, color: m == Medal.none ? Palette.inkSoft : Palette.ink, weight: 900));
+                    Fonts.body(36, color: m == Medal.none ? Glass.textSoft : Glass.text, weight: 900));
                 _timeLine!.paint(c, const Offset(-240, 48));
                 final sp = game.sprites;
                 if (m != Medal.none && sp != null) {
@@ -1004,7 +1055,7 @@ class _Hud extends Component {
           final ns = s.result?.newSkin ?? s.eventSkinWon;
           if (ns != null) {
             _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Palette.ink, weight: 900));
-            final r = Rect.fromCenter(center: const Offset(540, 172), width: _skinToast!.width + 90, height: 96);
+            final r = Rect.fromCenter(center: const Offset(540, 470), width: _skinToast!.width + 90, height: 96);
             candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
             _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
           }
@@ -1034,7 +1085,7 @@ class _Hud extends Component {
       b.render(canvas, pulse: b.id == 'next' ? math.sin(v.nowMs / 260) * 0.03 : 0);
       if (b.id == 'hint' && b.visible) {
         // hint count badge (a video badge when out of hints)
-        final o = Offset(b.rect.right - 14, b.rect.top + 18);
+        final o = Offset(b.rect.center.dx + 46, b.rect.top + 12);
         canvas.drawCircle(o, 26, Paint()..color = Palette.play);
         final h = game.progress.hints;
         if (h > 0) {
@@ -1077,25 +1128,33 @@ class _Hud extends Component {
     final ts = s.toast;
     if (ts != null && s.toastLeft > 0) {
       final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
-      // in the subtitle's place (hidden meanwhile), clear of the star slots and the timer
-      // (a two-line toast grows upward over the title, never down onto the stars)
+      // a glass pill between the chips and the board (it grows upward if it wraps)
       final h = tp.height + 36;
-      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, math.min(326, 404 - h), tp.width + 70, h);
-      candyCard(canvas, r, face: Palette.ink, lip: Palette.inkSoft, radius: r.height / 2, depth: 6);
+      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, 522 - h, tp.width + 70, h);
+      glassRect(canvas, r, radius: math.min(h / 2, 46), lift: 8, color: const Color(0xE6161B2E));
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
     final vis = game.visibleDesign;
+    // modal sheets float over a frosted snapshot of the scene (blurred ONCE)
+    if (s.paused || s.celebrating) {
+      if (!_frostTried) {
+        _frostTried = true;
+        if (!game.lowFx) _frost.capture(s.backLayers, vis, game.pixelScale);
+      }
+      _frost.draw(canvas, vis);
+    } else if (_frostTried) {
+      _frostTried = false;
+      _frost.clear();
+    }
     if (s.paused) {
-      canvas.drawRect(vis, Paint()..color = Palette.overlay);
-      candyCard(canvas, const Rect.fromLTWH(190, 600, 700, 760), radius: 56);
-      _paused.paint(canvas, Offset(540 - _paused.width / 2, 660));
+      glassRect(canvas, const Rect.fromLTWH(170, 580, 740, 900), radius: 90, color: Glass.sheet, lift: 22);
+      _paused.paint(canvas, Offset(540 - _paused.width / 2, 622));
       for (final b in s._pauseButtons) {
         b.render(canvas);
       }
     }
     if (s.celebrating) {
-      canvas.drawRect(vis, Paint()..color = Palette.overlay);
-      candyCard(canvas, const Rect.fromLTWH(110, 380, 860, 1260), radius: 60);
+      glassRect(canvas, const Rect.fromLTWH(110, 380, 860, 1260), radius: 90, color: Glass.sheet, lift: 22);
       _celebrate.paint(canvas, Offset(540 - _celebrate.width / 2, 430));
       final art = const Rect.fromLTWH(170, 540, 740, 740);
       canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(40)), Paint()..color = Palette.canvasPaper);
@@ -1116,21 +1175,21 @@ class _Hud extends Component {
   void _timerChip(Canvas canvas, GameScene s, Offset at) {
     final sec = s.clockMs / 1000;
     final m = s.medals!.reachable(sec);
-    final r = Rect.fromCenter(center: at, width: 250, height: 80);
-    candyCard(canvas, r, face: Palette.hudBtn, lip: Palette.hudBtnLip, radius: 40, depth: 6);
+    final r = Rect.fromCenter(center: at, width: 260, height: 96);
+    glassRect(canvas, r, radius: 40, lift: 9);
     final sp = s.game.sprites;
     if (m != Medal.none && sp != null) {
       sp.draw(canvas, m.sprite, Offset(r.left + 42, r.center.dy - 2), 96);
     } else {
       canvas.save();
       canvas.translate(r.left + 42, r.center.dy);
-      Icons2.timer(canvas, 52, Palette.inkSoft);
+      Icons2.timer(canvas, 52, Glass.text);
       canvas.restore();
     }
     final txt = (sec * 10).floor() / 10;
     final t = _clock.putIfAbsent(formatTime(txt), () {
       if (_clock.length > 40) _clock.clear();
-      return textPainter(formatTime(txt), Fonts.display(40, color: Palette.ink));
+      return textPainter(formatTime(txt), Fonts.display(40, color: Glass.text));
     });
     t.paint(canvas, Offset(r.left + 84, r.center.dy - t.height / 2));
   }
@@ -1141,11 +1200,11 @@ class _Hud extends Component {
     final e = s.event!, game = s.game;
     final sp = game.sprites;
     if (sp != null) sp.draw(c, e.emblem, const Offset(-360, 0), 190);
-    _dailyDone ??= textPainter('Escaped!', Fonts.display(70, color: Palette.ink));
+    _dailyDone ??= textPainter('Escaped!', Fonts.display(70, color: Glass.text));
     _dailyDone!.paint(c, const Offset(-230, -90));
     final done = game.progress.eventDone(e, s.eventSeason);
     _dailyLine ??= textPainter(done == kEventLevels ? 'Event complete!' : '$done / $kEventLevels done',
-        Fonts.body(38, color: Palette.inkSoft, weight: 800));
+        Fonts.body(38, color: Glass.textSoft, weight: 800));
     _dailyLine!.paint(c, const Offset(-230, 0));
     for (var i = 0; i < kEventLevels; i++) {
       final on = game.progress.eventBest.containsKey(eventKey(e, s.eventSeason, i));
@@ -1175,13 +1234,13 @@ class _Hud extends Component {
     }
     final dn = cachedText('${ds.date.day}', Fonts.display(64, color: Palette.ink));
     dn.paint(c, at.translate(-dn.width / 2, -dn.height / 2 + 14));
-    _dailyDone ??= textPainter('Daily done!', Fonts.display(70, color: Palette.ink));
+    _dailyDone ??= textPainter('Daily done!', Fonts.display(70, color: Glass.text));
     _dailyDone!.paint(c, const Offset(-230, -90));
     _dailyLine ??= textPainter(
         r == null || !r.firstToday
             ? 'Best ${game.progress.daily.best[s.dailyDay!] ?? 0} of 3 stars today'
             : 'Streak ${r.streak}   ·   +${r.hints} hint${r.hints == 1 ? '' : 's'}',
-        Fonts.body(38, color: Palette.inkSoft, weight: 800));
+        Fonts.body(38, color: Glass.textSoft, weight: 800));
     final flame = r != null && r.firstToday && sp != null;
     _dailyLine!.paint(c, Offset(flame ? -170 : -230, 0));
     _tapNext.paint(c, const Offset(-230, 52));
