@@ -40,9 +40,26 @@ class GameAudio {
     'sfx_bump': (0.8, 1), 'sfx_fail': (0.6, 1), 'sfx_escape': (0.8, 1),
     'sfx_rest': (0.6, 1), 'sfx_chapter': (0.9, 1),
     for (var i = 0; i < 10; i++) 'sfx_note$i': (0.5, 1),
-    for (final s in Feel.sounds)
-      s: s.startsWith('sfx_rot_') || s.startsWith('sfx_key') || s == 'sfx_link' ? (0.75, 2) : (0.7, 1),
+    for (final s in Feel.sounds) s: (_mix(s), s.startsWith('sfx_rot_') || s.startsWith('sfx_key') || s == 'sfx_link' ? 2 : 1),
   };
+
+  /// G-5: the planned mix (loudness measured from the WAVs, as heard):
+  /// piece clicks ~ -24 dB, chain chimes ~ -19 (just under the snake's trail
+  /// notes, -18: they ring on most turns, so they must never tire the ear),
+  /// the closing chord ~ -15 (a moment), keys/switches ~ -24, a refused turn
+  /// ~ -23, loose joints and breaks ~ -26.
+  static double _mix(String s) {
+    if (s.startsWith('sfx_rot_')) return 0.88;
+    if (s.startsWith('sfx_chime')) return 0.47;
+    return switch (s) {
+      'sfx_sealed' => 0.95,
+      'sfx_link' => 0.73,
+      'sfx_unlink' => 0.6,
+      'sfx_locked' => 0.55,
+      'sfx_keydown' || 'sfx_keyup' => 0.68,
+      _ => 0.7, // switches
+    };
+  }
 
   /// Every effect this build loads (a test checks each file exists).
   static Iterable<String> get effects => _sfx.keys;

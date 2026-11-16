@@ -174,7 +174,7 @@ class BoardStyleScene extends MenuScreen {
 
   /// A white card; the chosen one gets a thick ink ring and a tick (shape, not colour).
   void _card(Canvas c, Rect r, bool on) {
-    candyCard(c, r, face: Palette.white, lip: on ? harmony.ink : harmony.cardLip, radius: 34, depth: on ? 10 : 8);
+    candyCard(c, r, face: harmony.card, lip: on ? harmony.ink : harmony.cardLip, radius: 34, depth: on ? 10 : 8);
     if (on) {
       c.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(31)), Paint()
         ..style = PaintingStyle.stroke
@@ -190,7 +190,7 @@ class BoardStyleScene extends MenuScreen {
   }
 
   void _chip(Canvas c, Rect r, String text, bool on) {
-    candyCard(c, r, face: on ? harmony.ink : Palette.white, lip: on ? const Color(0xFF0E1430) : harmony.cardLip, radius: r.height / 2, depth: 7);
+    candyCard(c, r, face: on ? harmony.ink : harmony.card, lip: on ? Color.lerp(harmony.ink, const Color(0xFF000000), 0.45)! : harmony.cardLip, radius: r.height / 2, depth: 7);
     final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : harmony.ink));
     t.paint(c, r.center - Offset(t.width / 2, t.height / 2 + 3));
   }
@@ -252,7 +252,7 @@ class BoardStyleScene extends MenuScreen {
       }
     }
     for (var i = 0; i < TubeLook.values.length; i++) {
-      if (_look(i).inflate(8).contains(p)) {
+      if (_look(i).inflate(18).contains(p)) {
         _style.look = TubeLook.values[i];
         _style.glow = null; // the texture brings its natural glow
         return _changed();
@@ -261,23 +261,24 @@ class BoardStyleScene extends MenuScreen {
     for (var row = 0; row < _rows.length; row++) {
       final sw = kThemeSwatches[_rows[row]]!;
       for (var i = 0; i < sw.length; i++) {
-        if ((p - _swatch(row, i)).distance < 56) {
+        // G-5: the whole cell is the target (~40 x 47 dp on a small phone), not just the dot
+        if (Rect.fromCenter(center: _swatch(row, i), width: 122, height: 140).contains(p)) {
           _setRow(_rows[row], sw[i]);
           return _changed();
         }
       }
     }
     for (var i = 0; i < Scenery.values.length; i++) {
-      if (_scene(i).inflate(8).contains(p)) {
+      if (_scene(i).inflate(18).contains(p)) {
         _style.scenery = Scenery.values[i];
         return _changed();
       }
     }
-    if (_glowChip.inflate(8).contains(p)) {
+    if (_glowChip.inflate(18).contains(p)) {
       _style.glow = !_theme.glow;
       return _changed();
     }
-    if (_reset.inflate(8).contains(p)) {
+    if (_reset.inflate(18).contains(p)) {
       _style.pick(_style.base);
       return _changed();
     }

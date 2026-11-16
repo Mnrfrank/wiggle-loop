@@ -1141,8 +1141,10 @@ class _Hud extends Component {
       final tp = cachedText(ts, Fonts.body(38, color: Palette.white, weight: 800), maxWidth: 900);
       // a glass pill between the chips and the board (it grows upward if it wraps)
       final h = tp.height + 36;
-      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, 522 - h, tp.width + 70, h);
-      glassRect(canvas, r, radius: math.min(h / 2, 46), lift: 8, color: const Color(0xE6161B2E));
+      // G-5: in focus mode the zoomed board rises higher: keep the pill above it
+      final bottom = math.max(300.0, math.min(522.0, s.view.position.y - 14));
+      final r = Rect.fromLTWH(540 - (tp.width + 70) / 2, bottom - h, tp.width + 70, h);
+      glassRect(canvas, r, radius: math.min(h / 2, 46), lift: 8, color: harmony.smoke.withValues(alpha: 0.9));
       tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
     final vis = game.visibleDesign;
