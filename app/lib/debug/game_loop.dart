@@ -9,7 +9,7 @@
 //
 // Scenarios (declared in AndroidManifest.xml, com.google.test.loops = 3):
 //   1 Tour   — level 1 (3 stars) and 2 by taps, pause/resume, map, gallery,
-//              skins, settings, board editor
+//              skins, settings, board editor, the Zen page and a random Zen level
 //   2 Looks  — a chapter-8 level (keys, portals, power-ups) in all four board
 //              looks: Candy, Glass, Clay, Stone
 //   3 Stress — an 8x8 chapter-19 level in focus mode, zoomed, in Glass, plus
@@ -198,9 +198,20 @@ class GameLoop {
       ('skins', game.showSkins),
       ('settings', game.showSettings),
       ('boardstyle', game.showBoardStyle),
+      ('zen', game.showZen),
     ]) {
       await screen(name, open);
     }
+    // D-2: Zen plays a random level from the pool of 1000 (the snake waits for the closed route)
+    final zen = game.nextZen();
+    game.startGame(zen, zen: true);
+    await until(() => game.gameScene?.isLoaded ?? false, maxMs: 15000);
+    await wait(600);
+    await playRoute(0);
+    final z = game.gameScene!;
+    final ok = await until(() => z.run.phase == RunPhase.escaped, maxMs: 120000);
+    check('zen level ${zen + 1} escapes', ok);
+    await wait(2000);
     await wait(3000); // the editor's self-playing preview, on video
   }
 

@@ -249,12 +249,13 @@ class HomeScene extends Screen {
     final v = game.visibleDesign;
     canvas.save();
     canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, 1560));
-    _road(canvas);
+    final nodes = _visibleNodes().toList(); // once per frame
+    _road(canvas, nodes);
     for (var c = 0; c < kChapters.length; c++) {
       final y = _screenY(headerContentY(c));
       if (y > -200 && y < 1760) _header(canvas, c, y);
     }
-    for (final i in _visibleNodes()) {
+    for (final i in nodes) {
       _node(canvas, i);
     }
     canvas.restore();
@@ -273,18 +274,28 @@ class HomeScene extends Screen {
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
 
-  void _road(Canvas canvas) {
-    final nodes = _visibleNodes().toList();
+  // D-2: the trail's paths are rebuilt only when the map moves (they were
+  // rebuilt every frame, also while the map sat still)
+  Path _all = Path(), _walked = Path();
+  Object? _roadKey;
+
+  void _road(Canvas canvas, List<int> nodes) {
     if (nodes.isEmpty) return;
     final first = math.max(0, nodes.first - 1), last = math.min(kLevelCount - 1, nodes.last + 1);
     final reach = game.progress.nextLevel;
-    final all = Path(), walked = Path();
-    for (var i = first; i <= last; i++) {
-      final o = Offset(nodeX(i), _screenY(nodeContentY(i)));
-      final start = i == first || i % kLevelsPerChapter == 0;
-      start ? all.moveTo(o.dx, o.dy) : all.lineTo(o.dx, o.dy);
-      if (i <= reach) start ? walked.moveTo(o.dx, o.dy) : walked.lineTo(o.dx, o.dy);
+    final key = (first, last, reach, _scroll.offset);
+    if (key != _roadKey) {
+      _roadKey = key;
+      _all = Path();
+      _walked = Path();
+      for (var i = first; i <= last; i++) {
+        final o = Offset(nodeX(i), _screenY(nodeContentY(i)));
+        final start = i == first || i % kLevelsPerChapter == 0;
+        start ? _all.moveTo(o.dx, o.dy) : _all.lineTo(o.dx, o.dy);
+        if (i <= reach) start ? _walked.moveTo(o.dx, o.dy) : _walked.lineTo(o.dx, o.dy);
+      }
     }
+    final all = _all, walked = _walked;
     canvas.drawPath(all, _trail
       ..strokeWidth = 64
       ..color = Palette.white.withValues(alpha: 0.30));
@@ -345,6 +356,8 @@ class HomeScene extends Screen {
   }
 
   final Paint _pebble = Paint();
+  static final Path _star16 = starPath(16);
+  static final Paint _starPaint = Paint()..color = Palette.star;
   final Paint _ring = Paint()..style = PaintingStyle.stroke;
 
   void _node(Canvas canvas, int i) {
@@ -395,7 +408,10 @@ class HomeScene extends Screen {
       for (var k = 0; k < 3; k++) {
         final c = o.translate((k - 1) * 34.0, r + 26 - (k == 1 ? 6 : 0));
         if (k < s) {
-          canvas.drawPath(starPath(16).shift(c), Paint()..color = Palette.star);
+          canvas.save();
+          canvas.translate(c.dx, c.dy);
+          canvas.drawPath(_star16, _starPaint); // D-2: one star shape, reused (was ~40 new paths a frame)
+          canvas.restore();
         } else {
           canvas.drawCircle(c, 6, Paint()..color = Palette.white.withValues(alpha: 0.6));
         }

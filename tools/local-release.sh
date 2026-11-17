@@ -41,6 +41,10 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 sleep 2
 PLAYTEST_PORT=$PORT PLAYTEST_SHOTS="$OUT/web-shots" node tools/playtest/web-playtest.mjs | tail -4
+# D-2: a short UI monkey on top (random taps, holds, swipes, resizes, screen and
+# level jumps); the seed is the build number, so a failure can be replayed
+echo "monkey seed $BUILD:"
+PLAYTEST_PORT=$PORT node tools/playtest/web-monkey.mjs "${MONKEY_ACTIONS:-300}" "$BUILD" | tail -4
 
 step "3/4 release APK (build $BUILD)"
 (cd app && flutter build apk --release --build-number=$BUILD >/dev/null)
