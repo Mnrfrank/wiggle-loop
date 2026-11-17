@@ -44,10 +44,17 @@ await p.goto(`http://127.0.0.1:${PORT}/`); await wait(7000);
 let s = await st(); check('boots to home', s.scene === 'home', s.scene); await shot('01-home');
 
 // ---- settings: toggle every row, music track, back ----
+// C-3 calm settings (screen y = 330 + row centre): switches Music 478, Sound 854,
+// Vibration 1222, Reduce effects 1350; track chips at y 608 (x 192 + 232 i);
+// music volume dots at y 732 (x 560 + 108 i)
 await tap(978, 154); s = await st(); check('settings opens', s.scene === 'settings');
-for (let i = 0; i < 5; i++) await tap(540, 330 + i * 174 + 85);
+const SW = [478, 854, 1222, 1350];
+for (const y of SW) await tap(540, y);
+await tap(192 + 2 * 232, 608); await tap(560 + 2 * 108, 732); // track 'Night', music volume 50 %
 await shot('02-settings-toggled');
-for (let i = 0; i < 5; i++) await tap(540, 330 + i * 174 + 85); // restore
+for (const y of SW) await tap(540, y); // restore
+await tap(192 + 3 * 232, 608); await tap(560 + 4 * 108, 732);
+s = await st(); check('settings stays put while changed', s.scene === 'settings');
 await tap(108, 156); s = await st(); check('settings back -> home', s.scene === 'home');
 
 // ---- skins ----

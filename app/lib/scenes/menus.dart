@@ -1,4 +1,6 @@
 // ===== F-6: GALLERY · ZEN · SKINS · SETTINGS =====
+export 'settings_scene.dart' show SettingsScene;
+
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -6,11 +8,10 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
-import '../meta/audio.dart';
-import '../meta/monetization_config.dart';
 import '../meta/events.dart';
 import '../meta/skins.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'menu_screen.dart';
@@ -37,7 +38,7 @@ class GalleryScene extends MenuScreen {
       if (!onScreen(r.top, r.bottom)) continue;
       final open = p.chapterUnlocked(c);
       final done = p.chapterDone(c);
-      candyCard(canvas, r);
+      frostCard(canvas, r, radius: 40, alpha: 0.78); // C-3: frosted, on the calm sky
       final art = Rect.fromLTWH(r.left + 24, r.top + 24, r.width - 48, 360);
       canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(28)), Paint()..color = Palette.canvasPaper);
       final pts = game.table.paintings[kChapters[c].painting];
@@ -203,7 +204,13 @@ class SkinsScene extends MenuScreen {
     for (var i = 0; i < kSkins.length; i++) {
       final s = kSkins[i], r = _card(i);
       final equipped = p.skin == s.id, owned = p.owns(s);
-      candyCard(canvas, r, face: equipped ? const Color(0xFFF2FFF6) : harmony.card, lip: equipped ? harmony.nodeDoneLip : harmony.cardLip);
+      frostCard(canvas, r, radius: 40, alpha: equipped ? 0.92 : 0.74); // C-3: frosted; the worn skin wears a ring
+      if (equipped) {
+        canvas.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(37)), Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..color = harmony.next);
+      }
       // wiggling preview snake built from the Blender ball, tinted
       for (var k = 9; k >= 0; k--) {
         final x = r.left + 90 + k * 30.0;
@@ -257,8 +264,7 @@ class SkinsScene extends MenuScreen {
     if (_toast == null || t - _toastAt >= 2.6) return;
     const y = 1780.0;
     final tp = cachedText(_toast!, Fonts.body(40, color: Palette.white, weight: 800), maxWidth: 900);
-    candyCard(canvas, Rect.fromCenter(center: const Offset(540, y), width: tp.width + 80, height: tp.height + 50),
-        face: harmony.ink, lip: harmony.inkSoft, radius: 50, depth: 6);
+    glassRect(canvas, Rect.fromCenter(center: const Offset(540, y), width: tp.width + 80, height: tp.height + 50), radius: 50, lift: 8);
     tp.paint(canvas, Offset(540 - tp.width / 2, y - tp.height / 2));
   }
 
@@ -298,131 +304,3 @@ class SkinsScene extends MenuScreen {
   void goBack() => game.showHome();
 }
 
-// ---- Settings -------------------------------------------------------------------------
-class SettingsScene extends MenuScreen {
-  @override
-  String get id => 'settings';
-  SettingsScene() : super('Settings', 'Sound, music, effects and purchases');
-
-  static const double _rowH = 150;
-  @override
-  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
-
-  late final List<(String, String, bool Function(), void Function(bool))> _rows = [
-    ('Music', 'calm ambient loops', () => game.progress.music, (v) => game.progress.music = v),
-    ('Sound effects', 'piece clicks, rising route chimes, trail notes', () => game.progress.sound, (v) => game.progress.sound = v),
-    ('Haptics', 'a tick on every turn, a tap on every joint', () => game.progress.haptics, (v) => game.progress.haptics = v),
-    ('Reduce effects', 'fewer sparks and glows on slow phones', () => game.progress.reduceFx, (v) => game.progress.reduceFx = v),
-  ];
-
-  @override
-  double get contentHeight => (_rows.length + 6) * (_rowH + 24) + 40;
-  String? _note;
-
-  Rect _row(int i) => Rect.fromLTWH(50, i * (_rowH + 24) + 10, 980, _rowH);
-
-  @override
-  void paintContent(Canvas canvas) {
-    for (var i = 0; i < _rows.length; i++) {
-      final (name, sub, get, _) = _rows[i];
-      final r = _row(i);
-      candyCard(canvas, r, radius: 36, depth: 8);
-      cachedText(name, Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
-      cachedText(sub, Fonts.body(32, color: harmony.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
-      final on = get();
-      final sw = Rect.fromCenter(center: Offset(r.right - 110, r.center.dy), width: 150, height: 80);
-      canvas.drawRRect(RRect.fromRectAndRadius(sw, const Radius.circular(40)), Paint()..color = on ? harmony.nodeDone : harmony.nodeLocked);
-      // the knob shows state by POSITION and a check/cross, not colour alone
-      final k = Offset(on ? sw.right - 40 : sw.left + 40, sw.center.dy);
-      canvas.drawCircle(k, 32, Paint()..color = Palette.white);
-      canvas.save();
-      canvas.translate(k.dx, k.dy);
-      if (on) {
-        Icons2.check(canvas, 40, harmony.nodeDoneLip);
-      } else {
-        canvas.drawLine(const Offset(-10, -10), const Offset(10, 10), Paint()
-          ..strokeWidth = 6
-          ..strokeCap = StrokeCap.round
-          ..color = harmony.nodeLockedLip);
-        canvas.drawLine(const Offset(10, -10), const Offset(-10, 10), Paint()
-          ..strokeWidth = 6
-          ..strokeCap = StrokeCap.round
-          ..color = harmony.nodeLockedLip);
-      }
-      canvas.restore();
-    }
-    final tr = _row(_rows.length);
-    candyCard(canvas, tr, radius: 36, depth: 8);
-    cachedText('Music track', Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(tr.left + 40, tr.top + 26));
-    cachedText('tap to change', Fonts.body(32, color: harmony.inkSoft)).paint(canvas, Offset(tr.left + 40, tr.top + 92));
-    final tn = cachedText(GameAudio.trackNames[game.progress.track], Fonts.display(50, color: harmony.accentInk));
-    tn.paint(canvas, Offset(tr.right - 50 - tn.width, tr.center.dy - tn.height / 2));
-    final r = _row(_rows.length + 1);
-    candyCard(canvas, r, radius: 36, depth: 8);
-    cachedText('Replay the tutorial', Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(r.left + 40, r.top + 26));
-    cachedText('shows the tap hint on level 1 again', Fonts.body(32, color: harmony.inkSoft)).paint(canvas, Offset(r.left + 40, r.top + 92));
-    // shop
-    final pr = game.progress, prices = game.iap.prices;
-    final shop = [
-      ('Remove ads', pr.adsRemoved ? 'thank you — no more ad breaks' : 'no ad breaks between levels', pr.adsRemoved ? 'owned' : prices[Sku.removeAds] ?? r'$2.99'),
-      ('10 hints', 'you have ${pr.hints} hints', prices[Sku.hints10] ?? r'$0.99'),
-      ('Restore purchases', _note ?? 'after reinstalling or on a new phone', ''),
-    ];
-    for (var k = 0; k < shop.length; k++) {
-      final (name, sub, price) = shop[k];
-      final sr = _row(_rows.length + 2 + k);
-      candyCard(canvas, sr, radius: 36, depth: 8);
-      cachedText(name, Fonts.display(50, color: harmony.ink)).paint(canvas, Offset(sr.left + 40, sr.top + 26));
-      cachedText(sub, Fonts.body(32, color: harmony.inkSoft), maxWidth: 640).paint(canvas, Offset(sr.left + 40, sr.top + 92));
-      if (price.isNotEmpty) {
-        final tp = cachedText(price, Fonts.display(46, color: harmony.accentInk));
-        tp.paint(canvas, Offset(sr.right - 50 - tp.width, sr.center.dy - tp.height / 2));
-      }
-    }
-  }
-
-  @override
-  void tapContent(Offset p) {
-    for (var i = 0; i < _rows.length; i++) {
-      if (_row(i).contains(p)) {
-        final (_, _, get, set) = _rows[i];
-        set(!get());
-        game.applySettings();
-        game.saveProgress();
-        game.switchFeedback(get());
-        return;
-      }
-    }
-    if (_row(_rows.length).contains(p)) {
-      game.progress
-        ..track = (game.progress.track + 1) % GameAudio.tracks.length
-        ..music = true;
-      game.applySettings();
-      game.saveProgress();
-      game.uiFeedback();
-      return;
-    }
-    void err(String m) => _note = m;
-    if (_row(_rows.length + 2).contains(p) && !game.progress.adsRemoved) {
-      game.iap.purchase(Sku.removeAds, () {}, onError: err);
-      return;
-    }
-    if (_row(_rows.length + 3).contains(p)) {
-      game.iap.purchase(Sku.hints10, () {}, onError: err);
-      return;
-    }
-    if (_row(_rows.length + 4).contains(p)) {
-      game.iap.restore();
-      _note = game.iap.available ? 'restoring…' : 'The store is not available right now';
-      return;
-    }
-    if (_row(_rows.length + 1).contains(p)) {
-      game.progress.coached = false;
-      game.saveProgress();
-      game.startGame(0);
-    }
-  }
-
-  @override
-  void goBack() => game.showHome();
-}

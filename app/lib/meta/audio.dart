@@ -17,9 +17,16 @@ import 'feel.dart';
 
 /// One effect: [n] players with the clip loaded once, played in turn.
 class _Voice {
-  _Voice(this.players);
+  _Voice(this.players, this.base);
   final List<AudioPlayer> players;
+  final double base; // the mix volume (GameAudio._sfx); the player's level scales it
   int _next = 0;
+
+  void level(double k) {
+    for (final p in players) {
+      p.setVolume(base * k).catchError((_) {});
+    }
+  }
 
   void play() {
     final p = players[_next];
@@ -65,6 +72,10 @@ class GameAudio {
   static Iterable<String> get effects => _sfx.keys;
 
   bool sound = true, music = true;
+
+  /// C-3: the player's volume levels (0..1) on top of the planned mix.
+  double musicLevel = 1, sfxLevel = 1;
+  double _sfxApplied = 1;
   int track = 0;
   bool _ready = false, _bgmOn = false;
   int _playing = -1; // the ambient track now playing
@@ -92,7 +103,7 @@ class GameAudio {
         await p.setPlayerMode(PlayerMode.lowLatency);
         if (!kIsWeb) await p.setAudioContext(_fxContext);
         await p.setReleaseMode(ReleaseMode.stop);
-        await p.setVolume(vol);
+        await p.setVolume(vol * sfxLevel);
         await p.setSource(AssetSource('$name.wav'));
         return p;
       }
@@ -102,7 +113,7 @@ class GameAudio {
       _ready = true;
       await Future.wait([
         for (final MapEntry(key: name, value: (vol, n)) in _sfx.entries)
-          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps)),
+          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps, vol)),
       ]);
     } catch (e) {
       debugPrint('[audio] unavailable: $e');
@@ -133,6 +144,13 @@ class GameAudio {
   Future<void> applyMusic() async {
     if (!_ready) return;
     try {
+      // C-3: effects follow the player's level (every preloaded player, once per change)
+      if (_sfxApplied != sfxLevel) {
+        _sfxApplied = sfxLevel;
+        for (final v in _voices.values) {
+          v.level(sfxLevel);
+        }
+      }
       if (!music) {
         if (_bgmOn) await FlameAudio.bgm.stop();
         _bgmOn = false;
@@ -140,10 +158,14 @@ class GameAudio {
         return;
       }
       final t = track.clamp(0, tracks.length - 1);
-      if (_bgmOn && _playing == t) return; // already on: another setting changed, keep playing
+      if (_bgmOn && _playing == t) {
+        // already on: another setting changed, keep playing (at the new level)
+        await FlameAudio.bgm.audioPlayer.setVolume(musicVolume * musicLevel);
+        return;
+      }
       _playing = t;
       _bgmOn = true;
-      await FlameAudio.bgm.play(tracks[t], volume: musicVolume);
+      await FlameAudio.bgm.play(tracks[t], volume: musicVolume * musicLevel);
     } catch (e) {
       _bgmOn = false;
       _playing = -1;

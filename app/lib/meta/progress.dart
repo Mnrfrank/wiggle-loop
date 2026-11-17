@@ -34,6 +34,7 @@ class Progress {
   /// G-3: the board's look (a ready-made theme plus the player's own choices).
   final BoardStyle board = BoardStyle();
   int track = kCalmTrack; // ambient music track (0..kTrackCount-1); new players get 'Still'
+  int musicLevel = 4, sfxLevel = 4; // C-3: volume steps 0..4 (0 % .. 100 %)
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
@@ -68,6 +69,8 @@ class Progress {
         'focus': focus,
         'board': board.toJson(),
         'track': track,
+        'musicLevel': musicLevel,
+        'sfxLevel': sfxLevel,
         'adsRemoved': adsRemoved,
         'wins': wins,
         'hints': hints,
@@ -107,6 +110,8 @@ class Progress {
       p.board.copyFrom(BoardStyle.fromJson(j['board']));
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, kTrackCount - 1);
+      if (j['musicLevel'] is num) p.musicLevel = (j['musicLevel'] as num).toInt().clamp(0, 4);
+      if (j['sfxLevel'] is num) p.sfxLevel = (j['sfxLevel'] as num).toInt().clamp(0, 4);
       if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
       p.daily.readJson(j['daily']);
@@ -155,6 +160,8 @@ class Progress {
     focus = o.focus;
     board.copyFrom(o.board);
     track = o.track;
+    musicLevel = o.musicLevel;
+    sfxLevel = o.sfxLevel;
     adsRemoved = o.adsRemoved;
     wins = o.wins;
     hints = o.hints;

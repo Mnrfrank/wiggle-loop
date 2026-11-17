@@ -1,12 +1,15 @@
-// ===== F-6: CALM MENU SCREENS (shared frame) =====
+// ===== F-6 / C-3: CALM MENU SCREENS (shared frame) =====
 // Title bar with a back button, a vertically scrolling content area, taps vs
-// drags, and horizontal swipe detection (gallery <-> Zen).
+// drags, and horizontal swipe detection (gallery <-> Zen). C-3: every menu
+// sits on the CalmSky at the player's own hour of the journey (the sky they
+// left on the map), with glass keys in the title bar.
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter;
 
 import '../ui/backdrop.dart';
+import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
@@ -25,9 +28,18 @@ abstract class MenuScreen extends Screen {
   int? _backPointer;
   Offset? _downAt;
   // the header is looked up each frame (cached), so it follows the board live
-  TextPainter get _title => cachedText(title, Fonts.display(80, color: ink));
-  TextPainter get _sub =>
-      cachedText(subtitle, Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : harmony.inkSoft), maxWidth: 960);
+  TextPainter get _title => cachedText(title, Fonts.display(80, color: _night ? Palette.white : ink));
+  TextPainter get _sub => cachedText(subtitle,
+      Fonts.body(38, color: zen ? Palette.zenInk.withValues(alpha: 0.7) : _night ? Palette.white.withValues(alpha: 0.8) : harmony.inkSoft),
+      maxWidth: 960);
+
+  /// The player's hour of the journey (their place on the map).
+  double get journey => (game.progress.nextLevel / 499).clamp(0.0, 1.0);
+  bool get _night => !zen && nightAt(journey) > 0.5;
+
+  /// Text drawn straight on the sky (labels between cards): ink by day,
+  /// white under the night sky of the last chapters.
+  Color get onSkyInk => _night ? Palette.white : ink;
   double t = 0;
 
   double get contentHeight;
@@ -56,16 +68,18 @@ abstract class MenuScreen extends Screen {
         label: '',
         icon: zen ? Icons2.home : backIcon,
         tone: Tone.key, // G-2: follows the board (live, in the board editor too)
+        look: zen ? ButtonLook.candy : ButtonLook.soloKey, // C-3: a glass key on the calm sky
         lip: zen ? Palette.ghost : null,
         textColor: zen ? Palette.zenInk : null,
         onTap: goBack);
     final a = headerAction;
     if (a != null) {
-      _action = CandyButton(id: 'action', rect: const Rect.fromLTWH(830, 96, 206, 120), label: a.$1, fontSize: 46, onTap: a.$2);
+      _action = CandyButton(
+          id: 'action', rect: const Rect.fromLTWH(830, 96, 206, 120), label: a.$1, fontSize: 46, look: ButtonLook.soloKey, onTap: a.$2);
     }
     // tall phones show more than the 1920 design height: scroll to the real bottom
     scroll.max = math.max(0, contentHeight - (game.visibleDesign.bottom - 40 - top));
-    addAll([zen ? PaperBackdrop() : Backdrop(), PaintLayer(_paint)]);
+    addAll([zen ? PaperBackdrop() : CalmSky(journey: () => journey, scroll: () => scroll.offset * 0.4), PaintLayer(_paint)]);
   }
 
   @override
