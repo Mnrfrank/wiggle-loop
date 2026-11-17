@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../meta/audio.dart';
+import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show Sku;
 import '../meta/progress.dart';
 import '../ui/candy.dart';
@@ -44,6 +45,11 @@ class _Toggle extends _Row {
 
 class _Tracks extends _Row {
   _Tracks() : super(132);
+}
+
+/// D-1: the game mode — Easy · Normal · Hard chips with a line about each.
+class _Mode extends _Row {
+  _Mode() : super(184);
 }
 
 class _Level extends _Row {
@@ -98,6 +104,7 @@ class SettingsScene extends MenuScreen {
         _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
         _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
         _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
+        _Mode(),
       ]
     ),
     (
@@ -166,6 +173,7 @@ class SettingsScene extends MenuScreen {
         final rid = switch (r) {
           _Toggle(:final id) || _Level(:final id) || _Link(:final id) || _Shop(:final id) => id,
           _Tracks() => 'tracks',
+          _Mode() => 'mode',
           _Label() => '',
         };
         if (rid == id) return r.y + r.h / 2;
@@ -201,6 +209,8 @@ class SettingsScene extends MenuScreen {
             _toggle(canvas, row);
           case _Tracks():
             _tracks(canvas, row);
+          case _Mode():
+            _mode(canvas, row);
           case _Level():
             _level(canvas, row);
           case _Link():
@@ -271,6 +281,28 @@ class SettingsScene extends MenuScreen {
         ..strokeWidth = on ? 4 : 2.5
         ..color = on ? harmony.nextLip : harmony.cardLip);
       final tp = cachedText(GameAudio.trackNames[i], Fonts.display(38, color: on ? harmony.nextText : harmony.ink));
+      tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
+    }
+  }
+
+  Rect _modeChip(int i, double y) => Rect.fromLTWH(_x + 34 + i * 310.0, y + 84, 294, 80);
+
+  void _mode(Canvas c, _Mode m) {
+    final tt = cachedText('Game mode', Fonts.display(46, color: harmony.ink));
+    tt.paint(c, Offset(_x + 40, m.y + 18));
+    final sub = cachedText(_p.mode.blurb, Fonts.body(30, color: harmony.inkSoft));
+    sub.paint(c, Offset(_x + _w - 40 - sub.width, m.y + 30));
+    for (var i = 0; i < GameMode.values.length; i++) {
+      final mode = GameMode.values[i];
+      final r = _modeChip(i, m.y);
+      final on = _p.mode == mode;
+      final rr = RRect.fromRectAndRadius(r, const Radius.circular(40));
+      c.drawRRect(rr, Paint()..color = on ? harmony.play : Palette.white.withValues(alpha: 0.55));
+      c.drawRRect(rr.deflate(1.5), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = on ? 4 : 2.5
+        ..color = on ? harmony.playLip : harmony.cardLip);
+      final tp = cachedText(mode.label, Fonts.display(40, color: on ? harmony.playText : harmony.ink));
       tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
     }
   }
@@ -389,6 +421,13 @@ class SettingsScene extends MenuScreen {
                   ..track = i
                   ..music = true;
                 _changed();
+              }
+            }
+          case _Mode():
+            for (var i = 0; i < GameMode.values.length; i++) {
+              if (_modeChip(i, r.y).inflate(12).contains(p)) {
+                _p.mode = GameMode.values[i];
+                _changed(on: true);
               }
             }
           case _Level():

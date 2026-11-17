@@ -383,8 +383,8 @@ void main() {
       }
     }
     expect(board.solved, isTrue);
-    for (var i = 0; i < 60 * 40 && scene.run.phase != RunPhase.escaped; i++) {
-      game.update(1 / 60);
+    for (var i = 0; i < 60 * 70 && scene.run.phase != RunPhase.escaped; i++) {
+      game.update(1 / 60); // D-1: a chapter opener runs at a calmer pace
     }
     expect(scene.run.phase, RunPhase.escaped);
     expect(scene.run.starsCollected, 3);

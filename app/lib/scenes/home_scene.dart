@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
 import '../meta/medals.dart';
+import '../meta/pace.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
@@ -369,6 +370,13 @@ class HomeScene extends Screen {
       ..color = Palette.white.withValues(alpha: open ? 0.85 : 0.5));
     canvas.drawOval(Rect.fromCenter(center: o.translate(-r * 0.2, -r * 0.48), width: r * 0.9, height: r * 0.3),
         _pebble..color = Palette.white.withValues(alpha: 0.35));
+    // D-1: a Hard level wears a second ring and a little flame (shape, not hue alone)
+    if (Pace.tier(i) == Tier.hard && open) {
+      canvas.drawCircle(o, r + 9, _ring
+        ..strokeWidth = 4
+        ..color = harmony.play.withValues(alpha: 0.75));
+      game.sprites?.draw(canvas, 'flame', o.translate(-r * 0.78, -r * 0.7), 64);
+    }
     final ink = current ? harmony.playText : done ? harmony.nextText : harmony.ink;
     if (!open) {
       canvas.save();
