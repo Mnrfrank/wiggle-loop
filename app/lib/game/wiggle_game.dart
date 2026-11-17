@@ -29,6 +29,7 @@ import '../meta/board_theme.dart';
 import '../meta/monetization_config.dart';
 import '../meta/progress.dart';
 import '../meta/skins.dart';
+import '../meta/zen.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
@@ -151,6 +152,13 @@ class WiggleGame extends FlameGame {
   // ---- play-test driver (web bridge + Firebase Test Lab game loop) ----------
   /// The running Test Lab game loop, if this launch is one.
   GameLoop? gameLoop;
+
+  // ===== C-4: ZEN =====
+  final math.Random zenRandom = math.Random();
+
+  /// A random Zen pool level (0..999) under the player's size filter, unfinished first.
+  int nextZen({int? not}) =>
+      pickZen(zenRandom, grid: progress.zenSize == 0 ? null : progress.zenSize, played: progress.zenPlayed, not: not);
 
   /// The current screen's id ('home', 'game', 'gallery', ...).
   String? get sceneId => _scene?.id;

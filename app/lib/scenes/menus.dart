@@ -1,5 +1,6 @@
 // ===== F-6: GALLERY · ZEN · SKINS · SETTINGS =====
 export 'settings_scene.dart' show SettingsScene;
+export 'zen_scene.dart' show ZenScene;
 
 import 'dart:math' as math;
 import 'dart:ui';
@@ -90,94 +91,6 @@ class GalleryScene extends MenuScreen {
   void swipeLeft() => game.showZen();
 }
 
-// ---- Zen: replay any unlocked level; the snake waits, no stars, no timer --------
-class ZenScene extends MenuScreen {
-  @override
-  String get id => 'zen';
-  ZenScene() : super('Zen practice', 'No timer · no stars · the snake waits for you', zen: true);
-
-  static const double _chip = 74, _gapX = 16, _cardPad = 34;
-  final Map<int, TextPainter> _nums = {};
-  final Map<int, TextPainter> _names = {};
-
-  List<int> get _chapters => [for (var c = 0; c < kChapters.length; c++) if (game.progress.chapterUnlocked(c)) c];
-
-  double _cardH(int c) => 120 + 3 * (_chip + 18) + 20;
-
-  @override
-  double get contentHeight {
-    var h = 20.0;
-    for (final c in _chapters) {
-      h += _cardH(c) + 36;
-    }
-    return h + 60;
-  }
-
-  Offset _chipPos(Rect card, int li) =>
-      Offset(card.left + _cardPad + (li % 9) * (_chip + _gapX) + _chip / 2, card.top + 140 + (li ~/ 9) * (_chip + 18) + _chip / 2);
-
-  Iterable<(int, Rect)> _cards() sync* {
-    var y = 20.0;
-    for (final c in _chapters) {
-      yield (c, Rect.fromLTWH(50, y, 980, _cardH(c)));
-      y += _cardH(c) + 36;
-    }
-  }
-
-  @override
-  void paintContent(Canvas canvas) {
-    final p = game.progress;
-    for (final (c, r) in _cards()) {
-      if (!onScreen(r.top, r.bottom)) continue;
-      candyCard(canvas, r, face: Palette.white, lip: Palette.ghost, radius: 36, depth: 8);
-      final name = _names.putIfAbsent(c, () => textPainter('${c + 1}. ${kChapters[c].painting}', Fonts.display(48, color: Palette.zenInk)));
-      name.paint(canvas, Offset(r.left + _cardPad, r.top + 36));
-      for (var li = 0; li < kLevelsPerChapter; li++) {
-        final i = c * kLevelsPerChapter + li;
-        final o = _chipPos(r, li);
-        final open = p.isUnlocked(i);
-        canvas.drawCircle(o, _chip / 2, Paint()..color = open ? Palette.paper : Palette.paper.withValues(alpha: 0.5));
-        if (open) {
-          canvas.drawCircle(o, _chip / 2, Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4
-            ..color = p.isDone(i) ? Palette.zenAccent : Palette.ghost);
-          final n = _nums.putIfAbsent(i, () => textPainter('${li + 1}', Fonts.body(32, color: Palette.zenInk, weight: 800)));
-          n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
-        }
-      }
-    }
-  }
-
-  @override
-  void tapContent(Offset p) {
-    for (final (c, r) in _cards()) {
-      if (!r.contains(p)) continue;
-      for (var li = 0; li < kLevelsPerChapter; li++) {
-        final i = c * kLevelsPerChapter + li;
-        if ((p - _chipPos(r, li)).distance < _chip / 2 + 6 && game.progress.isUnlocked(i)) {
-          game.haptic(HapticFeedback.selectionClick);
-          game.startGame(i, zen: true);
-          return;
-        }
-      }
-    }
-  }
-
-  // the title-bar button shows a HOME icon, so it goes home (it used to drop
-  // you on the gallery); the system back button / a swipe right step back to
-  // the gallery the page was reached from
-  @override
-  void goBack() => game.showHome();
-  @override
-  bool onBack() {
-    game.showGallery();
-    return true;
-  }
-
-  @override
-  void swipeRight() => game.showGallery();
-}
 
 // ---- Skins ---------------------------------------------------------------------------
 class SkinsScene extends MenuScreen {

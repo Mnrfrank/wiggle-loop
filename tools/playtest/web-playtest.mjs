@@ -146,10 +146,15 @@ await tap(108, 180); await wait(500); s = await st(); check('game home button ->
 await shot('17-event-card-back'); await tap(920, 470); await wait(300);
 
 // ---- zen play with real taps ----
-await tap(540, 1810); await wait(600); await tap(50 + 34 + 37, 330 + 20 + 140 + 37); await wait(1000); s = await st();
-check('zen chip opens a zen level', s.scene === 'game' && s.zen === true, JSON.stringify([s.scene, s.zen]));
+// C-4 Zen page: Another (793,1455) draws a new random level, PLAY (410,1455) opens it
+await tap(540, 1810); await wait(600); await tap(793, 1455); await wait(400);
+s = await st(); check('zen: Another keeps the page', s.scene === 'zen');
+await tap(410, 1455); await wait(1000); s = await st();
+check('zen PLAY opens a zen level', s.scene === 'game' && s.zen === true, JSON.stringify([s.scene, s.zen]));
 grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('zen: escaped, no stars awarded', s.phase === 'escaped'); await wait(1000);
+const zl = s.level; await tap(770, 1852); await wait(900); s = await st();
+check('zen NEXT -> another random level', s.scene === 'game' && s.zen === true && s.level !== zl, JSON.stringify([s.scene, zl, s.level]));
 await tap(108, 180); await wait(500); s = await st(); check('zen game button -> zen page', s.scene === 'zen');
 await tap(108, 156); s = await st(); check('zen page home button -> home', s.scene === 'home');
 

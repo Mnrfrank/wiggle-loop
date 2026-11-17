@@ -26,6 +26,8 @@ import '../meta/medals.dart';
 import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
+import '../ui/calm_sky.dart';
+import 'zen_scene.dart' show kZenHour;
 import '../ui/candy.dart';
 import '../ui/glass.dart';
 import '../ui/kit.dart';
@@ -167,7 +169,9 @@ class GameScene extends Screen {
       ? game.table.daily(dailyDay!)
       : event != null
           ? game.table.event(event!, eventSeason, eventLevel)
-          : game.table.level(index);
+          : zen
+              ? game.table.zenPool(index) // C-4: Zen plays the pool of 1000
+              : game.table.level(index);
 
   @override
   Future<void> onLoad() async {
@@ -264,7 +268,7 @@ class GameScene extends Screen {
     final dim = PaintLayer((c) {
       if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = harmony.ink.withValues(alpha: 0.28 * cam.blend));
     }, priority: 0);
-    backLayers = [zen ? PaperBackdrop() : Backdrop(), dim, view];
+    backLayers = [zen ? CalmSky(journey: () => kZenHour) : Backdrop(), dim, view]; // C-4: Zen plays at the calm dusk
     addAll([...backLayers, _hud]);
     game.addTicker(_tick);
     cam.setArea(game.visibleDesign);
@@ -342,12 +346,7 @@ class GameScene extends Screen {
 
   void _next() {
     if (zen) {
-      final n = index + 1;
-      if (n < kLevelCount && game.progress.isUnlocked(n)) {
-        _load(n);
-      } else {
-        game.showZen();
-      }
+      _load(game.nextZen(not: index)); // C-4: another random level from the pool
       return;
     }
     game.maybeInterstitial(); // wins only: never after a fail
@@ -491,7 +490,13 @@ class GameScene extends Screen {
     if (event != null) return _onEventEscape();
     gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ' time=${(playMs / 1000).toStringAsFixed(1)}'}');
     if (!game.progress.reduceFx) view.confetti();
-    if (zen) return; // zen replays award nothing (v2 rule)
+    if (zen) {
+      // zen awards nothing (v2 rule); C-4 only remembers it was finished, so
+      // the random picker offers unfinished levels first
+      game.progress.zenPlayed.add(index);
+      game.saveProgress();
+      return;
+    }
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected);
@@ -889,7 +894,7 @@ class _Hud extends Component {
   void relayout() {
     final l = scene.level;
     final finale = l.meta?.picture ?? false;
-    final ink = scene.zen ? Palette.zenInk : harmony.ink;
+    final ink = harmony.ink;
     final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
     final ev = scene.event;
     _title = textPainter(
@@ -898,7 +903,7 @@ class _Hud extends Component {
             : ev != null
                 ? '${ev.name} · ${scene.eventLevel + 1}/$kEventLevels'
                 : scene.zen
-                ? 'Zen · ${l.chapter}-${l.level}'
+                ? (scene.index >= kLevelCount ? 'Zen level ${scene.index - kLevelCount + 1}' : 'Zen · level ${scene.index + 1}')
                 : finale
                     ? 'Chapter ${l.chapter} · Finale'
                     : 'Chapter ${l.chapter} · Level ${l.level}',
@@ -909,7 +914,7 @@ class _Hud extends Component {
             : ev != null
                 ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
                 : scene.zen
-                ? 'the snake waits for the whole route'
+                ? '${l.grid}×${l.grid}  ·  the snake waits for the whole route'
                 : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
         Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;

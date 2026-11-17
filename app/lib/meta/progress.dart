@@ -46,6 +46,10 @@ class Progress {
   /// F-12: power-ups already explained to the player (by name).
   final Set<String> seen = {};
 
+  /// C-4: Zen pool levels (0..999) finished in Zen, and the size filter (0 = any).
+  final Set<int> zenPlayed = {};
+  int zenSize = 0;
+
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
 
@@ -78,6 +82,8 @@ class Progress {
         'bestMs': {for (final e in bestMs.entries) '${e.key}': e.value},
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
         'seen': seen.toList(),
+        'zenPlayed': zenPlayed.toList(),
+        'zenSize': zenSize,
         'trophies': trophies.toList(),
         'eventBest': eventBest,
         'eventSkins': eventSkins.toList(),
@@ -127,6 +133,9 @@ class Progress {
       ints(j['medal'], p.medal, 3);
       final sn = j['seen'];
       if (sn is List) p.seen.addAll(sn.whereType<String>());
+      final zp = j['zenPlayed'];
+      if (zp is List) p.zenPlayed.addAll(zp.whereType<num>().map((n) => n.toInt()).where((i) => i >= 0 && i < 1000));
+      if (j['zenSize'] is num) p.zenSize = const [0, 5, 6, 7, 8].contains((j['zenSize'] as num).toInt()) ? (j['zenSize'] as num).toInt() : 0;
       final tr = j['trophies'];
       if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kChapters.length));
       final eb = j['eventBest'];
@@ -172,6 +181,10 @@ class Progress {
     medal
       ..clear()
       ..addAll(o.medal);
+    zenPlayed
+      ..clear()
+      ..addAll(o.zenPlayed);
+    zenSize = o.zenSize;
     seen
       ..clear()
       ..addAll(o.seen);
