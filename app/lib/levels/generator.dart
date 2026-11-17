@@ -11,6 +11,10 @@ import 'dart:math' as math;
 
 import '../board/edges.dart';
 import '../board/level_def.dart';
+import '../board/board_state.dart';
+import '../board/routes.dart' show starChoices, applyRoute;
+import '../board/snake.dart';
+import '../meta/zen.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import 'chapters.dart';
@@ -626,6 +630,32 @@ class LevelTable {
     throw StateError('event generation failed: ${e.id} $season $i');
   }
 
+  // ===== C-4: ZEN-ONLY LEVELS =====
+  final Map<int, LevelDef> _zen = {};
+
+  /// Zen-only level [k] (0..499): chapter k ~/ 25's rules, its own seed space.
+  LevelDef zen(int k) => _zen[k] ??= _generateZen(k);
+
+  /// Any level of the Zen pool: campaign 0..499, Zen-only 500..999.
+  LevelDef zenPool(int i) => i < kLevelCount ? level(i) : zen(i - kLevelCount);
+
+  LevelDef _generateZen(int k) {
+    for (var attempt = 0; attempt < 360; attempt++) {
+      final relax = attempt > 180
+          ? 3
+          : attempt > 90
+              ? 2
+              : attempt > 30
+                  ? 1
+                  : 0;
+      final def = tryGenerate(zenChapter(k), k % kLevelsPerChapter, mulberry32(zenSeed(k, attempt)), relax, null, zenIndex(k));
+      // every Zen level must offer real 0/1/2/3-star routes the snake escapes
+      // (checked here, deterministically: a level that fails is skipped)
+      if (def != null && starFair(def)) return def;
+    }
+    throw StateError('zen generation failed: $k');
+  }
+
   // ===== F-10: DAILY PUZZLE =====
   final Map<int, LevelDef> _daily = {};
 
@@ -680,3 +710,23 @@ class LevelTable {
           ],
       };
 }
+
+/// C-4: whether [def] has a real route for 0, 1, 2 and 3 stars that the snake
+/// escapes collecting exactly that many (the star-choice battery, as a gate).
+bool starFair(LevelDef def) {
+  final choices = starChoices(def);
+  for (final want in const [0, 1, 2, 3]) {
+    final take = choices[want];
+    if (take == null) return false;
+    final b = BoardState(def);
+    applyRoute(b, take);
+    final run = SnakeRun(b);
+    for (var n = 0; n < 120 * 600 && (run.phase == RunPhase.build || run.phase == RunPhase.run); n++) {
+      run.step(1000 / 120);
+      if (run.resting) run.resting = false;
+    }
+    if (run.phase != RunPhase.escaped || run.starsCollected != want) return false;
+  }
+  return true;
+}
+
