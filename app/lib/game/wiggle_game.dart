@@ -400,7 +400,9 @@ class WiggleGame extends FlameGame {
     audio
       ..sound = progress.sound
       ..music = progress.music
-      ..track = progress.track;
+      ..track = progress.track
+      ..musicLevel = progress.musicLevel / 4
+      ..sfxLevel = progress.sfxLevel / 4;
     audio.applyMusic();
   }
 

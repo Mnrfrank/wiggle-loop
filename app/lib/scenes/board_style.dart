@@ -12,6 +12,7 @@ import '../board/board_state.dart';
 import '../board/snake.dart';
 import '../meta/board_theme.dart';
 import '../ui/candy.dart';
+import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'board_view.dart';
@@ -123,7 +124,7 @@ class BoardStyleScene extends MenuScreen {
   @override
   void paintContent(Canvas canvas) {
     final th = _theme;
-    void label(String t, double y) => cachedText(t, Fonts.display(46, color: harmony.ink)).paint(canvas, Offset(56, y));
+    void label(String t, double y) => cachedText(t, Fonts.display(46, color: onSkyInk)).paint(canvas, Offset(56, y));
 
     // themes
     label(_labels[0], 0);
@@ -137,7 +138,7 @@ class BoardStyleScene extends MenuScreen {
       n.paint(canvas, Offset(r.center.dx - n.width / 2, r.bottom - 66));
     }
     if (_style.customised) {
-      final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: harmony.inkSoft, weight: 800));
+      final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: onSkyInk.withValues(alpha: 0.75), weight: 800));
       t.paint(canvas, Offset(1030 - t.width, 10));
     }
 
@@ -167,14 +168,14 @@ class BoardStyleScene extends MenuScreen {
 
     // reset
     final rr = _reset;
-    candyCard(canvas, rr, face: harmony.hudBtn, lip: harmony.hudBtnLip, radius: 60, depth: 8);
+    frostCard(canvas, rr, radius: 60, alpha: 0.85);
     final t = cachedText(_style.customised ? 'Back to ${themeById(_style.base).name}' : 'Theme as made', Fonts.display(44, color: harmony.ink));
     t.paint(canvas, rr.center - Offset(t.width / 2, t.height / 2 + 4));
   }
 
   /// A white card; the chosen one gets a thick ink ring and a tick (shape, not colour).
   void _card(Canvas c, Rect r, bool on) {
-    candyCard(c, r, face: harmony.card, lip: on ? harmony.ink : harmony.cardLip, radius: 34, depth: on ? 10 : 8);
+    frostCard(c, r, radius: 34, alpha: on ? 0.95 : 0.74);
     if (on) {
       c.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(31)), Paint()
         ..style = PaintingStyle.stroke
@@ -190,7 +191,14 @@ class BoardStyleScene extends MenuScreen {
   }
 
   void _chip(Canvas c, Rect r, String text, bool on) {
-    candyCard(c, r, face: on ? harmony.ink : harmony.card, lip: on ? Color.lerp(harmony.ink, const Color(0xFF000000), 0.45)! : harmony.cardLip, radius: r.height / 2, depth: 7);
+    // C-3: a calm pill — solid ink when chosen, milky glass when not
+    final pill = RRect.fromRectAndRadius(r, Radius.circular(r.height / 2));
+    c.drawRRect(pill.shift(const Offset(0, 5)), Paint()..color = harmony.ink.withValues(alpha: 0.12));
+    c.drawRRect(pill, Paint()..color = on ? harmony.ink : harmony.card.withValues(alpha: 0.8));
+    c.drawRRect(pill.deflate(1.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = Palette.white.withValues(alpha: on ? 0.25 : 0.85));
     final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : harmony.ink));
     t.paint(c, r.center - Offset(t.width / 2, t.height / 2 + 3));
   }

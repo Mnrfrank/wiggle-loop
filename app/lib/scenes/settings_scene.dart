@@ -1,0 +1,417 @@
+// ===== C-3: SETTINGS — a calm page =====
+// The settings, regrouped into frosted cards on the calm sky:
+//   Sound — music on/off, the four ambient tracks as chips, a music volume,
+//           sound effects on/off and an effects volume (five calm dots each:
+//           taps, never a drag, so the page still scrolls freely)
+//   Feel  — vibration, reduce effects, open levels in focus mode
+//   Look  — the board's look (a live mini board, opens the editor) and the
+//           snake's skin (the tinted bead, opens Skins)
+//   Help  — replay the tutorial
+//   Shop  — remove ads, 10 hints, restore purchases (soft price chips)
+// Switches are glass: state shown by the knob's place and a check / cross,
+// never by colour alone. Every change saves at once and sounds its own tick.
+import 'dart:math' as math;
+import 'dart:ui';
+
+import '../meta/audio.dart';
+import '../meta/monetization_config.dart' show Sku;
+import '../meta/progress.dart';
+import '../ui/candy.dart';
+import '../ui/glass.dart';
+import '../ui/kit.dart';
+import '../ui/theme.dart';
+import 'menu_screen.dart';
+
+/// One row of the page.
+sealed class _Row {
+  _Row(this.h);
+  final double h;
+  double y = 0; // content y, set by the layout
+}
+
+class _Label extends _Row {
+  _Label(this.text) : super(70);
+  final String text;
+}
+
+class _Toggle extends _Row {
+  _Toggle(this.id, this.title, this.sub, this.get, this.set) : super(128);
+  final String id, title, sub;
+  final bool Function() get;
+  final void Function(bool) set;
+  double knob = -1; // animated knob position 0..1 (-1 = not drawn yet)
+}
+
+class _Tracks extends _Row {
+  _Tracks() : super(132);
+}
+
+class _Level extends _Row {
+  _Level(this.id, this.title, this.get, this.set) : super(116);
+  final String id, title;
+  final int Function() get;
+  final void Function(int) set;
+}
+
+class _Link extends _Row {
+  _Link(this.id, this.title, this.sub, this.icon, this.go) : super(138);
+  final String id, title;
+  final String Function() sub;
+  final void Function(Canvas c, Offset o) icon;
+  final void Function() go;
+}
+
+class _Shop extends _Row {
+  _Shop(this.id, this.title, this.sub, this.price, this.go) : super(128);
+  final String id, title;
+  final String Function() sub, price;
+  final void Function() go;
+}
+
+class SettingsScene extends MenuScreen {
+  SettingsScene() : super('Settings', 'Make it sound, feel and look like yours');
+
+  @override
+  String get id => 'settings';
+
+  @override
+  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
+
+  Progress get _p => game.progress;
+  String? _note;
+
+  // sections: (label, rows) — each section's rows sit on one frosted card
+  late final List<(String, List<_Row>)> _sections = [
+    (
+      'Sound',
+      [
+        _Toggle('music', 'Music', 'calm ambient loops', () => _p.music, (v) => _p.music = v),
+        _Tracks(),
+        _Level('musicLevel', 'Music volume', () => _p.musicLevel, (v) => _p.musicLevel = v),
+        _Toggle('sound', 'Sound effects', 'piece clicks, route chimes, trail notes', () => _p.sound, (v) => _p.sound = v),
+        _Level('sfxLevel', 'Effects volume', () => _p.sfxLevel, (v) => _p.sfxLevel = v),
+      ]
+    ),
+    (
+      'Feel',
+      [
+        _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
+        _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
+        _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
+      ]
+    ),
+    (
+      'Look',
+      [
+        _Link('board', 'Board look', () => _boardName(), _boardIcon, game.showBoardStyle),
+        _Link('skin', 'Snake skin', () => game.skin.name, _skinIcon, game.showSkins),
+      ]
+    ),
+    (
+      'Help',
+      [
+        _Link('tutorial', 'Replay the tutorial', () => 'shows the tap hint on level 1 again', _tutorialIcon, () {
+          _p.coached = false;
+          game.saveProgress();
+          game.startGame(0);
+        }),
+      ]
+    ),
+    (
+      'Shop',
+      [
+        _Shop('removeAds', 'Remove ads', () => _p.adsRemoved ? 'thank you — no more ad breaks' : 'no ad breaks between levels',
+            () => _p.adsRemoved ? 'owned' : game.iap.prices[Sku.removeAds] ?? r'$2.99', () {
+          if (!_p.adsRemoved) game.iap.purchase(Sku.removeAds, () {}, onError: (m) => _note = m);
+        }),
+        _Shop('hints', '10 hints', () => 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? r'$0.99',
+            () => game.iap.purchase(Sku.hints10, () {}, onError: (m) => _note = m)),
+        _Shop('restore', 'Restore purchases', () => _note ?? 'after reinstalling or on a new phone', () => '', () {
+          game.iap.restore();
+          _note = game.iap.available ? 'restoring…' : 'The store is not available right now';
+        }),
+      ]
+    ),
+  ];
+
+  static const double _x = 50, _w = 980, _pad = 16, _gap = 34;
+  late final double _height = _layout();
+  final List<(Rect, int)> _cards = [];
+
+  double _layout() {
+    var y = 10.0;
+    for (var s = 0; s < _sections.length; s++) {
+      final (_, rows) = _sections[s];
+      y += 58; // the section label above its card
+      final top = y;
+      y += _pad;
+      for (final r in rows) {
+        r.y = y;
+        y += r.h;
+      }
+      y += _pad;
+      _cards.add((Rect.fromLTRB(_x, top, _x + _w, y), s));
+      y += _gap;
+    }
+    return y + 120;
+  }
+
+  @override
+  double get contentHeight => _height;
+
+  /// Content y of a row by id (play-test drivers and tests find rows this way).
+  double rowCenter(String id) {
+    for (final (_, rows) in _sections) {
+      for (final r in rows) {
+        final rid = switch (r) {
+          _Toggle(:final id) || _Level(:final id) || _Link(:final id) || _Shop(:final id) => id,
+          _Tracks() => 'tracks',
+          _Label() => '',
+        };
+        if (rid == id) return r.y + r.h / 2;
+      }
+    }
+    throw ArgumentError(id);
+  }
+
+  String _boardName() {
+    final s = _p.board;
+    final base = s.base[0].toUpperCase() + s.base.substring(1);
+    return s.customised ? '$base — your own mix' : base;
+  }
+
+  // ---- drawing -------------------------------------------------------------------
+  @override
+  void paintContent(Canvas canvas) {
+    for (final (r, s) in _cards) {
+      if (!onScreen(r.top - 60, r.bottom)) continue;
+      final label = cachedText(_sections[s].$1.toUpperCase(), Fonts.body(30, color: _labelInk, weight: 900));
+      label.paint(canvas, Offset(r.left + 28, r.top - 48));
+      frostCard(canvas, r, radius: 46, alpha: 0.78);
+      final rows = _sections[s].$2;
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i];
+        if (i > 0) {
+          canvas.drawLine(Offset(r.left + 36, row.y), Offset(r.right - 36, row.y), Paint()
+            ..strokeWidth = 2
+            ..color = harmony.cardLip.withValues(alpha: 0.8));
+        }
+        switch (row) {
+          case _Toggle():
+            _toggle(canvas, row);
+          case _Tracks():
+            _tracks(canvas, row);
+          case _Level():
+            _level(canvas, row);
+          case _Link():
+            _link(canvas, row);
+          case _Shop():
+            _shop(canvas, row);
+          case _Label():
+            break;
+        }
+      }
+    }
+    final foot = cachedText('Wiggle Loop 2 · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
+    foot.paint(canvas, Offset(540 - foot.width / 2, _height - 90));
+  }
+
+  Color get _labelInk => onSkyInk.withValues(alpha: 0.8);
+
+  void _title(Canvas c, String t, String? sub, double y, double h) {
+    final tt = cachedText(t, Fonts.display(46, color: harmony.ink));
+    if (sub == null) {
+      tt.paint(c, Offset(_x + 40, y + h / 2 - tt.height / 2));
+      return;
+    }
+    tt.paint(c, Offset(_x + 40, y + h / 2 - 44));
+    cachedText(sub, Fonts.body(30, color: harmony.inkSoft), maxWidth: 640).paint(c, Offset(_x + 40, y + h / 2 + 8));
+  }
+
+  void _toggle(Canvas c, _Toggle t) {
+    _title(c, t.title, t.sub, t.y, t.h);
+    final on = t.get();
+    final target = on ? 1.0 : 0.0;
+    t.knob = t.knob < 0 ? target : t.knob + (target - t.knob) * 0.3;
+    final sw = Rect.fromCenter(center: Offset(_x + _w - 110, t.y + t.h / 2), width: 140, height: 76);
+    final rr = RRect.fromRectAndRadius(sw, const Radius.circular(38));
+    c.drawRRect(rr, Paint()..color = Color.lerp(harmony.cardLip, harmony.next, t.knob)!);
+    c.drawRRect(rr.deflate(1.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = Palette.white.withValues(alpha: 0.6));
+    final k = Offset(sw.left + 38 + (sw.width - 76) * t.knob, sw.center.dy);
+    c.drawCircle(k.translate(0, 4), 30, Paint()..color = harmony.ink.withValues(alpha: 0.18));
+    c.drawCircle(k, 30, Paint()..color = Palette.white);
+    c.save();
+    c.translate(k.dx, k.dy);
+    if (on) {
+      Icons2.check(c, 34, harmony.nextLip);
+    } else {
+      final p = Paint()
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..color = harmony.inkSoft;
+      c.drawLine(const Offset(-8, -8), const Offset(8, 8), p);
+      c.drawLine(const Offset(8, -8), const Offset(-8, 8), p);
+    }
+    c.restore();
+  }
+
+  Rect _chip(int i, double y) => Rect.fromLTWH(_x + 34 + i * 232.0, y + 26, 216, 80);
+
+  void _tracks(Canvas c, _Tracks t) {
+    for (var i = 0; i < GameAudio.trackNames.length; i++) {
+      final r = _chip(i, t.y);
+      final on = _p.music && _p.track == i;
+      final rr = RRect.fromRectAndRadius(r, const Radius.circular(40));
+      c.drawRRect(rr, Paint()..color = on ? harmony.next : Palette.white.withValues(alpha: 0.55));
+      c.drawRRect(rr.deflate(1.5), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = on ? 4 : 2.5
+        ..color = on ? harmony.nextLip : harmony.cardLip);
+      final tp = cachedText(GameAudio.trackNames[i], Fonts.display(38, color: on ? harmony.nextText : harmony.ink));
+      tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
+    }
+  }
+
+  Offset _dot(int i, double y, double h) => Offset(_x + _w - 470 + i * 108.0, y + h / 2);
+
+  void _level(Canvas c, _Level l) {
+    _title(c, l.title, null, l.y, l.h);
+    final v = l.get();
+    for (var i = 0; i <= 4; i++) {
+      final o = _dot(i, l.y, l.h);
+      final r = 14.0 + i * 4; // the dots grow: louder to the right
+      final lit = i <= v && v > 0;
+      c.drawCircle(o, r, Paint()..color = lit ? harmony.next : Palette.white.withValues(alpha: 0.6));
+      c.drawCircle(o, r, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = lit ? harmony.nextLip : harmony.cardLip);
+    }
+    final pct = cachedText(v == 0 ? 'off' : '${v * 25}%', Fonts.body(28, color: harmony.inkSoft, weight: 800));
+    pct.paint(c, Offset(_dot(0, l.y, l.h).dx - 70 - pct.width / 2, l.y + l.h / 2 - pct.height / 2));
+  }
+
+  void _link(Canvas c, _Link l) {
+    l.icon(c, Offset(_x + 92, l.y + l.h / 2));
+    final tt = cachedText(l.title, Fonts.display(46, color: harmony.ink));
+    tt.paint(c, Offset(_x + 170, l.y + l.h / 2 - 44));
+    cachedText(l.sub(), Fonts.body(30, color: harmony.inkSoft), maxWidth: 620).paint(c, Offset(_x + 170, l.y + l.h / 2 + 8));
+    // a soft chevron: this row opens a page
+    final o = Offset(_x + _w - 70, l.y + l.h / 2);
+    c.drawPath(Path()
+      ..moveTo(o.dx - 10, o.dy - 18)
+      ..lineTo(o.dx + 8, o.dy)
+      ..lineTo(o.dx - 10, o.dy + 18), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = harmony.inkSoft);
+  }
+
+  void _boardIcon(Canvas c, Offset o) {
+    // a tiny board in the current look: tray, four tiles, a joined pipe
+    final th = game.boardTheme;
+    final r = Rect.fromCenter(center: o, width: 104, height: 104);
+    c.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 5)), const Radius.circular(22)), Paint()..color = th.trayLip);
+    c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(22)), Paint()..color = th.tray);
+    for (var k = 0; k < 4; k++) {
+      final t = Rect.fromLTWH(r.left + 10 + (k % 2) * 44, r.top + 10 + (k ~/ 2) * 44, 40, 40);
+      c.drawRRect(RRect.fromRectAndRadius(t, const Radius.circular(10)), Paint()..color = th.tile);
+    }
+    final pipe = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 11
+      ..strokeCap = StrokeCap.round;
+    c.drawLine(Offset(r.left + 30, r.center.dy - 22), Offset(r.right - 30, r.center.dy - 22), pipe..color = th.lit);
+    c.drawLine(Offset(r.left + 30, r.center.dy + 22), Offset(r.right - 30, r.center.dy + 22), pipe..color = th.off);
+  }
+
+  void _skinIcon(Canvas c, Offset o) {
+    final sp = game.sprites;
+    final s = game.skin;
+    for (var k = 2; k >= 0; k--) {
+      final p = o.translate(-28 + k * 26.0, math.sin(k * 1.4) * 8);
+      if (sp != null) {
+        sp.draw(c, 'snake_ball', p, (k == 2 ? 50 : 42) / 0.84, tint: k == 2 ? s.head : s.body);
+      } else {
+        c.drawCircle(p, k == 2 ? 25 : 21, Paint()..color = k == 2 ? s.head : s.body);
+      }
+    }
+  }
+
+  void _tutorialIcon(Canvas c, Offset o) {
+    frostPebble(c, o, 46);
+    c.drawCircle(o.translate(-6, 6), 16, Paint()..color = harmony.play.withValues(alpha: 0.85)); // a fingertip
+    c.drawCircle(o.translate(-6, 6), 28, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..color = harmony.play.withValues(alpha: 0.4));
+  }
+
+  void _shop(Canvas c, _Shop s) {
+    _title(c, s.title, s.sub(), s.y, s.h);
+    final price = s.price();
+    if (price.isEmpty) return;
+    final tp = cachedText(price, Fonts.display(40, color: harmony.playText));
+    final r = Rect.fromCenter(center: Offset(_x + _w - 40 - (tp.width + 56) / 2, s.y + s.h / 2), width: tp.width + 56, height: 74);
+    c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(37)), Paint()..color = harmony.play);
+    tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
+  }
+
+  // ---- taps ------------------------------------------------------------------------
+  void _changed({bool? on}) {
+    game.applySettings();
+    game.saveProgress();
+    if (on != null) {
+      game.switchFeedback(on);
+    } else {
+      game.uiFeedback();
+    }
+  }
+
+  @override
+  void tapContent(Offset p) {
+    for (final (_, rows) in _sections) {
+      for (final r in rows) {
+        if (p.dy < r.y || p.dy >= r.y + r.h || p.dx < _x || p.dx > _x + _w) continue;
+        switch (r) {
+          case _Toggle():
+            r.set(!r.get());
+            _changed(on: r.get());
+          case _Tracks():
+            for (var i = 0; i < GameAudio.trackNames.length; i++) {
+              if (_chip(i, r.y).inflate(14).contains(p)) {
+                _p
+                  ..track = i
+                  ..music = true;
+                _changed();
+              }
+            }
+          case _Level():
+            for (var i = 0; i <= 4; i++) {
+              if ((p - _dot(i, r.y, r.h)).distance < 54) {
+                // tapping the lit top dot again turns it down to off
+                r.set(r.get() == i && i > 0 ? 0 : i);
+                _changed();
+              }
+            }
+          case _Link():
+            game.uiFeedback();
+            r.go();
+          case _Shop():
+            r.go();
+          case _Label():
+            break;
+        }
+        return;
+      }
+    }
+  }
+
+  @override
+  void goBack() => game.showHome();
+}
