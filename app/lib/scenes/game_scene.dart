@@ -23,6 +23,7 @@ import '../meta/events.dart';
 import '../meta/feel.dart';
 import '../meta/skins.dart';
 import '../meta/medals.dart';
+import '../meta/pace.dart';
 import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
@@ -176,7 +177,7 @@ class GameScene extends Screen {
   @override
   Future<void> onLoad() async {
     board = BoardState(level);
-    run = SnakeRun(board, zen: zen);
+    run = SnakeRun(board, zen: zen, pace: _pace);
     view = BoardView(board)..run = run;
     // ===== G-1: GLASS HUD =====
     // A glass bar on top (map, title, pause), star + timer chips under it, and
@@ -288,11 +289,25 @@ class GameScene extends Screen {
     super.onRemove();
   }
 
+  // ===== D-1: PACE =====
+  /// The snake's pace on this attempt: the level's place on its chapter curve,
+  /// the game mode, and the help a few failed tries bring (Zen: unused).
+  double get _pace => zen
+      ? 1
+      : Pace.scale(
+          mode: game.progress.mode,
+          campaign: daily || event != null ? null : index,
+          failsHere: _fails[index] ?? 0,
+          recent: game.progress.recent);
+
+  /// The campaign level's tier (null for the daily, events and Zen).
+  Tier? get tier => zen || daily || event != null ? null : Pace.tier(index);
+
   void _setupLevel() {
     playMs = 0;
     medalWon = Medal.none;
     newBestTime = false;
-    medals = timed ? game.medalsFor(index) : null;
+    medals = timed ? game.medalsFor(index).paced(_pace) : null; // D-1: targets follow the pace
     rivalMs = medals != null && isBossLevel(level) ? rivalSeconds(medals!, level.chapter) * 1000 : null;
     rivalDone = false;
     rivalBeaten = null;
@@ -304,6 +319,14 @@ class GameScene extends Screen {
       game.progress.seen.addAll(fresh.map((k) => k.name));
       game.saveProgress();
       _pendingToast = 'New! ${fresh.map((k) => k.title).join('  ·  ')}';
+    }
+    if (!zen) {
+      final fails = _fails[index] ?? 0;
+      if (fails > 0 && game.progress.mode != GameMode.hard) {
+        _pendingToast ??= 'The snake takes it a little slower this time';
+      } else if (tier == Tier.hard && fails == 0) {
+        _pendingToast ??= 'Hard level — build ahead, join the den last';
+      }
     }
     gameLog(daily
         ? 'daily $dailyDay start'
@@ -322,7 +345,7 @@ class GameScene extends Screen {
     if (!zen && !daily && event == null) game.currentLevel = i;
     if (!daily && event == null) game.prefetchAround(i);
     board = BoardState(level);
-    run = SnakeRun(board, zen: zen);
+    run = SnakeRun(board, zen: zen, pace: _pace);
     view.setBoard(board, run);
     cam.fit(); // a new board starts whole
     _touches.clear();
@@ -459,6 +482,10 @@ class GameScene extends Screen {
           _shake(26, 420);
           if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
           _fails[index] = (_fails[index] ?? 0) + 1;
+          if (!zen) {
+            game.progress.noteOutcome(false); // D-1: a rough patch eases the pace a touch
+            game.saveProgress();
+          }
           gameLog('${daily ? 'daily $dailyDay' : 'level ${index + 1}'} trapped after ${run.cleared.length} tiles');
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
@@ -486,6 +513,11 @@ class GameScene extends Screen {
   }
 
   void _onEscape() {
+    if (!zen) {
+      // D-1: a first-try escape counts toward cruising (failed tries were noted as they happened)
+      if ((_fails[index] ?? 0) == 0) game.progress.noteOutcome(true);
+      _fails.remove(index); // the next attempt at this level starts at its designed pace
+    }
     if (daily) return _onDailyEscape();
     if (event != null) return _onEventEscape();
     gameLog('level ${index + 1} escaped stars=${run.starsCollected}${zen ? ' (zen)' : ' time=${(playMs / 1000).toStringAsFixed(1)}'}');
@@ -915,7 +947,7 @@ class _Hud extends Component {
                 ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
                 : scene.zen
                 ? '${l.grid}×${l.grid}  ·  the snake waits for the whole route'
-                : '${l.painting}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile',
+                : '${scene.tier!.label}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
         Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;
     _timeLine = null;

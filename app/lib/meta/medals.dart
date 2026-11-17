@@ -44,6 +44,15 @@ class MedalTimes {
               ? Medal.bronze
               : Medal.none;
 
+  /// D-1: the targets for a snake running at [pace] × the chapter speed: the
+  /// travel part stretches (or tightens) with the snake, the tap allowance stays.
+  MedalTimes paced(double pace) {
+    if (pace == 1) return this;
+    final t = travel / pace;
+    return MedalTimes(_upHalf(t + kGoldPerTap * taps), _upHalf(t + kSilverPerTap * taps + kSilverSlack),
+        _upHalf(t + kBronzePerTap * taps + kBronzeSlack), travel: t, taps: taps);
+  }
+
   /// The best medal still reachable at [seconds] (for the live timer chip).
   Medal reachable(double seconds) => of(seconds);
 }

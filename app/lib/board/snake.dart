@@ -71,7 +71,9 @@ class Escaped extends RunEvent {}
 class Failed extends RunEvent {}
 
 class SnakeRun {
-  SnakeRun(this.board, {this.zen = false}) : tilesPerSec = zen ? 3.0 : 1 / board.level.speed;
+  /// [pace] (D-1): × the chapter speed — the level's place on its chapter
+  /// curve, the game mode and the adaptive help (1 = the speed as made).
+  SnakeRun(this.board, {this.zen = false, double pace = 1}) : tilesPerSec = zen ? 3.0 : pace / board.level.speed;
 
   final BoardState board;
 

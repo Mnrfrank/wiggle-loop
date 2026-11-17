@@ -7,6 +7,7 @@ import '../levels/chapters.dart';
 import 'board_theme.dart';
 import 'daily.dart';
 import 'events.dart';
+import 'pace.dart';
 import 'skins.dart';
 
 /// G-4: ambient loops (GameAudio.tracks) and the calmest one, 'Still'.
@@ -46,6 +47,16 @@ class Progress {
   /// F-12: power-ups already explained to the player (by name).
   final Set<String> seen = {};
 
+  /// D-1: the game mode (Easy / Normal / Hard) and the player's recent levels
+  /// (true = escaped at the first try), which the adaptive pace reads.
+  GameMode mode = GameMode.normal;
+  final List<bool> recent = [];
+
+  void noteOutcome(bool firstTry) {
+    recent.add(firstTry);
+    if (recent.length > 12) recent.removeAt(0);
+  }
+
   /// C-4: Zen pool levels (0..999) finished in Zen, and the size filter (0 = any).
   final Set<int> zenPlayed = {};
   int zenSize = 0;
@@ -83,6 +94,8 @@ class Progress {
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
         'seen': seen.toList(),
         'zenPlayed': zenPlayed.toList(),
+        'mode': mode.name,
+        'recent': [for (final r in recent) r ? 1 : 0],
         'zenSize': zenSize,
         'trophies': trophies.toList(),
         'eventBest': eventBest,
@@ -133,6 +146,9 @@ class Progress {
       ints(j['medal'], p.medal, 3);
       final sn = j['seen'];
       if (sn is List) p.seen.addAll(sn.whereType<String>());
+      p.mode = GameMode.values.where((m) => m.name == j['mode']).firstOrNull ?? GameMode.normal;
+      final rc = j['recent'];
+      if (rc is List) p.recent.addAll(rc.whereType<num>().map((n) => n != 0).take(12));
       final zp = j['zenPlayed'];
       if (zp is List) p.zenPlayed.addAll(zp.whereType<num>().map((n) => n.toInt()).where((i) => i >= 0 && i < 1000));
       if (j['zenSize'] is num) p.zenSize = const [0, 5, 6, 7, 8].contains((j['zenSize'] as num).toInt()) ? (j['zenSize'] as num).toInt() : 0;
@@ -185,6 +201,10 @@ class Progress {
       ..clear()
       ..addAll(o.zenPlayed);
     zenSize = o.zenSize;
+    mode = o.mode;
+    recent
+      ..clear()
+      ..addAll(o.recent);
     seen
       ..clear()
       ..addAll(o.seen);
