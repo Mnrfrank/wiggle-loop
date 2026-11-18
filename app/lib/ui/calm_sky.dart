@@ -204,7 +204,9 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
         canvas.save();
         canvas.translate(0, y);
         canvas.drawPath(_ridges[l][idx], _ridgePaint[l]);
-        canvas.drawRect(const Rect.fromLTWH(-260, 60, 1600, 140), _mist);
+        // E-2: the mist rect spans its whole gradient (-40..140); it used to
+        // start at 60, mid-fade, and cut a hard straight line across the sky
+        canvas.drawRect(const Rect.fromLTRB(-260, -40, 1340, 140), _mist);
         canvas.restore();
       }
     }
