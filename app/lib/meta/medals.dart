@@ -120,6 +120,13 @@ String formatTime(double seconds) {
 /// the frame that opens it). TOP-LEVEL on purpose: the closure may capture
 /// only [paintings] and [index] — one made inside an instance method can drag
 /// `this` (the whole game) into the isolate message, which Android rejects.
+/// E-3: the little-board twin of campaign level [index] and its medals,
+/// made on a background isolate (null when the slot has no twin).
+Future<(LevelDef, MedalTimes)?> prepareLittleInBackground(int index) => Isolate.run(() {
+      final l = LevelTable.generateSmall(index);
+      return l == null ? null : (l, medalTimes(l));
+    });
+
 Future<(LevelDef, MedalTimes)> prepareInBackground(Paintings paintings, int index) => Isolate.run(() {
       final l = LevelTable.generateIn(paintings, index);
       return (l, medalTimes(l));

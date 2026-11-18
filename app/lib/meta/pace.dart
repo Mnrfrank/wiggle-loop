@@ -114,12 +114,41 @@ class Pace {
   /// How hard campaign level [i] plays at its designed pace, ranked in its chapter.
   static Tier tier(int i) => _tiers[i];
 
+  // ===== E-3: LITTLE BOARDS =====
+  /// Whether campaign level [i] plays as its little-board twin in [mode]:
+  /// Easy mode for its Easy and Medium slots, Normal for the Easy slots,
+  /// Hard never (the original boards).
+  static bool little(GameMode mode, int i) {
+    if (i % kLevelsPerChapter == kLevelsPerChapter - 1) return false;
+    final t = tier(i);
+    return switch (mode) {
+      GameMode.easy => t == Tier.easy || t == Tier.medium,
+      GameMode.normal => t == Tier.easy,
+      GameMode.hard => false,
+    };
+  }
+
+  /// The designed pace of a little twin of slot [i] with [taps] / [travel]:
+  /// never more pressure than the slot's own designed pace (a small board
+  /// with a fast late-chapter snake could otherwise be the harder one), never
+  /// faster than the chapter speed.
+  static double littleCurve(int i, int taps, double travel) {
+    final target = designed(i);
+    if (pressure(taps, travel) <= target) return 1;
+    final need = taps * 0.65 / target - 1.5;
+    return need <= 0 ? kLittleMin : (travel / need).clamp(kLittleMin, 1.0);
+  }
+
+  static const double kLittleMin = 0.5;
+
   /// The speed scale to play with right now.
   /// [campaign]: the campaign level (null for the daily, events: they keep
   /// their made pace); [failsHere]: failed attempts at this level in a row;
   /// [recent]: the player's last outcomes (true = escaped at the first try).
-  static double scale({required GameMode mode, int? campaign, int failsHere = 0, List<bool> recent = const []}) {
-    var s = campaign == null ? 1.0 : curve(campaign);
+  /// [base]: the designed scale to start from instead of the campaign curve
+  /// (E-3: a little twin's own littleCurve).
+  static double scale({required GameMode mode, int? campaign, int failsHere = 0, List<bool> recent = const [], double? base}) {
+    var s = base ?? (campaign == null ? 1.0 : curve(campaign));
     switch (mode) {
       case GameMode.hard:
         return math.min(kHardPace, s * kHardPace); // no help in Hard
@@ -129,7 +158,8 @@ class Pace {
         break;
     }
     s *= assist(mode, failsHere, recent);
-    return math.max(mode == GameMode.easy ? kMinPace * kEasyPace : kMinPace * 0.85, s);
+    final m = base == null ? kMinPace : kLittleMin; // the original levels keep their floor exactly
+    return math.max(mode == GameMode.easy ? m * kEasyPace : m * 0.85, s);
   }
 
   /// The adaptive help: 1 = none, lower = a calmer snake.

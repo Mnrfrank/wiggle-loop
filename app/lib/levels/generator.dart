@@ -164,9 +164,9 @@ bool _denConnected(_Def def) {
 }
 
 // ---- one generation attempt ------------------------------------------------
-LevelDef? tryGenerate(int chapter, int li, Rnd rnd, int relax, Set<int>? pic, int index) {
+LevelDef? tryGenerate(int chapter, int li, Rnd rnd, int relax, Set<int>? pic, int index, {int? grid}) {
   final spec = kChapters[chapter];
-  final g = spec.grid;
+  final g = grid ?? spec.grid; // E-3: small-board variants pass their own size
   int key(XY c) => c.$2 * 64 + c.$1;
 
   // 1. exit on the border, den far away (finales put both on the painting)
@@ -656,6 +656,43 @@ class LevelTable {
     throw StateError('zen generation failed: $k');
   }
 
+  // ===== E-3: LITTLE BOARDS =====
+  // Every campaign level but the finale has a small-board twin: the same
+  // chapter rules (keys, portals, one-ways...) and slot in the chapter, on a
+  // 4x4 board, or 5x5 when the chapter's ideas need the room (more often the
+  // later the chapter, so the ramp holds). The game mode decides who plays
+  // them (Pace.little): Easy mode for the Easy and Medium slots, Normal for
+  // the Easy slots, Hard never. Own seed space: the 500 pinned levels are
+  // untouched. Every twin is gated by starFair (real 0/1/2/3-star routes the
+  // snake escapes); a slot with no twin plays the original. 3x3 can't hold
+  // two star detours, so it is never used. Hashes pinned (test/little_test.dart).
+  final Map<int, LevelDef?> _small = {};
+
+  /// The little-board twin of campaign level [i] (null: none, play the original).
+  LevelDef? small(int i) => _small.putIfAbsent(i, () => generateSmall(i));
+  bool isSmallCached(int i) => _small.containsKey(i);
+  void storeSmall(int i, LevelDef? def) => _small.putIfAbsent(i, () => def);
+
+  static LevelDef? generateSmall(int i) {
+    final chapter = i ~/ kLevelsPerChapter, li = i % kLevelsPerChapter;
+    if (i < 0 || i >= kLevelCount || li == kLevelsPerChapter - 1) return null; // finales stay as made
+    for (final g in const [4, 5]) {
+      if (g >= kChapters[chapter].grid) break;
+      for (var attempt = 0; attempt < 1500; attempt++) {
+        final relax = attempt > 750
+            ? 3
+            : attempt > 375
+                ? 2
+                : attempt > 125
+                    ? 1
+                    : 0;
+        final def = tryGenerate(chapter, li, mulberry32(smallSeed(i, g, attempt)), relax, null, i, grid: g);
+        if (def != null && starFair(def)) return def;
+      }
+    }
+    return null;
+  }
+
   // ===== F-10: DAILY PUZZLE =====
   final Map<int, LevelDef> _daily = {};
 
@@ -714,6 +751,17 @@ class LevelTable {
 /// C-4: whether [def] has a real route for 0, 1, 2 and 3 stars that the snake
 /// escapes collecting exactly that many (the star-choice battery, as a gate).
 bool starFair(LevelDef def) {
+  try {
+    return _starFair(def);
+  } catch (_) {
+    return false; // E-3: a malformed candidate (seen once on a tiny portal board) is simply skipped
+  }
+}
+
+/// E-3: the little-board seed space (apart from campaign, Zen, daily, events).
+int smallSeed(int i, int g, int attempt) => 900001 + i * 7919 + g * 15485863 + attempt * 104729;
+
+bool _starFair(LevelDef def) {
   final choices = starChoices(def);
   for (final want in const [0, 1, 2, 3]) {
     final take = choices[want];
