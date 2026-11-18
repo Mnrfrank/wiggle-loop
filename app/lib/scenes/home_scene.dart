@@ -22,6 +22,7 @@ import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'daily_panel.dart';
 import 'event_panel.dart';
+import 'mode_panel.dart';
 
 const double _step = 165; // content distance between nodes
 const double _section = 300; // extra space for each chapter header
@@ -41,6 +42,10 @@ class HomeScene extends Screen {
   final int? focus; // level to centre on (default: the next level to play)
   final bool openDaily; // F-10: come back from the daily puzzle with its card open
   late final DailyPanel daily;
+  late final ModePanel modes; // E-4: Easy · Medium · Hard before the first level
+
+  /// Starts campaign level [i] — after the pace picker, the first time.
+  void _start(int i) => game.progress.modeChosen ? game.startGame(i) : modes.show(i);
   bool _badgeDown = false;
 
   final Scroller _scroll = Scroller(upward: true); // F-8: content follows the finger
@@ -69,7 +74,7 @@ class HomeScene extends Screen {
           rect: const Rect.fromLTWH(250, 1585, 580, 150),
           label: 'PLAY  ${next + 1}',
           fontSize: 78,
-          onTap: () => game.startGame(next)),
+          onTap: () => _start(next)),
       _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
       _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
       _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
@@ -83,6 +88,7 @@ class HomeScene extends Screen {
     ];
     daily = DailyPanel(game);
     if (openDaily) daily.show();
+    modes = ModePanel(game);
     events = EventPanel(game);
     if (openEvent) events.show();
     addAll([CalmSky(journey: () => _journey, scroll: () => _scroll.offset), PaintLayer(_paint)]);
@@ -112,6 +118,15 @@ class HomeScene extends Screen {
 
   @override
   void pointerDown(int pointer, Offset p, double ts) {
+    if (modes.open) {
+      if (modes.tapOutside(p)) {
+        modes.close();
+      } else if (_btnPointer == null) {
+        _btnPointer = pointer;
+        modes.down(p);
+      }
+      return;
+    }
     if (daily.open || events.open) {
       for (final b in _active) {
         if (b.hit(p) && _btnPointer == null) {
@@ -150,12 +165,20 @@ class HomeScene extends Screen {
 
   @override
   void pointerMove(int pointer, Offset p, double ts) {
+    if (modes.open) return;
     if (pointer == _btnPointer && _scroll.dragging) return;
     _scroll.move(pointer, p, ts);
   }
 
   @override
   void pointerUp(int pointer, Offset p, double ts) {
+    if (modes.open) {
+      if (pointer == _btnPointer) {
+        _btnPointer = null;
+        modes.up(p);
+      }
+      return;
+    }
     if (pointer == _btnPointer && _badgeDown) {
       _badgeDown = false;
       _btnPointer = null;
@@ -191,7 +214,7 @@ class HomeScene extends Screen {
   // the road climbs: wheel down brings the lower (earlier) levels back
   @override
   void wheel(Offset p, double dy) {
-    if (!daily.open && !events.open) _scroll.nudge(-dy);
+    if (!daily.open && !events.open && !modes.open) _scroll.nudge(-dy);
   }
 
   @override
@@ -212,7 +235,7 @@ class HomeScene extends Screen {
       if ((p - o).distance < 80) {
         if (game.progress.isUnlocked(i)) {
           game.haptic(HapticFeedback.selectionClick);
-          game.startGame(i);
+          _start(i);
         } else {
           game.haptic(HapticFeedback.heavyImpact);
           _shakeNode = i;
@@ -238,6 +261,7 @@ class HomeScene extends Screen {
     _t += dt;
     _scroll.update(dt);
     daily.update(dt);
+    modes.update(dt);
     events.update(dt);
     for (final b in _buttons) {
       b.update(dt);
@@ -265,6 +289,7 @@ class HomeScene extends Screen {
     events.renderBadge(canvas);
     daily.renderCard(canvas, v);
     events.renderCard(canvas, v);
+    modes.render(canvas, v);
   }
 
   // the trail: a soft milky ribbon, glowing in the "done" colour up to the
@@ -471,9 +496,10 @@ class HomeScene extends Screen {
 
   @override
   bool onBack() {
-    if (daily.open || events.open) {
+    if (daily.open || events.open || modes.open) {
       daily.close();
       events.close();
+      modes.close();
       return true;
     }
     return false; // home is the root: let the system close the app

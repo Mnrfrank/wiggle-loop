@@ -28,7 +28,7 @@ import '../levels/pace_table.dart';
 
 enum GameMode {
   easy('Easy', 'a calmer snake and more help'),
-  normal('Normal', 'the designed pace, help when you need it'),
+  normal('Medium', 'the designed pace, help when you need it'), // E-4: shown as Medium (the owner's word); saved as 'normal'
   hard('Hard', 'a quicker snake, no help');
 
   const GameMode(this.label, this.blurb);
