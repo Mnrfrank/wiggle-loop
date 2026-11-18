@@ -31,6 +31,8 @@ flutter:
     - assets/sprites/atlas.json
     - assets/sprites/atlas_hd.png # E-6: 360 px set for sharp screens + zoom
     - assets/sprites/atlas_hd.json
+    - assets/sprites/snake.png # E-8: UHD studio snake (512 px)
+    - assets/sprites/snake.json
     - assets/audio/
   fonts:
     # Both are variable fonts (OFL, see assets/fonts/OFL.txt); weights are

@@ -2,7 +2,6 @@
 export 'settings_scene.dart' show SettingsScene;
 export 'zen_scene.dart' show ZenScene;
 
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter;
@@ -11,6 +10,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../levels/chapters.dart';
 import '../meta/events.dart';
 import '../meta/skins.dart';
+import '../ui/snake_art.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
 import '../ui/kit.dart';
@@ -154,24 +154,8 @@ class SkinsScene extends MenuScreen {
           ..strokeWidth = 6
           ..color = harmony.next);
       }
-      // wiggling preview snake built from the Blender ball, tinted
-      for (var k = 9; k >= 0; k--) {
-        final x = r.left + 90 + k * 30.0;
-        final y = r.top + 170 + math.sin(t * 4 - k * 0.7) * 22;
-        final rad = 22 + (9 - k) * 1.6;
-        final sp = game.sprites;
-        final col = k == 9 ? s.head : s.body;
-        if (sp != null) {
-          sp.draw(canvas, 'snake_ball', Offset(x, y), rad * 2 / 0.84, tint: col, opacity: owned ? 1 : 0.55);
-        } else {
-          canvas.drawCircle(Offset(x, y), rad, Paint()..color = col.withValues(alpha: owned ? 1 : 0.55));
-        }
-      }
-      final hx = r.left + 90 + 9 * 30.0, hy = r.top + 170 + math.sin(t * 4 - 6.3) * 22;
-      for (final e in [-1.0, 1.0]) {
-        canvas.drawCircle(Offset(hx + 8, hy + e * 12), 8, Paint()..color = Palette.white);
-        canvas.drawCircle(Offset(hx + 11, hy + e * 12), 4, Paint()..color = harmony.ink);
-      }
+      // E-8: the studio snake, tail → head (the head is the big one, with the eyes)
+      SnakeArt.preview(canvas, game, s, Offset(r.left + 70, r.top + 170), step: 34, t: t, opacity: owned ? 1 : 0.55);
       canvas.drawLine(Offset(r.left + 40, r.top + 290), Offset(r.right - 40, r.top + 290), Paint()
         ..strokeWidth = 16
         ..strokeCap = StrokeCap.round

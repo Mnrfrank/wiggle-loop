@@ -10,7 +10,6 @@
 //   Shop  — remove ads, 10 hints, restore purchases (soft price chips)
 // Switches are glass: state shown by the knob's place and a check / cross,
 // never by colour alone. Every change saves at once and sounds its own tick.
-import 'dart:math' as math;
 import 'dart:ui';
 
 import '../meta/audio.dart';
@@ -18,6 +17,7 @@ import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show Sku;
 import '../meta/progress.dart';
 import '../meta/sky_mode.dart';
+import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
@@ -404,16 +404,8 @@ class SettingsScene extends MenuScreen {
   }
 
   void _skinIcon(Canvas c, Offset o) {
-    final sp = game.sprites;
-    final s = game.skin;
-    for (var k = 2; k >= 0; k--) {
-      final p = o.translate(-28 + k * 26.0, math.sin(k * 1.4) * 8);
-      if (sp != null) {
-        sp.draw(c, 'snake_ball', p, (k == 2 ? 50 : 42) / 0.84, tint: k == 2 ? s.head : s.body);
-      } else {
-        c.drawCircle(p, k == 2 ? 25 : 21, Paint()..color = k == 2 ? s.head : s.body);
-      }
-    }
+    // E-8: a tiny studio snake: two beads and the head with its eyes
+    SnakeArt.preview(c, game, game.skin, o.translate(-34, 0), n: 3, step: 28, amp: 6, tailR: 15, headR: 26);
   }
 
   void _tutorialIcon(Canvas c, Offset o) {

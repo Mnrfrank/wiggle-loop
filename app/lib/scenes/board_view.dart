@@ -16,6 +16,7 @@ import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
 import '../meta/board_theme.dart';
+import '../ui/snake_art.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart' show BakedLayer;
 import '../ui/sprites.dart';
@@ -815,6 +816,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final off = math.sin(d * 5.4 - nowMs * 0.012) * T * 0.03 * fade;
       final c = p + Offset(-tan.dy / tl, tan.dx / tl) * off;
       final rad = T * (0.06 + 0.11 * (1 - i / n));
+      final art = game.snakeArt;
+      if (art != null && art.has('snake_body')) {
+        // E-8: studio beads, scales running along the body (one draw call)
+        canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
+        _snakeBatchFor(art).add('snake_body', c, rad * 2 / 0.84, angle: math.atan2(tan.dy, tan.dx), tint: bodyCol);
+        continue;
+      }
       final sp = game.sprites;
       if (sp != null) {
         canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
@@ -826,26 +834,18 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       canvas.drawCircle(c.translate(-rad * 0.25, -rad * 0.3), rad * 0.36, belly);
     }
     _batch?.flush(canvas); // the whole body in one draw call
+    _snakeBatch?.flush(canvas);
     final hp = _pt(head, T), hb = _pt(head - 0.05, T);
     final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
-    final u = Offset(dir.dx / dl, dir.dy / dl), side = Offset(-u.dy, u.dx);
+    final u = Offset(dir.dx / dl, dir.dy / dl);
     if (gulp <= 0) return;
     final hr = T * 0.17 * gulp;
     if (near > 0 && !game.lowFx) {
       canvas.drawCircle(hp, hr * (2.2 + math.sin(nowMs / 90) * 0.15), Paint()..color = Palette.star.withValues(alpha: 0.28 * near));
     }
     canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
-    if (game.sprites != null) {
-      game.sprites!.draw(canvas, 'snake_ball', hp, hr * 2 / 0.84, tint: headCol);
-    } else {
-      canvas.drawCircle(hp, hr, Paint()..color = headCol);
-    }
-    final scared = r.bumped || r.phase == RunPhase.failed;
-    for (final sgn in [-1.0, 1.0]) {
-      final e = hp + u * (hr * 0.3) + side * (hr * 0.48 * sgn);
-      canvas.drawCircle(e, hr * 0.32, Paint()..color = Palette.white);
-      canvas.drawCircle(e + u * (hr * 0.1), hr * (scared ? 0.1 : 0.17), Paint()..color = Palette.ink);
-    }
+    // E-8: the studio head (tinted) with its own glossy eyes
+    SnakeArt.head(canvas, game, hp, hr, math.atan2(u.dy, u.dx), headCol, scared: r.bumped || r.phase == RunPhase.failed);
     // F-12: a held bubble shields the head; an hourglass rides above it while slow
     if (r.shield) {
       final br = hr * (1.9 + math.sin(nowMs / 160) * 0.06);
@@ -1178,7 +1178,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         return 'track_${shape}_${lit ? 'lit' : 'off'}';
       });
 
-  SpriteBatch? _batch;
+  SpriteBatch? _batch, _snakeBatch;
+  SpriteBatch _snakeBatchFor(SpriteAtlas a) => identical(_snakeBatch?.atlas, a) ? _snakeBatch! : _snakeBatch = SpriteBatch(a);
   SpriteBatch _batchFor(SpriteAtlas a) => identical(_batch?.atlas, a) ? _batch! : _batch = SpriteBatch(a);
 
   final Paint _sp = Paint()
@@ -1263,23 +1264,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final bob = armed ? -math.sin(nowMs / 55).abs() * T * 0.06 : math.sin(nowMs / 500) * T * 0.02;
     final head = o.translate(0, T * 0.02 + bob);
     c.drawCircle(head.translate(0, T * 0.03), T * 0.17, Paint()..color = Palette.snakeShade.withValues(alpha: 0.6));
-    if (game.sprites != null) {
-      game.sprites!.draw(c, 'snake_ball', head, T * 0.34 / 0.84, tint: game.skin.head);
-    } else {
-      c.drawCircle(head, T * 0.17, Paint()..color = game.skin.body);
-    }
-    final blink = math.sin(nowMs / 700) > 0.94;
-    for (final s in [-1.0, 1.0]) {
-      final e = head.translate(s * T * 0.07, -T * 0.03);
-      if (blink) {
-        c.drawLine(e.translate(-T * 0.03, 0), e.translate(T * 0.03, 0), Paint()
-          ..strokeWidth = T * 0.018
-          ..color = Palette.ink);
-      } else {
-        c.drawCircle(e, T * 0.048, Paint()..color = Palette.white);
-        c.drawCircle(e.translate(0, T * 0.01), T * 0.024, Paint()..color = Palette.ink);
-      }
-    }
+    // E-8: the studio head peeks out of the den, blinking now and then
+    SnakeArt.head(c, game, head, T * 0.17, -math.pi / 2, game.skin.head, blink: math.sin(nowMs / 700) > 0.94);
   }
 
   void _critter(Canvas c, Tile t, double T) {
