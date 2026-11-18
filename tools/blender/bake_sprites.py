@@ -553,6 +553,29 @@ def bake_hourglass():
     render('pickup_hourglass')
 
 
+# ===== E-7: REWIND SHELL =====
+# A spiral seashell: crossing it stores one step back (rewind) for the level.
+def spiral_shell(m_a, m_b, chunky=False):
+    """Beads along a growing logarithmic spiral, alternating two materials:
+    reads as a coiled shell at sprite size (the spiral = going back)."""
+    n = 26
+    for i in range(n):
+        t = i * 0.48
+        grow = math.exp(0.15 * t)
+        rad = 0.022 * grow * (1.15 if chunky else 1.0)
+        rr = 0.03 * grow
+        x, y = rr * math.cos(t), rr * math.sin(t)
+        z = 0.06 + rad * 0.9 + 0.006 * (n - i)  # the coil rises to its tip
+        sphere(min(rad, 0.12), (x - 0.03, y + 0.03, z), m_a if (i // 2) % 2 else m_b, scale=(1, 1, 0.8), seg=32)
+
+
+def bake_shell():
+    reset(tilt_deg=30, sun_tilt_deg=30, sun_strength=2.2, ambient=0.45)
+    shadow_catcher(0)
+    spiral_shell(mat('shell_a', '#ff8fb1', rough=0.2, coat=1.0), mat('shell_b', '#ffe3ec', rough=0.25, coat=1.0))
+    render('pickup_shell')
+
+
 def bake_bubble():
     reset(tilt_deg=20, sun_tilt_deg=30, sun_strength=2.0, ambient=0.5)
     shadow_catcher(0)
@@ -924,6 +947,14 @@ def glass_pickup_bubble():
     render('glass_pickup_bubble')
 
 
+def glass_pickup_shell():
+    reset(tilt_deg=30, sun_tilt_deg=30, sun_strength=2.1, ambient=0.55)
+    shadow_catcher(0)
+    spiral_shell(glass_mat('gshell', '#d9fff2', frost=0.03, emission=MINT, strength=0.35, trans=0.8),
+                 mat('gshellcore', MINT, emission=MINT, emit_strength=0.8))
+    render('glass_pickup_shell')
+
+
 def glass_rock():
     reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.5)
     shadow_catcher(0)
@@ -1057,6 +1088,15 @@ def clay_pickup_bubble():
     sphere(0.06, (-0.1, -0.17, 0.38), clay_mat('cbubhl', '#ffffff'), scale=(1.4, 0.6, 0.9))  # a pressed-on shine
     sphere(0.03, (0.04, -0.23, 0.42), clay_mat('cbubhl2', '#ffffff'))
     render('clay_pickup_bubble')
+
+
+def clay_pickup_shell():
+    reset(tilt_deg=30, sun_tilt_deg=30, sun_strength=2.0, ambient=0.55)
+    shadow_catcher(0)
+    spiral_shell(clay_mat('cshell', PINK), clay_mat('cshell2', CREAM), chunky=True)
+    sphere(0.09, (0.02, -0.26, 0.1), clay_mat('csnail', BUTTER), scale=(1.1, 1.4, 0.8))  # the snail peeking out
+    eyes(0.02, -0.33, 0.16, 0.05, r=0.028)
+    render('clay_pickup_shell')
 
 
 def clay_rock():
@@ -1195,6 +1235,13 @@ def stone_pickup_bubble():
     render('stone_pickup_bubble')
 
 
+def stone_pickup_shell():
+    reset(tilt_deg=30, sun_tilt_deg=30, sun_strength=2.2, ambient=0.45)
+    shadow_catcher(0)
+    spiral_shell(stone_mat('ammonite', SAND), stone_mat('ammonite2', SLATE), chunky=True)  # a fossil ammonite
+    render('stone_pickup_shell')
+
+
 def stone_rock():
     reset(tilt_deg=22, sun_tilt_deg=30, ambient=0.45)
     shadow_catcher(0)
@@ -1227,7 +1274,7 @@ def stone_signpost():
 
 
 THEMED_OBJECTS = ('snake_ball', 'burrow', 'flag', 'star', 'key', 'lock', 'portal', 'restpad',
-                  'pickup_apple', 'pickup_hourglass', 'pickup_bubble', 'rock', 'critter', 'signpost')
+                  'pickup_apple', 'pickup_hourglass', 'pickup_bubble', 'pickup_shell', 'rock', 'critter', 'signpost')
 THEMED = {f'{k}_{o}': globals()[f'{k}_{o}'] for k in ('glass', 'clay', 'stone') for o in THEMED_OBJECTS}
 
 
@@ -1255,6 +1302,7 @@ SPRITES = {
     'pickup_apple': bake_apple,
     'pickup_hourglass': bake_hourglass,
     'pickup_bubble': bake_bubble,
+    'pickup_shell': bake_shell,
     'beetle': bake_beetle,
     'trophy': bake_trophy,
     'event_pumpkin': bake_event_pumpkin,

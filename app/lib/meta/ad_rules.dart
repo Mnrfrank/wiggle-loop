@@ -1,5 +1,5 @@
 // ===== F-7: AD RULES (CLAUDE.md monetization rules, pure + tested) =====
-// Rewarded video: hint / slow-mo (50 % speed, 10 s) / rescue at the grace bump /
+// Rewarded video: hint / slow-mo (50 % speed, 10 s) / step back when trapped (E-7, the old rescue slot) /
 // skip after 3 fails. Interstitials only after every 3rd win, >= 90 s apart,
 // never after a fail, never for players who bought Remove Ads.
 class AdRules {

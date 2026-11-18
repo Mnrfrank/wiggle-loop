@@ -98,7 +98,7 @@ await tapTile(await gridOf(), 1, 1);
 await tap(963, 175); await tap(540, 1020); s = await st(); check('pause -> restart', !s.paused && s.phase === 'build' && s.level === 6);
 await tap(963, 175); await tap(540, 1162); s = await st(); check('pause -> level map', s.scene === 'home');
 
-// ---- fail, retry by board tap, hint, rescue/skip (no video on web), slow-mo ----
+// ---- fail, retry by board tap, hint, step back/skip (no video on web), slow-mo ----
 await p.evaluate(() => window.wiggle2goto(10)); await wait(900); grid = await gridOf();
 const hintsBefore = (await st()).hints;
 await tap(180, 1824); await wait(300); s = await st(); check('hint uses one hint', s.hints === hintsBefore - 1, `${hintsBefore} -> ${s.hints}`);
@@ -108,8 +108,11 @@ s = await until(x => x.phase === 'run', 4000); check('den joined -> snake sets o
 await wait(300); s = await st(); check('slow-mo button shown in run', s.buttons.includes('slowmo'));
 await tap(900, 1824); await wait(300); await shot('07-slowmo-novideo');
 s = await until(x => x.phase === 'failed', 60000); check('unfinished route -> trapped', s.phase === 'failed', `bumped ${s.bumped}`);
-await wait(800); await shot('08-trapped'); check('RETRY + RESCUE offered', s.buttons.includes('retry') && s.buttons.includes('rescue'), s.buttons.join(','));
-await tap(770, 1852); await wait(400); await shot('09-rescue-novideo');
+await wait(800); await shot('08-trapped'); check('RETRY + STEP BACK offered', s.buttons.includes('retry') && s.buttons.includes('stepback'), s.buttons.join(','));
+await tap(770, 1852); await wait(300); s = await st(); check('STEP BACK (free in Medium): the snake goes on', s.phase === 'run', s.phase);
+await shot('09-stepback');
+s = await until(x => x.phase === 'failed', 60000); check('still unfinished -> trapped again', s.phase === 'failed');
+await wait(800);
 await tapTile(grid, 2, 2); s = await st(); check('tap board retries', s.phase === 'build');
 await cmd('plan:3'); const pl2 = (await st()).plan; const last2 = pl2[pl2.length - 1];
 for (let k = 0; k < (last2.hold ? 1 : last2.taps); k++) await tapTile(grid, last2.x, last2.y, last2.hold);

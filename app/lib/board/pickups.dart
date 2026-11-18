@@ -13,13 +13,15 @@ import 'level_def.dart';
 enum Pickup {
   apple,
   hourglass,
-  bubble;
+  bubble,
+  shell; // E-7: one step back (rewind) banked for this attempt
 
   String get sprite => 'pickup_$name';
   String get title => switch (this) {
         apple => 'Apple: 2 s off the clock',
         hourglass => 'Hourglass: snake slows for 5 s',
         bubble => 'Bubble: a dead end waits longer',
+        shell => 'Shell: one free step back if you get trapped',
       };
 }
 
@@ -27,6 +29,11 @@ const double kAppleMs = 2000, kHourglassMs = 5000, kBubbleGraceMs = 4500;
 
 /// First chapter (1-based) where each pickup appears.
 const Map<Pickup, int> kPickupFrom = {Pickup.apple: 2, Pickup.hourglass: 4, Pickup.bubble: 6};
+
+/// E-7: the rewind shell, from chapter 3, on about half the levels. Placed
+/// AFTER the other pickups from its own seed, so every apple, hourglass and
+/// bubble stays exactly where it was.
+const int kShellFrom = 3;
 
 /// The pickups on [l], keyed by cell. Campaign levels and daily puzzles alike.
 Map<Cell, Pickup> pickupsFor(LevelDef l) {
@@ -48,6 +55,10 @@ Map<Cell, Pickup> pickupsFor(LevelDef l) {
     final c = ok.removeAt((r() * ok.length).floor());
     out[c] = kinds[(r() * kinds.length).floor()];
     ok.removeWhere((o) => (o.x - c.x).abs() + (o.y - c.y).abs() <= 2); // keep them apart
+  }
+  if (l.chapter >= kShellFrom) {
+    final r2 = mulberry32(991 + l.index * 173);
+    if (r2() < 0.5 && ok.isNotEmpty) out[ok[(r2() * ok.length).floor()]] = Pickup.shell;
   }
   return out;
 }
