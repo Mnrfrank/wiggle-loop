@@ -109,6 +109,8 @@ class SettingsScene extends MenuScreen {
         _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
         _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
         _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
+        _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off saves battery', () => _p.highRefresh,
+            (v) => _p.highRefresh = v), // E-6
         _Mode(),
       ]
     ),
@@ -318,7 +320,7 @@ class SettingsScene extends MenuScreen {
 
   final List<(Object?, Paint)> _skyPaints = List.generate(SkyMode.values.length, (_) => (null, Paint()));
 
-  Rect _skyChip(int i, double y) => Rect.fromLTWH(_x + 34 + i * 233.0, y + 84, 217, 80);
+  Rect _skyChip(int i, double y) => Rect.fromLTWH(_x + 34 + i * 186.0, y + 84, 174, 80); // E-6: five skies
 
   void _sky(Canvas c, _Sky m) {
     final tt = cachedText('Sky', Fonts.display(46, color: harmony.ink));
@@ -340,8 +342,8 @@ class SettingsScene extends MenuScreen {
         ..style = PaintingStyle.stroke
         ..strokeWidth = on ? 6 : 2.5
         ..color = on ? harmony.ink : Palette.white.withValues(alpha: 0.8));
-      final dark = nightAt(mode == SkyMode.clock ? skyHourFor(mode, journey) : journey) > 0.5;
-      final tp = cachedText(mode.label, Fonts.display(38, color: dark ? Palette.white : harmony.ink));
+      final dark = nightFor(mode, mode == SkyMode.clock ? skyHourFor(mode, journey) : journey) > 0.5;
+      final tp = cachedText(mode.label, Fonts.display(33, color: dark ? Palette.white : harmony.ink));
       tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
     }
   }

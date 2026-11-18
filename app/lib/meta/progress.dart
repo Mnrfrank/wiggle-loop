@@ -30,7 +30,8 @@ class Progress {
   String skin = 'meadow';
   final Set<String> purchased = {};
   bool coached = false; // level-1 tap coach shown
-  bool modeChosen = false; // E-4: the player picked a pace before their first level
+  bool modeChosen = false;
+  bool highRefresh = true; // E-6: 90/120 Hz where the phone has it // E-4: the player picked a pace before their first level
   bool music = true, sound = true, haptics = true, reduceFx = false;
   bool focus = false; // P-8: levels open in focus mode (the player's last choice)
 
@@ -81,6 +82,7 @@ class Progress {
         'purchased': purchased.toList(),
         'coached': coached,
         'modeChosen': modeChosen,
+        'highRefresh': highRefresh,
         'music': music,
         'sound': sound,
         'haptics': haptics,
@@ -127,6 +129,7 @@ class Progress {
       bool flag(String k, bool d) => j[k] is bool ? j[k] as bool : d;
       p.coached = flag('coached', false);
       p.modeChosen = flag('modeChosen', false);
+      p.highRefresh = flag('highRefresh', true);
       p.music = flag('music', true);
       p.sound = flag('sound', true);
       p.haptics = flag('haptics', true);
@@ -186,6 +189,7 @@ class Progress {
       ..addAll(o.purchased);
     coached = o.coached;
     modeChosen = o.modeChosen;
+    highRefresh = o.highRefresh;
     music = o.music;
     sound = o.sound;
     haptics = o.haptics;

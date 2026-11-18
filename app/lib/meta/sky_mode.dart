@@ -5,11 +5,13 @@
 //   vivid — the same journey in saturated, colourful skies
 //   board — the calm journey washed strongly in the board's own colours
 //   clock — the sky follows the real time of day (dawn, noon, dusk, night)
+//   amoled — true black with glowing stars (E-6: OLED pixels switch off)
 enum SkyMode {
   calm('Calm', 'soft skies that travel with you'),
   vivid('Vivid', 'bright, colourful skies'),
   board('Board', 'the sky wears your board\'s colours'),
-  clock('Clock', 'the sky follows your time of day');
+  clock('Clock', 'the sky follows your time of day'),
+  amoled('AMOLED', 'true black, glowing stars — easy on battery'); // E-6
 
   const SkyMode(this.label, this.blurb);
   final String label, blurb;

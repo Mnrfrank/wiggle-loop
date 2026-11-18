@@ -44,6 +44,11 @@ const _vivid = [
 /// The sky at a point of the journey ([t] 0 = chapter 1, 1 = chapter 20).
 (Color top, Color bottom) skyAt(double t, {Color? tint, SkyMode? mode}) {
   final m = mode ?? skyMode;
+  // E-6: true black above, a breath of the board's colour at the horizon
+  if (m == SkyMode.amoled) {
+    final h = HSLColor.fromColor(tint ?? harmony.next);
+    return (const Color(0xFF000000), HSLColor.fromAHSL(1, h.hue, 0.45, 0.07).toColor());
+  }
   if (m == SkyMode.board) tint = harmony.next; // the joined track: the board's most colourful voice
   const calm = [
     (Color(0xFFF6C8B5), Color(0xFFFCEADC)), // dawn
@@ -87,7 +92,10 @@ const _vivid = [
 }
 
 /// How much of the night is showing at [t] (0 by day, 1 at the top).
-double nightAt(double t) => ((t - 0.8) / 0.2).clamp(0.0, 1.0);
+double nightAt(double t) => nightFor(skyMode, t);
+
+/// How dark sky [m] is at [t] (the AMOLED sky is always night).
+double nightFor(SkyMode m, double t) => m == SkyMode.amoled ? 1.0 : ((t - 0.8) / 0.2).clamp(0.0, 1.0);
 
 class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
   /// [journey]: where on the climb we are (0..1); [scroll]: content scroll in
@@ -147,7 +155,8 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
       final vivid = skyMode == SkyMode.vivid || skyMode == SkyMode.board;
       final hue = skyMode == SkyMode.vivid ? (HSLColor.fromColor(top).hue + 40 + 60 * depth) % 360 : skyMode == SkyMode.board ? HSLColor.fromColor(harmony.next).hue : tint.hue;
       final ridge = HSLColor.fromAHSL(1, hue, (vivid ? 0.5 : 0.22) + 0.1 * depth, (0.5 - 0.12 * depth) * (1 - 0.45 * night)).toColor();
-      final c = Color.lerp(Color.lerp(bottom, top, 0.35)!, ridge, (vivid ? 0.24 : 0.16) + 0.22 * depth)!;
+      var c = Color.lerp(Color.lerp(bottom, top, 0.35)!, ridge, (vivid ? 0.24 : 0.16) + 0.22 * depth)!;
+      if (skyMode == SkyMode.amoled) c = HSLColor.fromAHSL(1, HSLColor.fromColor(harmony.next).hue, 0.35, 0.05 + 0.05 * (1 - depth)).toColor();
       _ridgePaint[l].shader = Gradient.linear(const Offset(0, 0), const Offset(0, 620), [c, c.withValues(alpha: 0.0)]);
     }
     // three colours need their stops: without them a phone's renderer rejects

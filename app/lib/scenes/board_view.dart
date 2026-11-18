@@ -456,6 +456,26 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     c.drawCircle(o.translate(T * 0.12, -T * 0.31), T * 0.035, Paint()..color = Palette.star);
   }
 
+  // ===== E-6: SHARP AT ANY ZOOM =====
+  // The board's baked layer (tray, slabs, objects) is rendered at the pixels
+  // it really covers: screen density x the board's own scale (focus-mode zoom),
+  // in 0.25 steps, at most 4096 px wide (the GPU limit). A pinch keeps the old
+  // bitmap until the zoom has rested 250 ms, so a gesture never re-bakes per frame.
+  double _bakeAt = 0, _wantBake = 0, _wantSince = 0;
+
+  double _bakeScale() {
+    final want = boardBakeScale(game.pixelScale, scale.x);
+    if (_bakeAt == 0) _bakeAt = want;
+    if (want != _wantBake) {
+      _wantBake = want;
+      _wantSince = nowMs;
+    } else if (want != _bakeAt && nowMs - _wantSince > 250) {
+      _bakeAt = want;
+      game.wantSharpSprites(game.pixelScale * scale.x);
+    }
+    return _bakeAt;
+  }
+
   // ===== E-5: EXIT BEACON =====
   // The flag alone was hard to spot at a glance (the owner's report). The
   // exit now reads as a goal from across the board:
@@ -641,7 +661,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   @override
   void render(Canvas canvas) {
     if (_bakedTheme != game.themeVersion) refreshTheme();
-    _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), game.pixelScale, _bake);
+    _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), _bakeScale(), _bake);
     final T = tile;
     _exitBeacon(canvas, T); // E-5: under the pipes, over the slab
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
@@ -1419,3 +1439,9 @@ int? exitSideOfOrNull(int x, int y, int g) => y == 0
                 : null;
 
 int exitSideOf(int x, int y, int g) => exitSideOfOrNull(x, y, g) ?? Dir.n;
+
+/// E-6: the resolution the board's baked layer is rendered at: the physical
+/// pixels it covers ([pixelScale] x the board's own [viewScale]), rounded up to
+/// 0.25 steps, never wider than one 4096 px texture.
+double boardBakeScale(double pixelScale, double viewScale) =>
+    math.min(4096 / (kBoardPx + 96), ((pixelScale * viewScale) * 4).ceil() / 4);

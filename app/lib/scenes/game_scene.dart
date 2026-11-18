@@ -27,6 +27,7 @@ import '../meta/pace.dart';
 import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
+import '../meta/sky_mode.dart';
 import '../ui/calm_sky.dart';
 import 'zen_scene.dart' show kZenHour;
 import '../ui/candy.dart';
@@ -277,7 +278,8 @@ class GameScene extends Screen {
     final dim = PaintLayer((c) {
       if (cam.blend > 0.01) c.drawRect(game.visibleDesign, Paint()..color = harmony.ink.withValues(alpha: 0.28 * cam.blend));
     }, priority: 0);
-    backLayers = [zen ? CalmSky(journey: () => kZenHour) : Backdrop(), dim, view]; // C-4: Zen plays at the calm dusk
+    // E-6: the AMOLED sky plays on true black too
+    backLayers = [zen ? CalmSky(journey: () => kZenHour) : skyMode == SkyMode.amoled ? CalmSky(journey: () => 1) : Backdrop(), dim, view]; // C-4: Zen plays at the calm dusk
     addAll([...backLayers, _hud]);
     game.addTicker(_tick);
     cam.setArea(game.visibleDesign);
@@ -939,7 +941,8 @@ class _Hud extends Component {
   void relayout() {
     final l = scene.level;
     final finale = l.meta?.picture ?? false;
-    final ink = harmony.ink;
+    // E-6: on the AMOLED sky the text under the board turns white
+    final ink = skyMode == SkyMode.amoled ? Palette.white.withValues(alpha: 0.85) : harmony.ink;
     final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
     final ev = scene.event;
     _title = textPainter(
