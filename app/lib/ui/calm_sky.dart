@@ -66,6 +66,8 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
   final List<List<Path>> _ridges = [];
   final List<Paint> _ridgePaint = [Paint(), Paint(), Paint()];
   final Paint _sky = Paint(), _sun = Paint(), _dot = Paint(), _mist = Paint();
+  Object? _skyKey;
+  Color? _sunC;
   late final List<(double, double, double, double)> _motes; // x, y, speed, size
   late final List<(double, double, double)> _stars; // x, y, phase
 
@@ -123,13 +125,22 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
       _builtFor = key;
       _rebuild(top, bottom, night);
     }
-    _sky.shader = Gradient.linear(Offset(0, v.top), Offset(0, v.bottom), [top, bottom]);
+    // D-2: the sky's gradients are made only when the sky changes (they were
+    // made every frame: two shader allocations per frame on every calm screen)
+    final skyKey = (top.toARGB32(), bottom.toARGB32(), v.top, v.bottom);
+    if (skyKey != _skyKey) {
+      _skyKey = skyKey;
+      _sky.shader = Gradient.linear(Offset(0, v.top), Offset(0, v.bottom), [top, bottom]);
+    }
     canvas.drawRect(v, _sky);
     final calm = !(game.lowFx || game.progress.reduceFx);
 
     // the sun by day, the moon by night: one soft disc, high and still
     final sunC = Color.lerp(const Color(0xFFFFF4DA), const Color(0xFFE9EEFF), night)!;
-    _sun.shader = Gradient.radial(const Offset(800, 420), 360, [sunC.withValues(alpha: 0.75), sunC.withValues(alpha: 0.0)]);
+    if (sunC != _sunC) {
+      _sunC = sunC;
+      _sun.shader = Gradient.radial(const Offset(800, 420), 360, [sunC.withValues(alpha: 0.75), sunC.withValues(alpha: 0.0)]);
+    }
     canvas.drawCircle(const Offset(800, 420), 360, _sun);
     canvas.drawCircle(const Offset(800, 420), 74, _dot..color = sunC.withValues(alpha: 0.9));
 
