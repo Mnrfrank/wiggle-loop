@@ -1105,19 +1105,21 @@ class _Hud extends Component {
           }
           final ns = s.result?.newSkin ?? s.eventSkinWon;
           if (ns != null) {
-            _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: harmony.ink, weight: 900));
-            final r = Rect.fromCenter(center: const Offset(540, 470), width: _skinToast!.width + 90, height: 96);
-            candyCard(canvas, r, face: Palette.star, lip: Palette.starLip, radius: 48, depth: 8);
-            _skinToast!.paint(canvas, r.center - Offset(_skinToast!.width / 2, _skinToast!.height / 2));
+            _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Glass.text, weight: 900));
+            // E-1: a glass pill with a gold star (was a candy card)
+            final r = Rect.fromCenter(center: const Offset(540, 470), width: _skinToast!.width + 150, height: 96);
+            glassRect(canvas, r, radius: 48, lift: 8);
+            canvas.drawPath(starPath(24).shift(Offset(r.left + 52, r.center.dy)), Paint()..color = Palette.star);
+            _skinToast!.paint(canvas, Offset(r.left + 96, r.center.dy - _skinToast!.height / 2));
           }
           final rb = s.rivalBeaten;
           if (rb != null) {
             // F-13: the boss race result, under the skin toast if both show
             _rivalLine ??= textPainter(rb ? 'You beat the $kRivalName! Trophy won' : 'The $kRivalName won the race — try again!',
-                Fonts.body(40, color: harmony.ink, weight: 900));
+                Fonts.body(40, color: Glass.text, weight: 900));
             final w = _rivalLine!.width + (rb ? 190 : 90);
             final r = Rect.fromCenter(center: const Offset(540, 1470), width: w, height: 104); // above the win card
-            candyCard(canvas, r, face: rb ? Palette.star : harmony.hudBtn, lip: rb ? Palette.starLip : harmony.hudBtnLip, radius: 52, depth: 8);
+            glassRect(canvas, r, radius: 52, lift: 8); // E-1: glass, like every card on the play screen
             final sp = game.sprites;
             if (rb && sp != null) sp.draw(canvas, 'trophy', Offset(r.left + 70, r.center.dy - 6), 130);
             _rivalLine!.paint(canvas, Offset(r.right - 45 - _rivalLine!.width, r.center.dy - _rivalLine!.height / 2));

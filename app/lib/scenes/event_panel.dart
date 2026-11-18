@@ -135,7 +135,7 @@ class EventPanel {
         for (var i = 0; i < kEventLevels; i++) {
           final best = game.progress.eventBest[eventKey(e, season, i)];
           final o = Offset(540 + (i - 4.5) * 80, _card.top + 528);
-          candyCircle(canvas, o, 30, best != null ? harmony.next : Palette.white, best != null ? harmony.nextLip : harmony.cardLip, depth: 5);
+          softDisc(canvas, o, 30, best != null ? harmony.next : Palette.white, best != null ? harmony.nextLip : harmony.cardLip, depth: 5);
           final n = _tp('${i + 1}', Fonts.display(30, color: best != null ? harmony.nextText : harmony.inkSoft));
           n.paint(canvas, o - Offset(n.width / 2, n.height / 2));
         }

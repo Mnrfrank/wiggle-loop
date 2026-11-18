@@ -78,13 +78,13 @@ class DailyPanel {
     _calendar(canvas, const Offset(0, 4), 150, dailySpec(today).date.day, 40);
     if (!ready) {
       canvas.drawCircle(Offset.zero, kDailyBadgeR, Paint()..color = Palette.white.withValues(alpha: 0.55));
-      candyCircle(canvas, const Offset(52, 50), 28, harmony.nodeLocked, harmony.nodeLockedLip, depth: 4);
+      softDisc(canvas, const Offset(52, 50), 28, harmony.nodeLocked, harmony.nodeLockedLip, depth: 4);
       canvas.save();
       canvas.translate(52, 50);
       Icons2.lock(canvas, 34, Palette.white);
       canvas.restore();
     } else if (done) {
-      candyCircle(canvas, const Offset(54, 52), 28, harmony.nextLip.withValues(alpha: 1), harmony.nextLip, depth: 4);
+      softDisc(canvas, const Offset(54, 52), 28, harmony.nextLip.withValues(alpha: 1), harmony.nextLip, depth: 4);
       canvas.drawCircle(const Offset(54, 52), 26, Paint()..color = harmony.next);
       canvas.save();
       canvas.translate(54, 52);
@@ -170,7 +170,7 @@ class DailyPanel {
       final (d, done, stars) = week[i];
       final o = Offset(540 + (i - 3) * 112.0, y);
       if (done) {
-        candyCircle(canvas, o, 42, harmony.nodeDone, harmony.nodeDoneLip, depth: 6);
+        softDisc(canvas, o, 42, harmony.nodeDone, harmony.nodeDoneLip, depth: 6);
         canvas.save();
         canvas.translate(o.dx, o.dy);
         Icons2.check(canvas, 46, harmony.nextText);
@@ -184,14 +184,14 @@ class DailyPanel {
             ..color = harmony.ink.withValues(alpha: s < stars ? 0.8 : 0.3));
         }
       } else if (d == today) {
-        candyCircle(canvas, o, 42, harmony.play, harmony.playLip, depth: 6);
+        softDisc(canvas, o, 42, harmony.play, harmony.playLip, depth: 6);
         canvas.drawCircle(o, 54, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 6
           ..color = harmony.play.withValues(alpha: 0.35 + 0.25 * math.sin(_t * 4)));
       } else {
         // missed (past) or still to come (future): pale, the past a little darker
-        candyCircle(canvas, o, 42, d < today ? harmony.nodeLocked : Palette.white, d < today ? harmony.nodeLockedLip : harmony.cardLip,
+        softDisc(canvas, o, 42, d < today ? harmony.nodeLocked : Palette.white, d < today ? harmony.nodeLockedLip : harmony.cardLip,
             depth: 6);
       }
       final l = _tp(_letters[i], Fonts.display(38, color: d == today ? harmony.playText : harmony.inkSoft));

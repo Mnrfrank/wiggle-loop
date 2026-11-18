@@ -446,26 +446,26 @@ void main() {
     }
   });
 
-  testWithGame<WiggleGame>('zen page: the home button goes home, back/swipe right return to the gallery', WiggleGame.new,
+  testWithGame<WiggleGame>('zen page: back always goes home (P-5); swipe right goes to the gallery', WiggleGame.new,
       (game) async {
     await game.ready();
-    Future<void> open() async {
-      game.showZen();
-      await game.ready();
-      expect(game.scene, isA<ZenScene>());
-    }
-
-    await open();
+    game.showZen(); // from the map
+    await game.ready();
     final zen = game.scene as ZenScene;
-    zen.pointerDown(1, const Offset(100, 150), 0); // the title-bar home button
+    zen.pointerDown(1, const Offset(100, 150), 0); // the title-bar back key
     zen.pointerUp(1, const Offset(100, 150), 0.05);
     await game.ready();
     expect(game.scene, isA<HomeScene>());
-    await open();
-    expect(game.scene!.onBack(), isTrue); // system back
+    game.showGallery();
     await game.ready();
-    expect(game.scene, isA<GalleryScene>());
-    await open();
+    (game.scene as GalleryScene).swipeLeft(); // gallery -> Zen
+    await game.ready();
+    expect(game.scene, isA<ZenScene>());
+    expect(game.scene!.onBack(), isTrue); // system back: home, even when opened from the gallery
+    await game.ready();
+    expect(game.scene, isA<HomeScene>());
+    game.showZen();
+    await game.ready();
     (game.scene as ZenScene).swipeRight();
     await game.ready();
     expect(game.scene, isA<GalleryScene>());
