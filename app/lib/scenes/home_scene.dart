@@ -443,7 +443,7 @@ class HomeScene extends Screen {
   void _topBar(Canvas canvas) {
     final v = game.visibleDesign;
     // the sky deepens toward the top so the trail slips under the bar
-    final (top, _) = skyAt(_journey, tint: harmony.ink);
+    final (top, _) = skyAt(skyHour(_journey), tint: harmony.ink);
     canvas.drawRect(Rect.fromLTRB(v.left, v.top, v.right, 300),
         Paint()..shader = Gradient.linear(Offset(0, v.top), const Offset(0, 300), [top, top.withValues(alpha: 0)]));
     // star chip (glass)
@@ -451,7 +451,7 @@ class HomeScene extends Screen {
     canvas.drawPath(starPath(30).shift(const Offset(98, 154)), Paint()..color = Palette.star);
     final st = cachedText('${game.progress.totalStars}', Fonts.display(50, color: Glass.text));
     st.paint(canvas, Offset(142, 154 - st.height / 2));
-    final night = nightAt(_journey);
+    final night = nightAt(skyHour(_journey));
     final logo = cachedText('Wiggle Loop', Fonts.display(74, color: night > 0.5 ? Palette.white : harmony.ink));
     logo.paint(canvas, Offset(604 - logo.width / 2, 152 - logo.height / 2));
     for (final b in _buttons) {

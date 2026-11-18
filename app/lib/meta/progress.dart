@@ -3,6 +3,7 @@
 // settings. Saved as JSON in shared_preferences under a versioned key (v2 was
 // a clean reset in the web build; the Flutter app starts its own key).
 // Zen replays never touch it (v2 rule).
+import 'sky_mode.dart';
 import '../levels/chapters.dart';
 import 'board_theme.dart';
 import 'daily.dart';
@@ -60,6 +61,7 @@ class Progress {
   /// C-4: Zen pool levels (0..999) finished in Zen, and the size filter (0 = any).
   final Set<int> zenPlayed = {};
   int zenSize = 0;
+  SkyMode sky = SkyMode.calm; // E-2: the background choice
 
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
@@ -95,6 +97,7 @@ class Progress {
         'seen': seen.toList(),
         'zenPlayed': zenPlayed.toList(),
         'mode': mode.name,
+        'sky': sky.name,
         'recent': [for (final r in recent) r ? 1 : 0],
         'zenSize': zenSize,
         'trophies': trophies.toList(),
@@ -146,6 +149,7 @@ class Progress {
       ints(j['medal'], p.medal, 3);
       final sn = j['seen'];
       if (sn is List) p.seen.addAll(sn.whereType<String>());
+      p.sky = SkyMode.values.where((m) => m.name == j['sky']).firstOrNull ?? SkyMode.calm;
       p.mode = GameMode.values.where((m) => m.name == j['mode']).firstOrNull ?? GameMode.normal;
       final rc = j['recent'];
       if (rc is List) p.recent.addAll(rc.whereType<num>().map((n) => n != 0).take(12));
@@ -201,6 +205,7 @@ class Progress {
       ..clear()
       ..addAll(o.zenPlayed);
     zenSize = o.zenSize;
+    sky = o.sky;
     mode = o.mode;
     recent
       ..clear()

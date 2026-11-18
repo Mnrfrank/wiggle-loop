@@ -202,6 +202,13 @@ class GameLoop {
     ]) {
       await screen(name, open);
     }
+    // E-2: every sky choice on the home map, then back to the player's own
+    final own = game.progress.sky.name;
+    for (final sky in ['vivid', 'board', 'clock']) {
+      game.debugCommand('sky:$sky');
+      await screen('home', () => game.showHome());
+    }
+    game.debugCommand('sky:$own');
     // D-2: Zen plays a random level from the pool of 1000 (the snake waits for the closed route)
     final zen = game.nextZen();
     game.startGame(zen, zen: true);

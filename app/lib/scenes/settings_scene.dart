@@ -17,6 +17,8 @@ import '../meta/audio.dart';
 import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show Sku;
 import '../meta/progress.dart';
+import '../meta/sky_mode.dart';
+import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
 import '../ui/kit.dart';
@@ -50,6 +52,11 @@ class _Tracks extends _Row {
 /// D-1: the game mode — Easy · Normal · Hard chips with a line about each.
 class _Mode extends _Row {
   _Mode() : super(184);
+}
+
+/// E-2: the background — Calm · Vivid · Board · Clock chips.
+class _Sky extends _Row {
+  _Sky() : super(184);
 }
 
 class _Level extends _Row {
@@ -110,6 +117,7 @@ class SettingsScene extends MenuScreen {
       [
         _Link('board', 'Board look', () => _boardName(), _boardIcon, game.showBoardStyle),
         _Link('skin', 'Snake skin', () => game.skin.name, _skinIcon, game.showSkins),
+        _Sky(),
       ]
     ),
     (
@@ -172,6 +180,7 @@ class SettingsScene extends MenuScreen {
           _Toggle(:final id) || _Level(:final id) || _Link(:final id) || _Shop(:final id) => id,
           _Tracks() => 'tracks',
           _Mode() => 'mode',
+          _Sky() => 'sky',
           _Label() => '',
         };
         if (rid == id) return r.y + r.h / 2;
@@ -209,6 +218,8 @@ class SettingsScene extends MenuScreen {
             _tracks(canvas, row);
           case _Mode():
             _mode(canvas, row);
+          case _Sky():
+            _sky(canvas, row);
           case _Level():
             _level(canvas, row);
           case _Link():
@@ -301,6 +312,36 @@ class SettingsScene extends MenuScreen {
         ..strokeWidth = on ? 4 : 2.5
         ..color = on ? harmony.playLip : harmony.cardLip);
       final tp = cachedText(mode.label, Fonts.display(40, color: on ? harmony.playText : harmony.ink));
+      tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
+    }
+  }
+
+  final List<(Object?, Paint)> _skyPaints = List.generate(SkyMode.values.length, (_) => (null, Paint()));
+
+  Rect _skyChip(int i, double y) => Rect.fromLTWH(_x + 34 + i * 233.0, y + 84, 217, 80);
+
+  void _sky(Canvas c, _Sky m) {
+    final tt = cachedText('Sky', Fonts.display(46, color: harmony.ink));
+    tt.paint(c, Offset(_x + 40, m.y + 18));
+    final sub = cachedText(_p.sky.blurb, Fonts.body(30, color: harmony.inkSoft));
+    sub.paint(c, Offset(_x + _w - 40 - sub.width, m.y + 30));
+    for (var i = 0; i < SkyMode.values.length; i++) {
+      final mode = SkyMode.values[i];
+      final r = _skyChip(i, m.y);
+      final on = _p.sky == mode;
+      final rr = RRect.fromRectAndRadius(r, const Radius.circular(40));
+      // each chip previews its own sky (a small gradient at the player's hour)
+      final (top, bottom) = skyAt(mode == SkyMode.clock ? skyHourFor(mode, journey) : journey, tint: harmony.ink, mode: mode);
+      final key = (r.top, top.toARGB32(), bottom.toARGB32());
+      final paint = _skyPaints[i].$1 == key ? _skyPaints[i].$2 : (Paint()..shader = Gradient.linear(r.topCenter, r.bottomCenter, [top, bottom]));
+      _skyPaints[i] = (key, paint); // made only when the chip's sky changes
+      c.drawRRect(rr, paint);
+      c.drawRRect(rr.deflate(1.5), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = on ? 6 : 2.5
+        ..color = on ? harmony.ink : Palette.white.withValues(alpha: 0.8));
+      final dark = nightAt(mode == SkyMode.clock ? skyHourFor(mode, journey) : journey) > 0.5;
+      final tp = cachedText(mode.label, Fonts.display(38, color: dark ? Palette.white : harmony.ink));
       tp.paint(c, r.center - Offset(tp.width / 2, tp.height / 2 + 2));
     }
   }
@@ -425,6 +466,13 @@ class SettingsScene extends MenuScreen {
             for (var i = 0; i < GameMode.values.length; i++) {
               if (_modeChip(i, r.y).inflate(12).contains(p)) {
                 _p.mode = GameMode.values[i];
+                _changed(on: true);
+              }
+            }
+          case _Sky():
+            for (var i = 0; i < SkyMode.values.length; i++) {
+              if (_skyChip(i, r.y).inflate(12).contains(p)) {
+                _p.sky = SkyMode.values[i];
                 _changed(on: true);
               }
             }
