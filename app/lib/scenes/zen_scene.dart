@@ -181,5 +181,5 @@ class ZenScene extends MenuScreen {
   // E-1: back (the arrow key and the system button) returns to the page Zen
   // was opened from — Home, or the gallery it was swiped to from
   @override
-  void goBack() => game.goBackFrom(id);
+  void goBack() => game.showHome(); // P-5: the Zen key always goes home (the owner's bug report)
 }

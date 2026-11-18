@@ -446,7 +446,7 @@ void main() {
     }
   });
 
-  testWithGame<WiggleGame>('zen page: back returns to the page that opened it; swipe right goes to the gallery', WiggleGame.new,
+  testWithGame<WiggleGame>('zen page: back always goes home (P-5); swipe right goes to the gallery', WiggleGame.new,
       (game) async {
     await game.ready();
     game.showZen(); // from the map
@@ -461,10 +461,7 @@ void main() {
     (game.scene as GalleryScene).swipeLeft(); // gallery -> Zen
     await game.ready();
     expect(game.scene, isA<ZenScene>());
-    expect(game.scene!.onBack(), isTrue); // system back: to the gallery it came from
-    await game.ready();
-    expect(game.scene, isA<GalleryScene>());
-    expect(game.scene!.onBack(), isTrue); // and the gallery's back goes home (never a loop)
+    expect(game.scene!.onBack(), isTrue); // system back: home, even when opened from the gallery
     await game.ready();
     expect(game.scene, isA<HomeScene>());
     game.showZen();
