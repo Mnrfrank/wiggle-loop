@@ -77,6 +77,9 @@ class WiggleGame extends FlameGame {
   /// All 500 levels, generated on demand from their seeds (identical to v1).
   late LevelTable table;
 
+  /// E-8: the UHD studio snake (head, eyes, scaled beads per board look).
+  SpriteAtlas? snakeArt;
+
   /// Blender-baked sprites (F-5); null -> procedural fallback drawing.
   SpriteAtlas? sprites;
 
@@ -101,6 +104,7 @@ class WiggleGame extends FlameGame {
     final t = progress.board.resolve();
     harmony = Harmony.of(t);
     sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
+    snakeArt?.objectSet = t.objectSet; // E-8: and so does the snake's material
     return t;
   }
 
@@ -135,6 +139,7 @@ class WiggleGame extends FlameGame {
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
     sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale)); // E-6
+    snakeArt = await SpriteAtlas.loadNamed('snake'); // E-8: the UHD studio snake
     table = LevelTable(
       LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
     );
@@ -145,6 +150,7 @@ class WiggleGame extends FlameGame {
     ads.init(); // async: ads preload in the background
     iap.init(_grantSku);
     applySettings();
+    snakeArt?.objectSet = sprites?.objectSet; // E-8: the snake wears the board's material
     showHome();
     installBridge(debugState, debugOpen, debugCommand);
     // Firebase Test Lab: a TEST_LOOP launch plays itself, then closes

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../levels/chapters.dart';
 import '../meta/medals.dart';
 import '../meta/pace.dart';
+import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
@@ -452,16 +453,7 @@ class HomeScene extends Screen {
     if (current) {
       // the snake peeks out of its pebble, bobbing slowly
       final head = o.translate(0, -r - 32 + math.sin(_t * 2.4) * 6);
-      final sp = game.sprites;
-      if (sp != null) {
-        sp.draw(canvas, 'snake_ball', head, 86 / 0.84, tint: game.skin.head);
-      } else {
-        canvas.drawCircle(head, 43, Paint()..color = game.skin.head);
-      }
-      for (final s in [-1.0, 1.0]) {
-        canvas.drawCircle(head.translate(s * 17, -4), 12, Paint()..color = Palette.white);
-        canvas.drawCircle(head.translate(s * 17, -2), 6.5, Paint()..color = harmony.ink);
-      }
+      SnakeArt.head(canvas, game, head, 43, -math.pi / 2, game.skin.head); // E-8: looking up the road
     }
   }
 

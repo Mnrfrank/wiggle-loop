@@ -10,6 +10,7 @@ import 'package:flutter/painting.dart' show TextPainter, TextStyle;
 import '../game/wiggle_game.dart';
 import '../meta/events.dart';
 import '../meta/skins.dart';
+import '../ui/snake_art.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
 import '../ui/kit.dart';
@@ -153,23 +154,7 @@ class EventPanel {
 
   /// The reward skin as a little wiggling snake of tinted Blender balls.
   void _skinPreview(Canvas canvas, Skin s, double y, {required bool owned}) {
-    final sp = game.sprites;
-    for (var k = 9; k >= 0; k--) {
-      final x = 540 - 140 + k * 32.0;
-      final yy = y + math.sin(_t * 4 - k * 0.7) * 18;
-      final rad = 22 + (9 - k) * 1.6;
-      final col = k == 9 ? s.head : s.body;
-      if (sp != null) {
-        sp.draw(canvas, 'snake_ball', Offset(x, yy), rad * 2 / 0.84, tint: col);
-      } else {
-        canvas.drawCircle(Offset(x, yy), rad, Paint()..color = col);
-      }
-    }
-    final hx = 540 - 140 + 9 * 32.0, hy = y + math.sin(_t * 4 - 6.3) * 18;
-    for (final e in [-1.0, 1.0]) {
-      canvas.drawCircle(Offset(hx + 8, hy + e * 12), 8, Paint()..color = Palette.white);
-      canvas.drawCircle(Offset(hx + 11, hy + e * 12), 4, Paint()..color = harmony.ink);
-    }
+    SnakeArt.preview(canvas, game, s, Offset(540 - 160, y), step: 34, t: _t, amp: 18); // E-8: tail → head
     final name = _tp(s.name, Fonts.display(46, color: harmony.ink));
     name.paint(canvas, Offset(540 - name.width / 2, y + 60));
     canvas.drawLine(Offset(540 - 120, y + 125), Offset(540 + 120, y + 125), Paint()

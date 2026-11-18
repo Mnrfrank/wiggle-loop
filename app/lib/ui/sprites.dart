@@ -23,6 +23,9 @@ class SpriteAtlas {
     return _load('atlas');
   }
 
+  /// E-8: any other sprite sheet by name (e.g. 'snake', the UHD snake set).
+  static Future<SpriteAtlas?> loadNamed(String name) => _load(name);
+
   /// Whether this is the 360 px HD set.
   bool hd = false;
 
