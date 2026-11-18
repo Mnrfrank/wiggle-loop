@@ -216,6 +216,19 @@ class GameLoop {
       await screen('home', () => game.showHome());
     }
     game.debugCommand('sky:$own');
+    // E-7: trapped on purpose (only the hinted tile built), then STEP BACK
+    game.startGame(1);
+    await until(() => game.gameScene?.isLoaded ?? false, maxMs: 15000);
+    await wait(600);
+    await tapButton('hint');
+    final g = game.gameScene!;
+    await until(() => g.run.phase == RunPhase.failed, maxMs: 60000);
+    await wait(900);
+    if (g.run.canStepBack) {
+      await tapButton('stepback');
+      check('step back: the trapped snake goes on', g.run.phase == RunPhase.run, 'phase=${g.run.phase.name}');
+      await wait(1500);
+    }
     // D-2: Zen plays a random level from the pool of 1000 (the snake waits for the closed route)
     final zen = game.nextZen();
     game.startGame(zen, zen: true);

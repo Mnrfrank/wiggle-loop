@@ -43,7 +43,7 @@ void main() {
       if (l.meta!.picture) expect(p, isEmpty);
       for (final e in p.entries) {
         final d = l.rows[e.key.y][e.key.x];
-        expect(l.chapter, greaterThanOrEqualTo(kPickupFrom[e.value]!));
+        expect(l.chapter, greaterThanOrEqualTo(e.value == Pickup.shell ? kShellFrom : kPickupFrom[e.value]!)); // E-7 shell
         expect(e.key == l.den || e.key == l.exit, isFalse);
         expect(d.star || d.keyId > 0 || d.gateId > 0 || d.portalId > 0 || d.rest || d.oneWayDir != null, isFalse,
             reason: 'level ${i + 1}: a power-up on a special tile');

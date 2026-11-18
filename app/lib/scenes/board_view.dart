@@ -162,8 +162,15 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         failedAt = nowMs;
       case PickedUp(:final t, :final kind):
         final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
-        _burst(o, 12, switch (kind) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow });
-        callout(t, switch (kind) { Pickup.apple => '-2 s', Pickup.hourglass => 'Slow!', Pickup.bubble => 'Shield!' });
+        _burst(o, 12, switch (kind) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow, Pickup.shell => Palette.flag });
+        callout(t, switch (kind) { Pickup.apple => '-2 s', Pickup.hourglass => 'Slow!', Pickup.bubble => 'Shield!', Pickup.shell => '+1 step back' });
+      case SteppedBack():
+        // E-7: a soft ripple where the snake now waits
+        final r = run;
+        if (r != null && r.segs.isNotEmpty) {
+          ripple(r.segs.last.t);
+          callout(r.segs.last.t, 'Step back');
+        }
       case Bumped():
       case Rested():
       case Entered():
@@ -1226,7 +1233,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         sp.draw(canvas, pk.sprite, o.translate(0, bob), T, scale: pk == Pickup.hourglass ? 1.0 : 0.72);
       } else {
         canvas.drawCircle(o.translate(0, bob), T * 0.16,
-            Paint()..color = switch (pk) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow });
+            Paint()..color = switch (pk) { Pickup.apple => Palette.flag, Pickup.hourglass => Palette.star, Pickup.bubble => Palette.neonGlow, Pickup.shell => Palette.flag });
       }
     }
     if (sp != null && t.def.star && !(r?.starCollected(t) ?? false)) {

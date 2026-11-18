@@ -11,6 +11,7 @@ import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/meta/ad_rules.dart';
+import 'package:wiggle_loop/meta/pace.dart' show GameMode;
 import 'package:wiggle_loop/meta/progress.dart';
 import 'package:wiggle_loop/meta/skins.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
@@ -547,7 +548,7 @@ void main() {
     expect(AdRules.skipOffered(3), isTrue);
   });
 
-  testWithGame<WiggleGame>('hint fixes the next wrong route tile; rescue revives a trapped snake', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('hint fixes the next wrong route tile; STEP BACK: free, then a hint, then a video', WiggleGame.new, (game) async {
     await game.ready();
     game.startGame(1);
     await game.ready();
@@ -562,11 +563,51 @@ void main() {
       game.update(1 / 60);
     }
     expect(scene.run.phase, RunPhase.failed); // nothing else built: trapped
-    final rescue = scene.buttons.firstWhere((b) => b.id == 'rescue');
-    expect(rescue.visible, isTrue);
-    scene.pointerDown(4, rescue.rect.center, 200);
-    scene.pointerUp(4, rescue.rect.center, 240); // test ads grant at once
+    // E-7: trapped right by the den — nothing to step back to yet, so build
+    // a few tiles further by hand and get trapped again
+    Future<void> trapAgain() async {
+      for (var i = 0; i < 60 * 12 && scene.run.phase != RunPhase.failed; i++) {
+        game.update(1 / 60);
+      }
+      await game.ready();
+    }
+
+    Future<void> tapBack() async {
+      final b = scene.buttons.firstWhere((b) => b.id == 'stepback');
+      expect(b.visible, isTrue);
+      scene.pointerDown(4, b.rect.center, 200);
+      scene.pointerUp(4, b.rect.center, 240);
+      await game.ready();
+    }
+
+    if (!scene.run.canStepBack) {
+      final path = scene.board.level.meta!.path;
+      final retry = scene.buttons.firstWhere((b) => b.id == 'retry');
+      scene.pointerDown(5, retry.rect.center, 300);
+      scene.pointerUp(5, retry.rect.center, 340);
+      await game.ready();
+      for (final c in path.take(4)) {
+        final t = scene.board.at(c.x, c.y);
+        if (t.canRotate) t.turns = t.def.solvedRot!;
+      }
+      scene.board.recompute(0);
+      await trapAgain();
+    }
+    expect(scene.run.canStepBack, isTrue);
+    expect(game.progress.mode, GameMode.normal);
+    expect(scene.stepBackSource, 'free'); // Medium: one free step back
+    await tapBack();
     expect(scene.run.phase, RunPhase.run);
+    expect(scene.freeStepBacks, 0);
+    await trapAgain();
+    expect(scene.run.phase, RunPhase.failed);
+    if (scene.run.canStepBack) {
+      final h = game.progress.hints;
+      expect(scene.stepBackSource, h > 0 ? 'hint' : 'video');
+      await tapBack(); // a hint, or a video (test ads grant at once)
+      expect(scene.run.phase, RunPhase.run);
+      if (h > 0) expect(game.progress.hints, h - 1);
+    }
   });
 
   testWithGame<WiggleGame>('governor: sustained slow frames switch on lowFx', WiggleGame.new, (game) async {

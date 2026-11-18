@@ -214,8 +214,9 @@ class GameScene extends Screen {
         ..visible = false,
       CandyButton(id: 'retry', rect: const Rect.fromLTWH(100, 1790, 420, 124), label: 'RETRY', fontSize: 70, onTap: () => _load(index))
         ..visible = false,
-      CandyButton(id: 'rescue', rect: const Rect.fromLTWH(560, 1790, 420, 124), label: 'RESCUE', fontSize: 60, icon: Icons2.video,
-          tone: Tone.next, onTap: _rescue)
+      // E-7: STEP BACK replaces RESCUE (the player fixes the route, not the game)
+      CandyButton(id: 'stepback', rect: const Rect.fromLTWH(560, 1790, 420, 124), label: 'STEP BACK', fontSize: 52, icon: Icons2.rewind,
+          tone: Tone.next, onTap: stepBack)
         ..visible = false,
       CandyButton(id: 'skipad', rect: const Rect.fromLTWH(770, 1600, 220, 84), label: 'SKIP', fontSize: 40, icon: Icons2.video,
           look: ButtonLook.soloKey, onTap: _skip)
@@ -318,6 +319,7 @@ class GameScene extends Screen {
   Tier? get tier => zen || daily || event != null ? null : Pace.tier(index);
 
   void _setupLevel() {
+    freeStepBacks = zen ? 0 : freeStepBacksFor(game.progress.mode); // E-7: per attempt
     playMs = 0;
     medalWon = Medal.none;
     newBestTime = false;
@@ -439,8 +441,9 @@ class GameScene extends Screen {
         case 'next':
           b.visible = p == RunPhase.escaped;
         case 'retry':
-        case 'rescue':
           b.visible = p == RunPhase.failed;
+        case 'stepback':
+          b.visible = p == RunPhase.failed && run.canStepBack;
         case 'skipad':
           b.visible = p == RunPhase.failed && !zen && !daily && event == null && AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
@@ -521,6 +524,9 @@ class GameScene extends Screen {
           game.audio.key();
         case Entered(:final t):
           _closeCall(t);
+        case SteppedBack():
+          game.haptic(HapticFeedback.mediumImpact);
+          game.audio.play('sfx_unlink'); // the route slides back
       }
     }
     run.events.clear();
@@ -698,17 +704,58 @@ class GameScene extends Screen {
         _toast('Slow-mo: half speed for 10 s');
       });
 
-  void _rescue() => _rewarded('rescue', () {
-        // fix the track ahead of the parked snake, then let it go on
-        var fixed = 0;
-        for (var k = 0; k < 4 && _fixNext() != null; k++) {
-          fixed++;
-        }
-        if (fixed == 0) board.applySolution(); // blocked by something rotation can't fix
-        run.revive();
-        _syncButtons();
-        gameLog('level ${index + 1} rescued');
-      });
+  // ===== E-7: STEP BACK =====
+  // A trapped snake can step back two tiles (SnakeRun.stepBack): it returns to
+  // before the dead end, what it picked up there goes back on the board, and it
+  // waits for the player to fix the way ahead. Each one comes, in order, from:
+  // the free ones of this attempt (Easy 2, Medium 1, Hard 0), a rewind shell
+  // crossed this attempt, 1 hint, or a rewarded video (the old rescue slot).
+  int freeStepBacks = 0;
+
+  static int freeStepBacksFor(GameMode m) => switch (m) { GameMode.easy => 2, GameMode.normal => 1, GameMode.hard => 0 };
+
+  /// Where the next step back would come from: 'free', 'shell', 'hint' or 'video'.
+  String get stepBackSource => freeStepBacks > 0
+      ? 'free'
+      : run.rewindsBanked > 0
+          ? 'shell'
+          : game.progress.hints > 0
+              ? 'hint'
+              : 'video';
+
+  String get stepBackLine => switch (stepBackSource) {
+        'free' => 'Step back: free ($freeStepBacks left)',
+        'shell' => 'Step back: uses your shell',
+        'hint' => 'Step back: 1 hint (you have ${game.progress.hints})',
+        _ => 'Step back: watch a short video',
+      };
+
+  void stepBack() {
+    if (!run.canStepBack) return;
+    void go() {
+      final n = run.stepBack();
+      if (n == 0) return;
+      view.failedAt = -1;
+      _syncButtons();
+      _toast('Stepped back — fix the way ahead');
+      gameLog('level ${index + 1} stepped back $n tiles ($stepBackSource)');
+    }
+
+    switch (stepBackSource) {
+      case 'free':
+        freeStepBacks--;
+        go();
+      case 'shell':
+        run.rewindsBanked--;
+        go();
+      case 'hint':
+        game.progress.hints--;
+        game.saveProgress();
+        go();
+      default:
+        _rewarded('rescue', go); // the rewarded slot the rescue used
+    }
+  }
 
   void _skip() => _rewarded('skip', () {
         game.progress.unlocked = math.max(game.progress.unlocked, math.min(index + 2, kLevelCount));
@@ -1147,6 +1194,11 @@ class _Hud extends Component {
           _card(canvas, age, (c) {
             _trapped.paint(c, Offset(-_trapped.width / 2, -_trapped.height / 2 - 22));
             _trappedSub.paint(c, Offset(-_trappedSub.width / 2, 34));
+            if (s.run.canStepBack) {
+              // E-7: what the step back below costs
+              final line = cachedText(s.stepBackLine, Fonts.body(30, color: Glass.textSoft, weight: 800));
+              line.paint(c, Offset(-line.width / 2, 84));
+            }
           });
         }
     }

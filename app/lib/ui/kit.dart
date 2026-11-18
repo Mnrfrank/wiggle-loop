@@ -266,6 +266,21 @@ abstract final class Icons2 {
     c.drawLine(Offset(-s * 0.07, s * 0.36), Offset(s * 0.07, s * 0.36), _stroke(color, s * 0.08));
   }
 
+  /// E-7: step back — two chevrons pointing back.
+  static void rewind(Canvas c, double s, Color color) {
+    final p = _stroke(color, s * 0.1)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final dx in [-0.16, 0.12]) {
+      c.drawPath(
+          Path()
+            ..moveTo(s * (dx + 0.14), -s * 0.2)
+            ..lineTo(s * (dx - 0.06), 0)
+            ..lineTo(s * (dx + 0.14), s * 0.2),
+          p);
+    }
+  }
+
   /// A small 'video' badge for rewarded actions.
   static void video(Canvas c, double s, Color color) {
     c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(-s * 0.06, 0), width: s * 0.6, height: s * 0.44),

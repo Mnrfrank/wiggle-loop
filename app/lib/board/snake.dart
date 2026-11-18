@@ -70,6 +70,40 @@ class Escaped extends RunEvent {}
 
 class Failed extends RunEvent {}
 
+/// E-7: the snake stepped back from a dead end.
+class SteppedBack extends RunEvent {
+  SteppedBack(this.tiles);
+  final int tiles;
+}
+
+/// E-7: the run's collected state as the head entered a tile — what a step
+/// back restores (stars, keys and power-ups on the dropped tiles go back).
+class _Snap {
+  _Snap(SnakeRun r)
+      : stars = r.starsCollected,
+        starsDone = {...r._starsDone},
+        keys = {...r.keysCollected},
+        pickupsDone = {...r._pickupsDone},
+        restDone = {...r._restDone},
+        cleared = {...r.cleared},
+        bonusMs = r.bonusMs,
+        hourglassMs = r.hourglassMs,
+        shield = r.shield,
+        banked = r.rewindsBanked;
+  final int stars, banked;
+  final Set<Tile> starsDone, pickupsDone, restDone, cleared;
+  final Set<int> keys;
+  final double bonusMs, hourglassMs;
+  final bool shield;
+}
+
+/// E-7: after a step back the snake waits this long at most (or until the
+/// way ahead is joined and at least [kRewindMinHoldMs] has passed).
+const double kRewindHoldMs = 3000, kRewindMinHoldMs = 450;
+
+/// E-7: how many tiles a step back drops.
+const int kStepBackTiles = 2;
+
 class SnakeRun {
   /// [pace] (D-1): × the chapter speed — the level's place on its chapter
   /// curve, the game mode and the adaptive help (1 = the speed as made).
@@ -114,6 +148,106 @@ class SnakeRun {
   double closeCallMs = 0;
   final Set<Tile> _pickupsDone = {};
   bool pickedUp(Tile t) => _pickupsDone.contains(t);
+
+  // ===== E-7: STEP BACK =====
+  int rewindsBanked = 0; // rewind shells crossed (and not yet used)
+  final List<_Snap> _snaps = []; // one per seg, taken as the head enters it
+  double holdMs = 0, _held = 0; // waiting after a step back
+  bool get holding => holdMs > 0;
+
+  /// A trapped snake that has left its den can step back.
+  bool get canStepBack => phase == RunPhase.failed && !zen && segs.length >= 2;
+
+  /// Drops the last [tiles] tiles of the route (never the den): the snake
+  /// goes back to where it was before them, everything it collected there
+  /// goes back on the board, the tiles it leaves can be turned again, and it
+  /// waits a moment for the player to fix the way ahead. Returns the tiles
+  /// dropped (0 = nothing to step back to).
+  int stepBack([int tiles = kStepBackTiles]) {
+    if (!canStepBack) return 0;
+    final keep = math.max(1, segs.length - tiles);
+    final dropped = segs.length - keep;
+    final s = _snaps[keep];
+    segs.removeRange(keep, segs.length);
+    _snaps.removeRange(keep, _snaps.length);
+    final last = segs.last;
+    total = last.cumStart + last.len;
+    runoffDir = last.exit >= 0 ? last.exit : 1;
+    endX = last.t.x + 0.5 + (last.exit >= 0 ? Dir.dx[last.exit] * 0.5 : 0);
+    endY = last.t.y + 0.5 + (last.exit >= 0 ? Dir.dy[last.exit] * 0.5 : 0);
+    _cursor = 0;
+    starsCollected = s.stars;
+    _starsDone
+      ..clear()
+      ..addAll(s.starsDone);
+    keysCollected
+      ..clear()
+      ..addAll(s.keys);
+    _pickupsDone
+      ..clear()
+      ..addAll(s.pickupsDone);
+    _restDone
+      ..clear()
+      ..addAll(s.restDone);
+    cleared
+      ..clear()
+      ..addAll(s.cleared);
+    bonusMs = s.bonusMs;
+    hourglassMs = s.hourglassMs;
+    shield = s.shield;
+    rewindsBanked = math.min(rewindsBanked, s.banked);
+    dist = total;
+    phase = RunPhase.run;
+    bumped = false;
+    bumpElapsed = 0;
+    resting = false;
+    holdMs = kRewindHoldMs;
+    _held = 0;
+    _updateOccupied();
+    events.add(SteppedBack(dropped));
+    return dropped;
+  }
+
+  /// E-7: the tile the snake waits on chose its way out while the board was
+  /// still broken; once the player has rebuilt it, choose again (the tile is
+  /// under the head, so it cannot turn — only which open side it leaves by).
+  void _rechooseLast() {
+    final last = segs.last;
+    final exit = _chooseExitAvoiding(last.t, last.entry);
+    if (exit == last.exit) return;
+    final len = (last.entry == -1 || exit == -2)
+        ? 0.5
+        : exit == (last.entry + 2) % 4
+            ? 1.0
+            : kArcLen;
+    segs[segs.length - 1] = Seg(last.t, last.entry, exit, len, last.cumStart);
+    total = last.cumStart + len;
+    dist = total;
+    runoffDir = exit >= 0 ? exit : 1;
+    endX = last.t.x + 0.5 + (exit >= 0 ? Dir.dx[exit] * 0.5 : 0);
+    endY = last.t.y + 0.5 + (exit >= 0 ? Dir.dy[exit] * 0.5 : 0);
+  }
+
+  /// [_chooseExit] for a tile already on the route: its own seg must not
+  /// count as 'visited' for the neighbour check.
+  int _chooseExitAvoiding(Tile t, int entry) {
+    final mine = segs.removeLast();
+    final e = _chooseExit(t, entry);
+    segs.add(mine);
+    return e;
+  }
+
+  /// The tile the head would enter next, if the way there is open now.
+  Tile? _enterable() {
+    final last = segs.last, d = last.exit;
+    if (d < 0) return last.t; // portal / flag: no edge to check
+    final nx = last.t.x + Dir.dx[d], ny = last.t.y + Dir.dy[d];
+    if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) return null;
+    final nb = board.at(nx, ny);
+    final gateOpen = nb.def.gateId == 0 || keysCollected.contains(nb.def.gateId);
+    final onewayOk = nb.def.oneWayDir == null || nb.def.oneWayDir == d;
+    return nb.edges[Dir.opposite(d)] == 1 && gateOpen && onewayOk ? nb : null;
+  }
 
   bool get running => phase == RunPhase.run;
 
@@ -203,6 +337,7 @@ class SnakeRun {
   }
 
   void _appendSeg(Tile t, int entry) {
+    _snaps.add(_Snap(this)); // E-7: what a step back to this tile restores
     final exit = _chooseExit(t, entry);
     final len = (entry == -1 || exit == -2)
         ? 0.5
@@ -218,6 +353,7 @@ class SnakeRun {
 
   void start() {
     segs.clear();
+    _snaps.clear();
     total = 0;
     _appendSeg(board.den, -1);
     phase = RunPhase.run;
@@ -264,6 +400,15 @@ class SnakeRun {
   }
 
   void _advance(double stepMs) {
+    if (holdMs > 0) {
+      // E-7: waiting after a step back — go once the way ahead is joined
+      _held += stepMs;
+      holdMs = math.max(0, holdMs - stepMs);
+      if (_held >= kRewindMinHoldMs) _rechooseLast(); // the player may have rebuilt the way out
+      if (_held >= kRewindMinHoldMs && _enterable() != null) holdMs = 0;
+      if (holdMs > 0) return;
+      _rechooseLast();
+    }
     if (resting) {
       restElapsed += stepMs;
       if (restElapsed >= kRestMs) resting = false;
@@ -346,6 +491,8 @@ class SnakeRun {
             hourglassMs = kHourglassMs;
           case Pickup.bubble:
             shield = true;
+          case Pickup.shell:
+            rewindsBanked++;
         }
         events.add(PickedUp(t, pk));
       }
@@ -395,7 +542,7 @@ class SnakeRun {
   // ---- geometry (tile units, board origin) ------------------------------------
   /// Head distance as drawn: interpolated within the current logic step.
   double renderDist(double alphaStepMs) {
-    var d = (phase == RunPhase.run && !bumped && !resting) ? dist + tilesPerSec * speedFactor() * alphaStepMs / 1000 : dist;
+    var d = (phase == RunPhase.run && !bumped && !resting && holdMs <= 0) ? dist + tilesPerSec * speedFactor() * alphaStepMs / 1000 : dist;
     if (segs.isNotEmpty && segs.last.t.type != TileType.exit && d > total) d = total;
     return d;
   }
