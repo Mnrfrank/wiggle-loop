@@ -33,6 +33,7 @@ import '../meta/zen.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
+import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
@@ -317,11 +318,45 @@ class WiggleGame extends FlameGame {
     if (finale - i <= 4) prefetchLevel(finale);
   }
 
-  void _show(Screen scene) {
+  void _show(Screen scene, {bool back = false}) {
     _govQuiet(); // a scene change bakes layers and lays out text: don't judge those frames
+    // E-1: remember which page opened a sub-page, so back returns THERE
+    // (Settings → Skins → back → Settings, not Home). Going back never rewrites it.
+    final from = _scene?.id;
+    if (!back && from != null && from != scene.id && scene is MenuScreen) _cameFrom[scene.id] = from;
     _scene?.removeFromParent();
     _scene = scene;
     world.add(scene);
+  }
+
+  // ===== E-1: NAVIGATION =====
+  final Map<String, String> _cameFrom = {};
+
+  /// Where back from page [id] leads: the page that opened it (Home when
+  /// unknown, or when that was a level — a sub-page never drops you mid-level).
+  String backTarget(String id) => switch (_cameFrom[id]) {
+        final String to when const {'settings', 'skins', 'gallery', 'zen', 'boardstyle'}.contains(to) => to,
+        _ => 'home',
+      };
+
+  /// Back from page [id] (title-bar back key and the system back button).
+  void goBackFrom(String id) {
+    final to = backTarget(id);
+    _cameFrom.remove(id);
+    switch (to) {
+      case 'settings':
+        _show(SettingsScene(), back: true);
+      case 'skins':
+        _show(SkinsScene(), back: true);
+      case 'gallery':
+        _show(GalleryScene(), back: true);
+      case 'zen':
+        _show(ZenScene(), back: true);
+      case 'boardstyle':
+        _show(BoardStyleScene(), back: true);
+      default:
+        _show(HomeScene(), back: true);
+    }
   }
 
   void showHome({int? focus, bool daily = false, bool event = false}) => _show(HomeScene(focus: focus, openDaily: daily, openEvent: event));

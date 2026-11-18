@@ -179,3 +179,14 @@ void frostPebble(Canvas c, Offset o, double r, {Color? glow}) {
     ..color = const Color(0xE6FFFFFF));
   c.drawOval(Rect.fromCenter(center: o.translate(-r * 0.2, -r * 0.5), width: r * 0.9, height: r * 0.28), _fill..color = const Color(0x40FFFFFF));
 }
+
+/// E-1: a calm flat disc (week strip, event pips): soft shadow, the colour, a
+/// white rim — replaces the old candy bubbles with their thick lips. Same
+/// arguments as candyCircle so call sites swap one word; the lip is ignored.
+void softDisc(Canvas c, Offset o, double r, Color face, Color lip, {double depth = 0}) {
+  c.drawCircle(o.translate(0, 5), r, _fill..color = harmony.ink.withValues(alpha: 0.12));
+  c.drawCircle(o, r, _fill..color = face);
+  c.drawCircle(o, r - 1.5, _line
+    ..strokeWidth = 3
+    ..color = const Color(0xCCFFFFFF));
+}

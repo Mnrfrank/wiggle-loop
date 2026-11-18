@@ -80,8 +80,6 @@ class SettingsScene extends MenuScreen {
   @override
   String get id => 'settings';
 
-  @override
-  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
 
   Progress get _p => game.progress;
   String? _note;
@@ -452,5 +450,5 @@ class SettingsScene extends MenuScreen {
   }
 
   @override
-  void goBack() => game.showHome();
+  void goBack() => game.goBackFrom(id);
 }

@@ -19,7 +19,7 @@ import 'board_view.dart';
 import 'menu_screen.dart';
 
 class BoardStyleScene extends MenuScreen {
-  BoardStyleScene() : super('Board style', 'Pick a theme, then make it yours');
+  BoardStyleScene() : super('Board look', 'Pick a theme, then make it yours');
 
   @override
   String get id => 'boardstyle';
@@ -293,5 +293,5 @@ class BoardStyleScene extends MenuScreen {
   }
 
   @override
-  void goBack() => game.showSkins();
+  void goBack() => game.goBackFrom(id); // E-1: back to the page that opened the editor
 }

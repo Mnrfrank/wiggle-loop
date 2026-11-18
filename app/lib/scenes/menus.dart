@@ -98,24 +98,54 @@ class SkinsScene extends MenuScreen {
   String get id => 'skins';
   SkinsScene() : super('Snake skins', 'The trail colour paints your gallery');
 
-  static const double _cw = 470, _ch = 470, _gap = 40;
+  static const double _cw = 470, _ch = 470, _gap = 40, _label = 84;
   String? _toast;
   double _toastAt = -10;
 
+  // E-1: a calm page — the skins you earn first, the seasonal ones next, and
+  // the optional supporter skins quietly last (no sales feel up front)
+  static final List<(String, List<int>)> _sections = [
+    ('Earned with stars', [for (var i = 0; i < kSkins.length; i++) if (!kSkins[i].premium && kSkins[i].event == null) i]),
+    ('Seasonal — won in events', [for (var i = 0; i < kSkins.length; i++) if (kSkins[i].event != null) i]),
+    ('Supporter skins · optional', [for (var i = 0; i < kSkins.length; i++) if (kSkins[i].premium) i]),
+  ];
+  static final Map<int, Rect> _rects = {};
+  static final List<(String, double)> _labels = [];
+  static final double _height = () {
+    var y = 10.0;
+    for (final (name, ids) in _sections) {
+      _labels.add((name, y));
+      y += _label;
+      for (var k = 0; k < ids.length; k++) {
+        _rects[ids[k]] = Rect.fromLTWH(k.isEven ? 50 : 560, y + (k ~/ 2) * (_ch + _gap), _cw, _ch);
+      }
+      y += ((ids.length + 1) ~/ 2) * (_ch + _gap) + 10;
+    }
+    return y;
+  }();
+
   @override
-  double get contentHeight => ((kSkins.length + 1) ~/ 2) * (_ch + _gap) + 200; // room above the toast
+  double get contentHeight => _height + 200; // room above the toast
 
   // G-3: the board's look lives next to the snake's
   @override
   (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
 
-  Rect _card(int i) => Rect.fromLTWH(i.isEven ? 50 : 560, (i ~/ 2) * (_ch + _gap) + 10, _cw, _ch);
+  Rect _card(int i) {
+    _height; // laid out once
+    return _rects[i]!;
+  }
 
   @override
   void paintContent(Canvas canvas) {
     final p = game.progress;
+    _height;
+    for (final (name, y) in _labels) {
+      cachedText(name.toUpperCase(), Fonts.body(30, color: onSkyInk.withValues(alpha: 0.8), weight: 900)).paint(canvas, Offset(78, y + 30));
+    }
     for (var i = 0; i < kSkins.length; i++) {
       final s = kSkins[i], r = _card(i);
+      if (!onScreen(r.top, r.bottom)) continue;
       final equipped = p.skin == s.id, owned = p.owns(s);
       frostCard(canvas, r, radius: 40, alpha: equipped ? 0.92 : 0.74); // C-3: frosted; the worn skin wears a ring
       if (equipped) {
@@ -154,7 +184,7 @@ class SkinsScene extends MenuScreen {
               : s.event != null
                   ? '${eventById(s.event!).name} event'
                   : s.premium
-                      ? 'Unlock · ${s.price}'
+                      ? 'Supporter · ${s.price}'
                       : '${s.stars} stars needed (${p.totalStars})';
       cachedText(status, Fonts.body(36, color: equipped ? harmony.nodeDoneLip : harmony.inkSoft)).paint(canvas, Offset(r.left + 36, r.top + 392));
       if (!owned) {
@@ -214,6 +244,6 @@ class SkinsScene extends MenuScreen {
   }
 
   @override
-  void goBack() => game.showHome();
+  void goBack() => game.goBackFrom(id); // E-1: Home, or Settings when opened from there
 }
 
