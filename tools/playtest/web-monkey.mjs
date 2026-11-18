@@ -73,8 +73,8 @@ for (let i = 0; i < N; i++) {
       await p.evaluate((n) => window.wiggle2goto(n), n);
     } else if (r < 0.9) { // a random Zen pool level
       last = `zenplay ${Math.floor(rnd() * 1000)}`; await cmd(last.replace(' ', ':'));
-    } else if (r < 0.95) { // a board look
-      last = `theme:${pick(['candy', 'glass', 'clay', 'stone'])}`; await cmd(last);
+    } else if (r < 0.95) { // a board look or a sky (E-2)
+      last = rnd() < 0.7 ? `theme:${pick(['candy', 'glass', 'clay', 'stone'])}` : `sky:${pick(['calm', 'vivid', 'board', 'clock'])}`; await cmd(last);
     } else { // let time pass (the snake runs, toasts fade, the governor judges)
       last = 'idle'; await wait(400 + rnd() * 1600);
     }

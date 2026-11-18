@@ -14,12 +14,38 @@ import 'package:flame/components.dart';
 import 'package:flutter/painting.dart' show HSLColor;
 
 import '../game/wiggle_game.dart';
+import '../meta/sky_mode.dart';
 import 'harmony.dart';
 import 'theme.dart';
 
+/// E-2: the player's sky choice, set by WiggleGame.applySettings (read at
+/// draw time, like `harmony`, so every open screen follows at once).
+SkyMode skyMode = SkyMode.calm;
+
+/// E-2: where on the day's journey to draw a screen whose own place is [t]
+/// (the clock sky ignores it and follows the time of day).
+double skyHour(double t) => skyHourFor(skyMode, t);
+
+double skyHourFor(SkyMode mode, double t) {
+  if (mode != SkyMode.clock) return t;
+  final n = DateTime.now();
+  return clockJourney(n.hour + n.minute / 60);
+}
+
+const _vivid = [
+  (Color(0xFFFF7EA6), Color(0xFFFFC68A)), // dawn: rose → peach
+  (Color(0xFF3DB5FF), Color(0xFF9EF0DC)), // morning: azure → aqua
+  (Color(0xFF2F86FF), Color(0xFF9BE6FF)), // noon
+  (Color(0xFFFF9A3C), Color(0xFFFFE27A)), // golden
+  (Color(0xFF8B5BFF), Color(0xFFFF7FB2)), // dusk: violet → pink
+  (Color(0xFF151A58), Color(0xFF5B2C92)), // night
+];
+
 /// The sky at a point of the journey ([t] 0 = chapter 1, 1 = chapter 20).
-(Color top, Color bottom) skyAt(double t, {Color? tint}) {
-  const stops = [
+(Color top, Color bottom) skyAt(double t, {Color? tint, SkyMode? mode}) {
+  final m = mode ?? skyMode;
+  if (m == SkyMode.board) tint = harmony.next; // the joined track: the board's most colourful voice
+  const calm = [
     (Color(0xFFF6C8B5), Color(0xFFFCEADC)), // dawn
     (Color(0xFFAAD3EE), Color(0xFFE7F3FA)), // morning
     (Color(0xFFA4CDE8), Color(0xFFF0F6F9)), // noon
@@ -27,6 +53,7 @@ import 'theme.dart';
     (Color(0xFFB7A2D6), Color(0xFFF0C7CB)), // dusk
     (Color(0xFF26335C), Color(0xFF4B4F86)), // night
   ];
+  final stops = m == SkyMode.vivid ? _vivid : calm;
   final x = t.clamp(0.0, 1.0) * (stops.length - 1);
   final i = math.min(stops.length - 2, x.floor());
   final f = x - i;
@@ -35,15 +62,28 @@ import 'theme.dart';
   var top = Color.lerp(stops[i].$1, stops[i + 1].$1, e)!;
   var bottom = Color.lerp(stops[i].$2, stops[i + 1].$2, e)!;
   if (tint != null) {
+    final k = HSLColor.fromColor(tint);
+    final (amt, sat) = switch (m) { SkyMode.board => (0.6, 0.5), SkyMode.vivid => (0.1, 0.25), _ => (0.18, 0.25) };
     Color toward(Color c) {
-      final h = HSLColor.fromColor(c), k = HSLColor.fromColor(tint);
-      return Color.lerp(c, h.withHue(k.hue).withSaturation(math.max(h.saturation, 0.25)).toColor(), 0.18)!;
+      final h = HSLColor.fromColor(c);
+      return Color.lerp(c, h.withHue(k.hue).withSaturation(math.max(h.saturation, sat)).toColor(), amt)!;
     }
 
     top = toward(top);
     bottom = toward(bottom);
   }
   return (top, bottom);
+}
+
+/// E-2: where ridge band [b] of a layer sits (y offset from its rest place)
+/// and which of the 4 ridge shapes it shows, for a layer scrolled [x] px.
+/// Floor division, so it stays continuous through 0: the pages bounce past
+/// their top (x < 0), and the old `%` + `~/` pair (Euclidean remainder but
+/// truncating quotient) jumped every layer by a whole band and swapped its
+/// shape there — the mountain glitch seen when scrolling.
+(double, int) ridgeBand(double x, double period, int b) {
+  final q = (x / period).floor();
+  return (x - q * period - b * period, (q + b) % 4);
 }
 
 /// How much of the night is showing at [t] (0 by day, 1 at the top).
@@ -104,8 +144,10 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
     for (var l = 0; l < _layers.length; l++) {
       final depth = _layers[l].$4;
       // aerial perspective: far ridges sit in the sky's haze, near ones deeper
-      final ridge = HSLColor.fromAHSL(1, tint.hue, 0.22 + 0.1 * depth, (0.5 - 0.12 * depth) * (1 - 0.45 * night)).toColor();
-      final c = Color.lerp(Color.lerp(bottom, top, 0.35)!, ridge, 0.16 + 0.22 * depth)!;
+      final vivid = skyMode == SkyMode.vivid || skyMode == SkyMode.board;
+      final hue = skyMode == SkyMode.vivid ? (HSLColor.fromColor(top).hue + 40 + 60 * depth) % 360 : skyMode == SkyMode.board ? HSLColor.fromColor(harmony.next).hue : tint.hue;
+      final ridge = HSLColor.fromAHSL(1, hue, (vivid ? 0.5 : 0.22) + 0.1 * depth, (0.5 - 0.12 * depth) * (1 - 0.45 * night)).toColor();
+      final c = Color.lerp(Color.lerp(bottom, top, 0.35)!, ridge, (vivid ? 0.24 : 0.16) + 0.22 * depth)!;
       _ridgePaint[l].shader = Gradient.linear(const Offset(0, 0), const Offset(0, 620), [c, c.withValues(alpha: 0.0)]);
     }
     // three colours need their stops: without them a phone's renderer rejects
@@ -117,10 +159,10 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
   @override
   void render(Canvas canvas) {
     final v = game.visibleDesign;
-    final j = _journey();
+    final j = skyHour(_journey());
     final (top, bottom) = skyAt(j, tint: harmony.ink);
     final night = nightAt(j);
-    final key = (j * 400).round() * 1000 + game.themeVersion;
+    final key = ((j * 400).round() * 1000 + game.themeVersion) * 4 + skyMode.index;
     if (key != _builtFor) {
       _builtFor = key;
       _rebuild(top, bottom, night);
@@ -155,14 +197,13 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
     final s = _scroll();
     for (var l = 0; l < _layers.length; l++) {
       final (k, period, _, _) = _layers[l];
-      final off = (s * k) % period;
       for (var b = -1; b < 4; b++) {
-        final y = v.bottom - 380 - b * period + off;
+        final (dy, idx) = ridgeBand(s * k, period, b);
+        final y = v.bottom - 380 + dy;
         if (y < v.top - 760 || y > v.bottom + 40) continue;
-        final idx = (((s * k) ~/ period) + b) % 4;
         canvas.save();
         canvas.translate(0, y);
-        canvas.drawPath(_ridges[l][idx.abs()], _ridgePaint[l]);
+        canvas.drawPath(_ridges[l][idx], _ridgePaint[l]);
         canvas.drawRect(const Rect.fromLTWH(-260, 60, 1600, 140), _mist);
         canvas.restore();
       }

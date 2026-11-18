@@ -33,7 +33,7 @@ abstract class MenuScreen extends Screen {
 
   /// The player's hour of the journey (their place on the map).
   double get journey => (game.progress.nextLevel / 499).clamp(0.0, 1.0);
-  bool get _night => nightAt(journey) > 0.5;
+  bool get _night => nightAt(skyHour(journey)) > 0.5;
 
   /// Text drawn straight on the sky (labels between cards): ink by day,
   /// white under the night sky of the last chapters.

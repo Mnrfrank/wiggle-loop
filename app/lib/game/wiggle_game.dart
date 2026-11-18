@@ -33,6 +33,8 @@ import '../meta/zen.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
+import '../meta/sky_mode.dart';
+import '../ui/calm_sky.dart' show skyMode;
 import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
 import '../ui/kit.dart';
@@ -258,6 +260,9 @@ class WiggleGame extends FlameGame {
         progress.board.pick(parts[1]);
         boardStyleChanged();
         gameScene?.view.refreshTheme();
+      case 'sky': // E-2: calm / vivid / board / clock
+        progress.sky = SkyMode.values.byName(parts[1]);
+        applySettings();
       case 'plan': // taps for an N-star route on the open level (real-tap driver)
         _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
       case 'day': // pin the calendar to day N (play-test driver)
@@ -440,6 +445,7 @@ class WiggleGame extends FlameGame {
 
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;
+    skyMode = progress.sky; // E-2
     audio
       ..sound = progress.sound
       ..music = progress.music
