@@ -1192,12 +1192,13 @@ class _Hud extends Component {
         final age = v.nowMs - v.failedAt - 400;
         if (age > 0) {
           _card(canvas, age, (c) {
-            _trapped.paint(c, Offset(-_trapped.width / 2, -_trapped.height / 2 - 22));
-            _trappedSub.paint(c, Offset(-_trappedSub.width / 2, 34));
+            final up = s.run.canStepBack ? 18.0 : 0.0; // E-7: room for the step-back line
+            _trapped.paint(c, Offset(-_trapped.width / 2, -_trapped.height / 2 - 22 - up));
+            _trappedSub.paint(c, Offset(-_trappedSub.width / 2, 34 - up));
             if (s.run.canStepBack) {
               // E-7: what the step back below costs
               final line = cachedText(s.stepBackLine, Fonts.body(30, color: Glass.textSoft, weight: 800));
-              line.paint(c, Offset(-line.width / 2, 84));
+              line.paint(c, Offset(-line.width / 2, 70));
             }
           });
         }
