@@ -87,7 +87,8 @@ def _look(d):
 # ---- materials -----------------------------------------------------------------
 def candy_skin(name='skin'):
     """Glossy white candy skin with a whisper of subsurface (tinted in game)."""
-    m = B.mat(name, '#ffffff', rough=0.28, coat=0.75)
+    m = B.mat(name, '#ffffff', rough=0.34, coat=0.45)  # a soft sheen, never a burnt-out highlight
+    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = B.hexcol('#f4f4f4')
     p = m.node_tree.nodes['Principled BSDF']
     if 'Subsurface Weight' in p.inputs:
         p.inputs['Subsurface Weight'].default_value = 0.15
@@ -117,7 +118,7 @@ def look_material(look, part):
     if look == 'candy':
         m = candy_skin(f'{part}_candy')
     elif look == 'glass':
-        m = B.glass_mat(f'{part}_glass', '#ffffff', frost=0.03, trans=0.9)
+        m = B.glass_mat(f'{part}_glass', '#ffffff', frost=0.12, trans=0.7)  # frosted: reads bright when tinted
     elif look == 'clay':
         m = B.clay_mat(f'{part}_clay', '#ffffff')
     else:
@@ -149,14 +150,14 @@ def head_model(m, look):
     for sgn in (-1, 1):
         B.sphere(0.018, (0.33, sgn * 0.055, 0.465), crease, scale=(1, 0.7, 0.5), seg=24)  # nostrils, on the snout
     if look == 'glass':  # a deeper core inside the clear shell, like the glass bead
-        B.sphere(0.24, (0, 0, 0.3), B.mat('hcore', '#9a9a9a', rough=0.25, coat=1.0), scale=(1.15, 1, 0.8))
+        B.sphere(0.24, (0, 0, 0.3), B.mat('hcore', '#e2e2e2', rough=0.25, coat=1.0, emission='#ffffff', emit_strength=0.25), scale=(1.15, 1, 0.8))
     return skull
 
 
 def body_model(m, look):
     B.sphere(0.42, (0, 0, 0.36), m, scale=(1.0, 1.0, 0.84), seg=96)
     if look == 'glass':
-        B.sphere(0.24, (0, 0, 0.36), B.mat('bcore', '#9a9a9a', rough=0.25, coat=1.0))
+        B.sphere(0.24, (0, 0, 0.36), B.mat('bcore', '#e2e2e2', rough=0.25, coat=1.0, emission='#ffffff', emit_strength=0.25))
 
 
 def eyes_model(scared):

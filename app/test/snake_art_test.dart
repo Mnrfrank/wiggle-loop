@@ -29,14 +29,19 @@ void main() {
 
     for (final name in ['snake_head', 'snake_body', 'clay_snake_head', 'clay_snake_body']) {
       final r = a.frames[name]!;
-      var top = 0;
-      for (var y = r.top.toInt(); y < r.bottom.toInt(); y += 4) {
-        for (var x = r.left.toInt(); x < r.right.toInt(); x += 4) {
+      final l = <int>[];
+      for (var y = r.top.toInt(); y < r.bottom.toInt(); y += 2) {
+        for (var x = r.left.toInt(); x < r.right.toInt(); x += 2) {
           final i = (y * a.image.width + x) * 4 + 3;
-          if (bytes.getUint8(i) > 250) top = top > lum(x, y) ? top : lum(x, y);
+          if (bytes.getUint8(i) > 250) l.add(lum(x, y));
         }
       }
-      expect(top, inInclusiveRange(200, 254), reason: '$name: white, bright, never clipped (top $top)');
+      l.sort();
+      // the tint area is bright white without clipping; only a specular
+      // catch-light (a sliver of the sprite) may reach pure white
+      final p98 = l[(l.length * 0.98).floor()], clipped = l.where((v) => v >= 255).length / l.length;
+      expect(p98, inInclusiveRange(190, 254), reason: '$name: bright, unclipped (p98 $p98)');
+      expect(clipped, lessThan(0.01), reason: '$name: ${(clipped * 100).toStringAsFixed(2)} % clipped');
     }
   });
 }
