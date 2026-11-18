@@ -73,7 +73,9 @@ await swipe(200, 1000, 900, 1000); s = await st(); check('swipe right on zen -> 
 await tap(108, 156); s = await st(); check('gallery back -> home', s.scene === 'home');
 
 // ---- campaign: level 1 with real taps for 3 stars ----
-await tap(540, 1660); s = await st(); check('PLAY opens level 1', s.scene === 'game' && s.level === 0);
+await tap(540, 1660); s = await st(); check('first PLAY asks for a pace (E-4)', s.scene === 'home' && s.modePicker === true);
+await wait(400); await shot('04b-pace-picker');
+await tap(540, 1029); s = await st(); check('Medium picked -> level 1 opens', s.scene === 'game' && s.level === 0 && s.mode === 'normal');
 let grid = await gridOf();
 await build(3, grid);
 s = await until(x => x.phase === 'escaped' || x.phase === 'failed'); check('level 1: real taps -> escaped with 3 stars', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}★`);

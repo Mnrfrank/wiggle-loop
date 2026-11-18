@@ -465,7 +465,9 @@ class SettingsScene extends MenuScreen {
           case _Mode():
             for (var i = 0; i < GameMode.values.length; i++) {
               if (_modeChip(i, r.y).inflate(12).contains(p)) {
-                _p.mode = GameMode.values[i];
+                _p
+                  ..mode = GameMode.values[i]
+                  ..modeChosen = true; // E-4: picked here, the first-level picker won't ask
                 _changed(on: true);
               }
             }

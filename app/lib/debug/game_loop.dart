@@ -28,6 +28,7 @@ import '../board/routes.dart' show tapPlan;
 import '../board/snake.dart' show RunPhase;
 import '../game/wiggle_game.dart';
 import '../scenes/game_scene.dart';
+import '../scenes/mode_panel.dart' show modeRow;
 
 const _channel = MethodChannel('wiggle/gameloop');
 
@@ -182,6 +183,12 @@ class GameLoop {
   Future<void> _tour() async {
     await wait(2500);
     await tap(const Offset(540, 1660)); // PLAY
+    // E-4: the first PLAY asks for a pace; Medium starts level 1
+    if (!game.progress.modeChosen) {
+      check('pace picker before the first level', game.sceneId == 'home');
+      await wait(800);
+      await tap(modeRow(1).center);
+    }
     await escapeLevel('level 1', 3);
     await tapButton('next');
     await until(() => game.gameScene?.index == 1 && game.gameScene!.isLoaded, maxMs: 15000);

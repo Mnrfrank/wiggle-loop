@@ -181,6 +181,8 @@ class WiggleGame extends FlameGame {
       'scene': _scene?.id,
       'totalStars': progress.totalStars,
       'unlocked': progress.unlocked,
+      'mode': progress.mode.name,
+      'modePicker': _scene is HomeScene && (_scene as HomeScene).modes.open, // E-4
       if (g != null) ...{
         'level': g.index,
         'grid': g.board.grid,
