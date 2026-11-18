@@ -136,6 +136,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _callouts.clear();
     _confetti.clear();
     coachTile = null;
+    exitIntroAt = nowMs;
     solvedAt = -1;
     escapedAt = -1;
     failedAt = -1;
@@ -330,7 +331,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
           case TileType.den:
             sp.draw(c, 'burrow', o, T, scale: 0.95);
           case TileType.exit:
-            sp.draw(c, 'flag', o.translate(T * 0.08, -T * 0.06), T, scale: 0.9);
+            break; // E-5: the flag is drawn over the tracks (_exitTag), so nothing hides it
           case TileType.portal:
             sp.draw(c, 'portal', o, T);
             _badge(c, o.translate(T * 0.3, -T * 0.3), T, '${t.def.portalId}', Palette.portal);
@@ -455,6 +456,124 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     c.drawCircle(o.translate(T * 0.12, -T * 0.31), T * 0.035, Paint()..color = Palette.star);
   }
 
+  // ===== E-5: EXIT BEACON =====
+  // The flag alone was hard to spot at a glance (the owner's report). The
+  // exit now reads as a goal from across the board:
+  //  * a target on its tile: a soft coral pad and a double ring (white +
+  //    coral) no other tile has — shape first, colour second;
+  //  * calm sonar pings ripple out from it; once the route reaches the exit
+  //    they turn gold and quicken — "the way is open";
+  //  * a doorway in the tray rim beside it, a chevron pointing out;
+  //  * when a level opens, a big ping and an "EXIT" tag point it out (~2 s).
+  // Reduce effects / lowFx keep the target and doorway, drop the moving rings.
+  double exitIntroAt = 0;
+  final Paint _bf = Paint(), _bs = Paint()..style = PaintingStyle.stroke;
+
+  /// The side of the board the exit sits on (0 N, 1 E, 2 S, 3 W).
+  int get exitSide => exitSideOf(board.exit.x, board.exit.y, board.grid);
+
+  bool get _calmFx => !(game.lowFx || game.progress.reduceFx);
+
+  void _exitBeacon(Canvas c, double T) {
+    final e = board.exit;
+    final o = Offset((e.x + 0.5) * T, (e.y + 0.5) * T);
+    final open = board.solved;
+    final col = open ? Palette.star : Palette.flag;
+    final breathe = _calmFx ? 0.5 + 0.5 * math.sin(nowMs / (open ? 160 : 420)) : 0.5;
+    // the pad: the whole tile glows coral (gold once open) — the one tile that does
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T * 0.9, height: T * 0.9), Radius.circular(T * 0.16)),
+        _bf..color = col.withValues(alpha: 0.42 + 0.14 * breathe));
+    // sonar pings
+    if (_calmFx) {
+      final period = open ? 900.0 : 1900.0;
+      for (var k = 0; k < 2; k++) {
+        final f = ((nowMs / period) + k * 0.5) % 1.0;
+        final r = T * (0.44 + 0.75 * f);
+        final a = (1 - f) * (open ? 0.85 : 0.6);
+        c.drawCircle(o, r, _bs
+          ..strokeWidth = T * 0.05 * (1 - f * 0.6)
+          ..color = col.withValues(alpha: a));
+      }
+    }
+    // the target: white inner ring + coloured outer ring
+    c.drawCircle(o, T * 0.43, _bs
+      ..strokeWidth = T * 0.045
+      ..color = Palette.white.withValues(alpha: 0.95));
+    c.drawCircle(o, T * 0.48, _bs
+      ..strokeWidth = T * 0.035
+      ..color = col.withValues(alpha: 0.9));
+  }
+
+  void _exitTag(Canvas c, double T) {
+    final e = board.exit, side = exitSide;
+    final o = Offset((e.x + 0.5) * T, (e.y + 0.5) * T);
+    final open = board.solved;
+    final col = open ? Palette.star : Palette.flag;
+    // the flag on top of the tracks, bigger, on a white halo (the snake is
+    // swallowed under it); a waving lift while calm effects are on
+    final sp = game.sprites;
+    if (sp != null) {
+      final fo = o.translate(T * 0.1, -T * 0.1 + (_calmFx ? math.sin(nowMs / 330) * T * 0.02 : 0));
+      c.drawCircle(fo.translate(-T * 0.04, T * 0.02), T * 0.3, _bf..color = Palette.white.withValues(alpha: 0.75));
+      sp.draw(c, 'flag', fo, T, scale: 1.12);
+    }
+    // the doorway in the rim: a bright bar across the gap + a chevron pointing out
+    final out = Offset(Dir.dx[side].toDouble(), Dir.dy[side].toDouble());
+    final across = Offset(-out.dy, out.dx);
+    final bob = _calmFx ? math.sin(nowMs / 260) * T * 0.035 : 0.0;
+    final door = o + out * (T * 0.5 + 14);
+    c.drawLine(door - across * (T * 0.3), door + across * (T * 0.3), _bs
+      ..strokeWidth = 16
+      ..strokeCap = StrokeCap.round
+      ..color = col);
+    c.drawLine(door - across * (T * 0.3), door + across * (T * 0.3), _bs
+      ..strokeWidth = 6
+      ..color = Palette.white.withValues(alpha: 0.9));
+    _bs.strokeCap = StrokeCap.butt;
+    final tip = door + out * (T * 0.2 + bob);
+    final chev = Path()
+      ..moveTo((tip - out * (T * 0.12) - across * (T * 0.13)).dx, (tip - out * (T * 0.12) - across * (T * 0.13)).dy)
+      ..lineTo(tip.dx, tip.dy)
+      ..lineTo((tip - out * (T * 0.12) + across * (T * 0.13)).dx, (tip - out * (T * 0.12) + across * (T * 0.13)).dy);
+    c.drawPath(chev, _bs
+      ..strokeWidth = T * 0.07
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..color = Palette.white);
+    c.drawPath(chev, _bs
+      ..strokeWidth = T * 0.04
+      ..color = col);
+    _bs
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    // the intro: a big ping + an EXIT tag when the level opens
+    final k = (nowMs - exitIntroAt) / 2200;
+    if (k < 0 || k >= 1 || (run != null && run!.phase == RunPhase.escaped)) return;
+    if (_calmFx) {
+      for (final lag in const [0.0, 0.18]) {
+        final f = ((k - lag) / 0.55).clamp(0.0, 1.0);
+        if (f <= 0 || f >= 1) continue;
+        c.drawCircle(o, T * (0.5 + 1.8 * f), _bs
+          ..strokeWidth = T * 0.07 * (1 - f)
+          ..color = Palette.flag.withValues(alpha: (1 - f) * 0.9));
+      }
+    }
+    final fade = k < 0.1 ? k / 0.1 : k > 0.8 ? (1 - k) / 0.2 : 1.0;
+    final tp = cachedText('EXIT', Fonts.display(T * 0.3, color: Palette.white));
+    // above the tile, or below it on the top row; nudged inside the board
+    final up = e.y > 0;
+    final cy = o.dy + (up ? -1 : 1) * T * 0.78;
+    final cx = o.dx.clamp(tp.width / 2 + 30, kBoardPx - tp.width / 2 - 30);
+    final pill = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy), width: tp.width + T * 0.36, height: tp.height + T * 0.12), Radius.circular(T));
+    c.drawRRect(pill.shift(Offset(0, T * 0.04)), _bf..color = Palette.ink.withValues(alpha: 0.25 * fade));
+    c.drawRRect(pill, _bf..color = Palette.flag.withValues(alpha: fade));
+    c.drawRRect(pill.deflate(2), _bs
+      ..strokeWidth = 4
+      ..color = Palette.white.withValues(alpha: 0.9 * fade));
+    if (fade > 0.4) tp.paint(c, Offset(cx - tp.width / 2, cy - tp.height / 2)); // no saveLayer per frame
+  }
+
   void _portalRing(Canvas c, Offset o, double T, int id) {
     for (final (r, a) in [(0.34, 0.25), (0.26, 0.5), (0.17, 0.9)]) {
       c.drawCircle(o, T * r, Paint()
@@ -524,6 +643,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (_bakedTheme != game.themeVersion) refreshTheme();
     _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), game.pixelScale, _bake);
     final T = tile;
+    _exitBeacon(canvas, T); // E-5: under the pipes, over the slab
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
     for (final row in board.tiles) {
       for (final t in row) {
@@ -561,6 +681,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
     _snake(canvas, T);
     canvas.restore();
+    _exitTag(canvas, T); // E-5: the doorway on the rim + the intro tag
     _rings(canvas, T);
     _rivalRace(canvas);
     _feel(canvas);
@@ -1284,3 +1405,17 @@ class StarFlyer {
   final int slot;
   final double born;
 }
+
+/// E-5: the board side an exit at ([x], [y]) on a [g]×[g] board sits on
+/// (0 N, 1 E, 2 S, 3 W); null when it is not on the edge.
+int? exitSideOfOrNull(int x, int y, int g) => y == 0
+    ? Dir.n
+    : x == g - 1
+        ? Dir.e
+        : y == g - 1
+            ? Dir.s
+            : x == 0
+                ? Dir.w
+                : null;
+
+int exitSideOf(int x, int y, int g) => exitSideOfOrNull(x, y, g) ?? Dir.n;
