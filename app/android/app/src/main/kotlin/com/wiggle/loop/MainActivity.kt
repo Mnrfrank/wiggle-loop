@@ -1,5 +1,6 @@
 package com.wiggle.loop
 
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -12,6 +13,14 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wiggle/display").setMethodCallHandler { call, result ->
+            if (call.method == "highRefresh") {
+                setHighRefresh(call.arguments as? Boolean ?: true)
+                result.success(true)
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wiggle/gameloop").setMethodCallHandler { call, result ->
             when (call.method) {
                 "scenario" -> {
@@ -35,6 +44,24 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    // ===== E-6: HIGH REFRESH RATE =====
+    // Many 90/120 Hz phones hold apps at 60 Hz unless they ask. The game asks for
+    // the fastest mode at the current resolution (its logic already steps at
+    // 1/120 s), and back to the default when reduce effects / the frame governor
+    // want calm.
+    private fun setHighRefresh(on: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        d ?: return
+        val now = d.mode
+        val best = if (on) d.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate } else null
+        val attrs = window.attributes
+        attrs.preferredDisplayModeId = best?.modeId ?: 0
+        window.attributes = attrs
     }
 
     companion object {

@@ -9,7 +9,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, MethodChannel, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
@@ -134,7 +134,7 @@ class WiggleGame extends FlameGame {
       ..anchor = Anchor.center
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
-    sprites = await SpriteAtlas.load();
+    sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale)); // E-6
     table = LevelTable(
       LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
     );
@@ -465,8 +465,45 @@ class WiggleGame extends FlameGame {
   /// A switch flipped (sound / music / vibration / settings rows).
   void switchFeedback(bool on) => feel(Feel.switched(on));
 
+  // ===== E-6: SHARP + SMOOTH DISPLAYS =====
+  /// A 5x5 tile is 192 design px: past ~1.25 physical px per design px (QHD+
+  /// phones, tablets) the 256 px sprites would be stretched, so the 360 px set
+  /// is used. Ordinary phones keep the lighter set (less GPU memory).
+  static bool wantsHdSprites(double pixelScale) => pixelScale >= 1.25;
+
+  bool _hdLoading = false;
+
+  /// Zoomed in (focus mode) past what the loaded sprites can show sharply:
+  /// load the HD set once, in the background, and swap it in.
+  void wantSharpSprites(double effectiveScale) {
+    final sp = sprites;
+    if (sp == null || sp.hd || _hdLoading || lowFx || !wantsHdSprites(effectiveScale)) return;
+    _hdLoading = true;
+    SpriteAtlas.load(hd: true).then((a) {
+      if (a == null || !a.hd) return;
+      a.objectSet = sp.objectSet;
+      sprites = a;
+      themeVersion++; // every baked layer re-bakes with the new sprites
+      gameLog('E-6: HD sprites in (zoom ${effectiveScale.toStringAsFixed(2)})');
+    });
+  }
+
+  static const _display = MethodChannel('wiggle/display');
+  bool? _highRefreshSent;
+
+  /// 90/120 Hz on phones that have it (the fixed 1/120 s logic step already
+  /// draws a fresh frame each time); 60 Hz with reduce effects, when the frame
+  /// governor finds the phone struggling, or when the player turns it off.
+  void _applyRefresh() {
+    final want = progress.highRefresh && !lowFx;
+    if (kIsWeb || want == _highRefreshSent) return;
+    _highRefreshSent = want;
+    _display.invokeMethod('highRefresh', want).catchError((Object _) => null); // no platform side in tests/iOS
+  }
+
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;
+    _applyRefresh();
     skyMode = progress.sky; // E-2
     audio
       ..sound = progress.sound
@@ -573,6 +610,7 @@ class WiggleGame extends FlameGame {
       final avg = _govSum / _govFrames;
       if (avg > 1 / 45) {
         lowFx = autoLowFx = true;
+        _applyRefresh(); // back to 60 Hz: steadier on a struggling phone
         gameLog('governor: ${(1 / avg).round()} fps -> lowFx');
       }
       _govTime = _govSum = 0;

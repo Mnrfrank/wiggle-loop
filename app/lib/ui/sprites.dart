@@ -13,10 +13,23 @@ class SpriteAtlas {
   final Image image;
   final Map<String, Rect> frames;
 
-  static Future<SpriteAtlas?> load() async {
+  /// [hd]: the 360 px set (E-6) for sharp screens and zoom; falls back to the
+  /// 256 px set when it is missing.
+  static Future<SpriteAtlas?> load({bool hd = false}) async {
+    if (hd) {
+      final a = await _load('atlas_hd');
+      if (a != null) return a..hd = true;
+    }
+    return _load('atlas');
+  }
+
+  /// Whether this is the 360 px HD set.
+  bool hd = false;
+
+  static Future<SpriteAtlas?> _load(String name) async {
     try {
-      final json = jsonDecode(await rootBundle.loadString('assets/sprites/atlas.json')) as Map<String, dynamic>;
-      final bytes = await rootBundle.load('assets/sprites/atlas.png');
+      final json = jsonDecode(await rootBundle.loadString('assets/sprites/$name.json')) as Map<String, dynamic>;
+      final bytes = await rootBundle.load('assets/sprites/$name.png');
       final codec = await instantiateImageCodec(bytes.buffer.asUint8List());
       final image = (await codec.getNextFrame()).image;
       final frames = <String, Rect>{

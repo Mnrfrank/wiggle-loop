@@ -27,8 +27,13 @@ import bpy
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT_DIR = os.path.join(ROOT, 'app', 'assets', 'sprites')
-TMP = os.path.join(ROOT, 'tools', 'out', 'sprites')
-RES = 256
+# E-6: WIGGLE_RES=360 bakes the HD set (atlas_hd.*) for QHD+ screens, tablets
+# and focus-mode zoom; 360 is the largest tile whose 101-sprite grid still fits
+# one 4096 px texture (the GPU limit on most phones). The 256 set stays default.
+RES = int(os.environ.get('WIGGLE_RES', '256'))
+HD = RES != 256
+TMP = os.path.join(ROOT, 'tools', 'out', 'sprites' + (f'_{RES}' if HD else ''))
+ATLAS = 'atlas_hd' if HD else 'atlas'
 
 
 def hexcol(h, a=1.0):
@@ -1265,6 +1270,8 @@ def pack():
     from PIL import Image
     names = sorted(n[:-4] for n in os.listdir(TMP) if n.endswith('.png'))
     cols = math.ceil(math.sqrt(len(names)))
+    if HD:
+        cols = 4096 // (RES + 4)  # fill the width so the sheet stays within 4096 px
     rows = math.ceil(len(names) / cols)
     pad = 2
     cell = RES + pad * 2
@@ -1276,8 +1283,8 @@ def pack():
         atlas.paste(im, (x, y))
         frames[n] = [x, y, RES, RES]
     os.makedirs(OUT_DIR, exist_ok=True)
-    atlas.save(os.path.join(OUT_DIR, 'atlas.png'), optimize=True)
-    with open(os.path.join(OUT_DIR, 'atlas.json'), 'w') as f:
+    atlas.save(os.path.join(OUT_DIR, ATLAS + '.png'), optimize=True)
+    with open(os.path.join(OUT_DIR, ATLAS + '.json'), 'w') as f:
         json.dump({'tile': RES, 'frames': frames}, f, indent=1, sort_keys=True)
     print(f'atlas {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')
 
