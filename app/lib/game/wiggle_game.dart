@@ -33,6 +33,7 @@ import '../meta/zen.dart';
 import '../scenes/home_scene.dart';
 import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
+import '../meta/pace.dart' show Pace;
 import '../meta/sky_mode.dart';
 import '../ui/calm_sky.dart' show skyMode;
 import '../scenes/menu_screen.dart' show MenuScreen;
@@ -287,14 +288,28 @@ class WiggleGame extends FlameGame {
   /// possible; otherwise simulated now).
   MedalTimes medalsFor(int i) => _medals[i] ??= medalTimes(table.level(i));
 
+  // ===== E-3: LITTLE BOARDS =====
+  /// Medal targets of the little-board twin of campaign level [i].
+  MedalTimes littleMedalsFor(int i) => _medals[kLevelCount + i] ??= medalTimes(table.small(i)!);
+
+  /// Whether campaign level [i] plays on its little board for this player now.
+  bool playsLittle(int i) => Pace.little(progress.mode, i) && table.small(i) != null;
+
   // ONE background job at a time: a cheap phone has few cores, and the UI
   // thread (and the rest of the phone) must keep running smoothly meanwhile.
   final List<int> _prefetchQueue = [];
   bool _prefetchBusy = false;
 
   void prefetchLevel(int i) {
-    if (kIsWeb || i < 0 || i >= kLevelCount || (table.isCached(i) && _medals.containsKey(i)) || !_prefetching.add(i)) return;
-    _prefetchQueue.add(i);
+    if (kIsWeb || i < 0 || i >= kLevelCount) return;
+    if (Pace.little(progress.mode, i)) {
+      // E-3: the little twin is the one this player will open (key kLevelCount + i)
+      if (table.isSmallCached(i) || !_prefetching.add(kLevelCount + i)) return;
+      _prefetchQueue.add(kLevelCount + i);
+    } else {
+      if ((table.isCached(i) && _medals.containsKey(i)) || !_prefetching.add(i)) return;
+      _prefetchQueue.add(i);
+    }
     _nextPrefetch();
   }
 
@@ -302,11 +317,16 @@ class WiggleGame extends FlameGame {
     if (_prefetchBusy || _prefetchQueue.isEmpty) return;
     _prefetchBusy = true;
     final i = _prefetchQueue.removeAt(0);
-    prepareInBackground(table.paintings, i)
-        .then((r) {
-          table.store(i, r.$1);
-          _medals[i] ??= r.$2;
-        })
+    final Future<void> job = i >= kLevelCount
+        ? prepareLittleInBackground(i - kLevelCount).then((r) {
+            table.storeSmall(i - kLevelCount, r?.$1);
+            if (r != null) _medals[i] ??= r.$2;
+          })
+        : prepareInBackground(table.paintings, i).then((r) {
+            table.store(i, r.$1);
+            _medals[i] ??= r.$2;
+          });
+    job
         .catchError((Object e) => gameLog('prefetch $i failed: $e'))
         .whenComplete(() {
           _prefetching.remove(i);

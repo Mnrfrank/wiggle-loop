@@ -172,10 +172,18 @@ class GameScene extends Screen {
           ? game.table.event(event!, eventSeason, eventLevel)
           : zen
               ? game.table.zenPool(index) // C-4: Zen plays the pool of 1000
-              : game.table.level(index);
+              : little
+                  ? game.table.small(index)! // E-3: the little-board twin
+                  : game.table.level(index);
+
+  /// E-3: this attempt plays the campaign level's little-board twin (decided
+  /// when the level loads, from the game mode and the level's tier).
+  bool little = false;
+  void _pickBoard() => little = !zen && !daily && event == null && game.playsLittle(index);
 
   @override
   Future<void> onLoad() async {
+    _pickBoard();
     board = BoardState(level);
     run = SnakeRun(board, zen: zen, pace: _pace);
     view = BoardView(board)..run = run;
@@ -298,7 +306,11 @@ class GameScene extends Screen {
           mode: game.progress.mode,
           campaign: daily || event != null ? null : index,
           failsHere: _fails[index] ?? 0,
-          recent: game.progress.recent);
+          recent: game.progress.recent,
+          base: little ? Pace.littleCurve(index, _medalBase.taps, _medalBase.travel) : null);
+
+  /// The medal targets (and effort) of the board this attempt plays.
+  MedalTimes get _medalBase => little ? game.littleMedalsFor(index) : game.medalsFor(index);
 
   /// The campaign level's tier (null for the daily, events and Zen).
   Tier? get tier => zen || daily || event != null ? null : Pace.tier(index);
@@ -307,7 +319,7 @@ class GameScene extends Screen {
     playMs = 0;
     medalWon = Medal.none;
     newBestTime = false;
-    medals = timed ? game.medalsFor(index).paced(_pace) : null; // D-1: targets follow the pace
+    medals = timed ? _medalBase.paced(_pace) : null; // D-1: targets follow the pace
     rivalMs = medals != null && isBossLevel(level) ? rivalSeconds(medals!, level.chapter) * 1000 : null;
     rivalDone = false;
     rivalBeaten = null;
@@ -344,6 +356,7 @@ class GameScene extends Screen {
     index = i;
     if (!zen && !daily && event == null) game.currentLevel = i;
     if (!daily && event == null) game.prefetchAround(i);
+    _pickBoard();
     board = BoardState(level);
     run = SnakeRun(board, zen: zen, pace: _pace);
     view.setBoard(board, run);
@@ -947,7 +960,7 @@ class _Hud extends Component {
                 ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
                 : scene.zen
                 ? '${l.grid}×${l.grid}  ·  the snake waits for the whole route'
-                : '${scene.tier!.label}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
+                : '${scene.tier!.label}${scene.little ? ' · little board' : ''}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
         Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;
     _timeLine = null;
