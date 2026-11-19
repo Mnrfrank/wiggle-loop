@@ -42,7 +42,13 @@ class ModePanel {
     _down = null;
   }
 
-  void close() => open = false;
+  void close() {
+    open = false;
+    _down = null;
+  }
+
+  /// E-9: a touch was cancelled (or Back closed the card mid-press).
+  void cancel() => _down = null;
   void update(double dt) => _t += dt;
 
   int? rowAt(Offset p) {

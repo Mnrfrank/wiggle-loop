@@ -538,12 +538,21 @@ void main() {
 
   test('ad rules: interstitial every 3rd win, >= 90 s apart, never with Remove Ads', () {
     final r = AdRules();
-    expect(r.interstitialDue(wins: 1, nowSec: 10, adsRemoved: false), isFalse);
-    expect(r.interstitialDue(wins: 3, nowSec: 10, adsRemoved: false), isTrue);
+    r.noteWin();
+    expect(r.interstitialDue(nowSec: 10, adsRemoved: false), isFalse);
+    r
+      ..noteWin()
+      ..noteWin();
+    expect(r.interstitialDue(nowSec: 10, adsRemoved: false), isTrue);
     r.interstitialShown(10);
-    expect(r.interstitialDue(wins: 6, nowSec: 60, adsRemoved: false), isFalse); // too soon
-    expect(r.interstitialDue(wins: 6, nowSec: 101, adsRemoved: false), isTrue);
-    expect(r.interstitialDue(wins: 9, nowSec: 999, adsRemoved: true), isFalse);
+    expect(r.winsSinceAd, 0, reason: 'a shown ad restarts the count');
+    for (var k = 0; k < 3; k++) {
+      r.noteWin();
+    }
+    expect(r.interstitialDue(nowSec: 60, adsRemoved: false), isFalse); // too soon
+    r.noteWin(); // E-9: win 4 inside the cooldown is not lost — the next continue after it shows
+    expect(r.interstitialDue(nowSec: 101, adsRemoved: false), isTrue);
+    expect(r.interstitialDue(nowSec: 999, adsRemoved: true), isFalse);
     expect(AdRules.skipOffered(2), isFalse);
     expect(AdRules.skipOffered(3), isTrue);
   });

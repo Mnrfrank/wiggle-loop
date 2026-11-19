@@ -107,7 +107,7 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
 
   final double Function() _journey, _scroll;
   double _t = 0;
-  int _builtFor = -1;
+  Object? _builtFor; // E-9: a record key (the packed int let AMOLED collide with Calm)
 
   // three ridge layers: parallax factor, band spacing, height, depth (0 far .. 1 near)
   static const _layers = [(0.12, 760.0, 150.0, 0.0), (0.3, 980.0, 210.0, 0.5), (0.55, 1240.0, 260.0, 1.0)];
@@ -171,7 +171,7 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
     final j = skyHour(_journey());
     final (top, bottom) = skyAt(j, tint: harmony.ink);
     final night = nightAt(j);
-    final key = ((j * 400).round() * 1000 + game.themeVersion) * 4 + skyMode.index;
+    final key = ((j * 400).round(), game.themeVersion, skyMode);
     if (key != _builtFor) {
       _builtFor = key;
       _rebuild(top, bottom, night);
@@ -192,7 +192,9 @@ class CalmSky extends PositionComponent with HasGameReference<WiggleGame> {
       _sunC = sunC;
       _sun.shader = Gradient.radial(const Offset(800, 420), 360, [sunC.withValues(alpha: 0.75), sunC.withValues(alpha: 0.0)]);
     }
-    canvas.drawCircle(const Offset(800, 420), 360, _sun);
+    // E-9: on the AMOLED sky only the moon itself glows (its wide halo kept
+    // thousands of OLED pixels lit)
+    if (skyMode != SkyMode.amoled) canvas.drawCircle(const Offset(800, 420), 360, _sun);
     canvas.drawCircle(const Offset(800, 420), 74, _dot..color = sunC.withValues(alpha: 0.9));
 
     if (night > 0) {

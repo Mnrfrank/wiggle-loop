@@ -1331,7 +1331,8 @@ def pack():
         atlas.paste(im, (x, y))
         frames[n] = [x, y, RES, RES]
     os.makedirs(OUT_DIR, exist_ok=True)
-    atlas.save(os.path.join(OUT_DIR, ATLAS + '.png'), optimize=True)
+    # E-9: shipped as LOSSLESS WebP (pixel-identical to the PNG, a third smaller)
+    atlas.save(os.path.join(OUT_DIR, ATLAS + '.webp'), 'WEBP', lossless=True, quality=100, method=6, exact=True)
     with open(os.path.join(OUT_DIR, ATLAS + '.json'), 'w') as f:
         json.dump({'tile': RES, 'frames': frames}, f, indent=1, sort_keys=True)
     print(f'atlas {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')

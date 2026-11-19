@@ -64,7 +64,15 @@ def mix(*parts):
     return out
 
 
+# E-9: sounds the game no longer plays. Still synthesised (the random noise
+# stream must stay the same, so every later sound is byte-identical), but no
+# longer written into the app.
+RETIRED = {'sfx_click', 'sfx_tick', 'sfx_ui'}
+
+
 def write_wav(name, x, gain=0.8):
+    if name in RETIRED:
+        return
     x = x / (np.max(np.abs(x)) + 1e-9) * gain
     pcm = (np.clip(x, -1, 1) * 32767).astype('<i2')
     os.makedirs(OUT, exist_ok=True)

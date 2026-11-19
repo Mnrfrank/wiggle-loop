@@ -65,7 +65,8 @@ void main() {
     expect(r.canStepBack, isTrue);
     final dropped = r.stepBack();
     expect(dropped, before - r.segs.length);
-    expect(dropped, inInclusiveRange(1, kStepBackTiles));
+    expect(dropped, inInclusiveRange(1, kStepBackTiles + 1)); // E-9: one more when it would wait on a portal
+    expect(r.segs.last.exit, isNot(-2), reason: 'never waits on a portal entrance');
     expect(r.phase, RunPhase.run);
     expect(r.holding, isTrue);
     // exactly what the kept tiles hold

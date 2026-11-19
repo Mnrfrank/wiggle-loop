@@ -318,7 +318,10 @@ class GameScene extends Screen {
   /// The campaign level's tier (null for the daily, events and Zen).
   Tier? get tier => zen || daily || event != null ? null : Pace.tier(index);
 
+  bool _failCounted = false;
+
   void _setupLevel() {
+    _failCounted = false;
     freeStepBacks = zen ? 0 : freeStepBacksFor(game.progress.mode); // E-7: per attempt
     playMs = 0;
     medalWon = Medal.none;
@@ -357,6 +360,8 @@ class GameScene extends Screen {
   }
 
   void _load(int i) {
+    _advancing = false;
+    _press.cancelAll(); // E-9: a press on the old board never lands on the new one
     index = i;
     if (!zen && !daily && event == null) game.currentLevel = i;
     if (!daily && event == null) game.prefetchAround(i);
@@ -389,7 +394,16 @@ class GameScene extends Screen {
       _load(game.nextZen(not: index)); // C-4: another random level from the pool
       return;
     }
-    game.maybeInterstitial(); // wins only: never after a fail
+    // E-9: the next screen opens AFTER an ad break (wins only: never after a fail)
+    if (_advancing) return; // a second tap while the ad is opening
+    _advancing = true;
+    game.maybeInterstitial(_afterWin);
+  }
+
+  bool _advancing = false;
+
+  void _afterWin() {
+    if (!isMounted) return;
     if (daily) {
       game.showHome(daily: true); // back to the map with the daily card open
       return;
@@ -427,6 +441,7 @@ class GameScene extends Screen {
 
   void pause() {
     if (run.phase == RunPhase.build || run.phase == RunPhase.run) paused = true;
+    _press.cancelAll(); // E-9: a finger held through the pause never turns a tile on resume
   }
 
   void _syncButtons() {
@@ -445,7 +460,9 @@ class GameScene extends Screen {
         case 'stepback':
           b.visible = p == RunPhase.failed && run.canStepBack;
         case 'skipad':
-          b.visible = p == RunPhase.failed && !zen && !daily && event == null && AdRules.skipOffered(_fails[index] ?? 0);
+          // E-9: never on the last level (skipping it just reloaded level 500)
+          b.visible = p == RunPhase.failed && !zen && !daily && event == null && index < kLevelCount - 1 &&
+              AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
           b.visible = !f && live;
         case 'hint':
@@ -498,9 +515,12 @@ class GameScene extends Screen {
           game.haptic(HapticFeedback.heavyImpact);
           game.audio.fail();
           _shake(26, 420);
-          if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
-          _fails[index] = (_fails[index] ?? 0) + 1;
-          if (!zen) {
+          // E-9: one count per attempt (a step back and a second trap are the
+          // same try), and never for Zen (its pool indices aren't campaign levels)
+          if (!zen && !_failCounted) {
+            _failCounted = true;
+            if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
+            _fails[index] = (_fails[index] ?? 0) + 1;
             game.progress.noteOutcome(false); // D-1: a rough patch eases the pace a touch
             game.saveProgress();
           }
@@ -524,6 +544,8 @@ class GameScene extends Screen {
           game.audio.key();
         case Entered(:final t):
           _closeCall(t);
+        case ZenBlocked():
+          _toast('Closed — but a one-way or a locked gate blocks the snake');
         case SteppedBack():
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.play('sfx_unlink'); // the route slides back
@@ -554,6 +576,7 @@ class GameScene extends Screen {
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected);
     game.progress.wins++;
+    game.adRules.noteWin(); // E-9: only campaign wins count toward an ad break
     final m = medals;
     if (m != null) {
       medalWon = m.of(clockMs / 1000);
@@ -652,10 +675,29 @@ class GameScene extends Screen {
 
   /// Turns one route tile (the next wrong one the snake will reach) to its
   /// solution with the normal rotation animation. Returns it, or null.
-  Tile? _fixNext({int from = 0}) {
-    for (final (x, y) in _lazyRoute().skip(from)) {
+  /// The next wrong route tile ahead of the snake, turned to its solution
+  /// with the normal rotation; returns it, the turn used and whether the turn
+  /// made new joints (null: nothing to fix).
+  /// E-9: never a tile the snake has already crossed (a hint was wasted
+  /// behind it), and from the head onward — along the long way when the snake
+  /// is on a star detour the shortcut route doesn't cover.
+  (Tile, int, bool)? _fixNext() {
+    final lazy = _lazyRoute();
+    final walk = [for (final c in level.meta!.path) (c.x, c.y)];
+    Iterable<(int, int)> order = lazy;
+    if (run.segs.isNotEmpty) {
+      final h = run.segs.last.t, hp = (h.x, h.y);
+      final i = lazy.indexOf(hp), j = walk.indexOf(hp);
+      order = i >= 0
+          ? lazy.skip(i)
+          : j >= 0
+              ? walk.skip(j)
+              : lazy;
+    }
+    final passed = {for (final s in run.segs) s.t};
+    for (final (x, y) in order) {
       final t = board.at(x, y);
-      if (!t.canRotate || board.occupied.contains(t) || t.def.solvedRot == null) continue;
+      if (passed.contains(t) || !t.canRotate || board.occupied.contains(t) || t.def.solvedRot == null) continue;
       for (final k in const [1, -1, 2]) {
         if (!sameEdges(t.type, t.turns, t.def.solvedRot!) && sameEdges(t.type, t.turns + k, t.def.solvedRot!)) {
           final (r, fresh) = board.rotate(t, k, view.nowMs, view.renderTurns(t));
@@ -666,7 +708,7 @@ class GameScene extends Screen {
               game.progress.coached = true;
             }
             if (fresh.isNotEmpty) view.onFreshJoints(fresh);
-            return t;
+            return (t, k, fresh.isNotEmpty);
           }
         }
       }
@@ -677,15 +719,16 @@ class GameScene extends Screen {
   void _hint() {
     void use() {
       final before = board.connected.length, solvedBefore = board.solved;
-      final t = _fixNext();
-      if (t == null) {
+      final fix = _fixNext();
+      if (fix == null) {
         _toast('Nothing to fix — the route ahead is right!');
         return;
       }
       game.progress.hints--;
       game.saveProgress();
+      final (t, k, fresh) = fix;
       view.callout(t, 'Hint!');
-      _rotationFeel(t, 1, before, solvedBefore, true);
+      _rotationFeel(t, k, before, solvedBefore, fresh); // E-9: the real turn and its joints
     }
 
     if (game.progress.hints > 0) {
@@ -732,16 +775,17 @@ class GameScene extends Screen {
 
   void stepBack() {
     if (!run.canStepBack) return;
+    final src = stepBackSource; // E-9: logged as used, not the next one
     void go() {
       final n = run.stepBack();
       if (n == 0) return;
       view.failedAt = -1;
       _syncButtons();
       _toast('Stepped back — fix the way ahead');
-      gameLog('level ${index + 1} stepped back $n tiles ($stepBackSource)');
+      gameLog('level ${index + 1} stepped back $n tiles ($src)');
     }
 
-    switch (stepBackSource) {
+    switch (src) {
       case 'free':
         freeStepBacks--;
         go();
@@ -928,6 +972,7 @@ class GameScene extends Screen {
     }
     // P-8: the board camera. Zoomed in, it follows the running snake unless the
     // player is touching the board or has just moved it themselves.
+    view.frozen = paused; // E-9: the board's clock stops behind the pause sheet
     cam.setArea(game.visibleDesign);
     if (cam.on && !paused && _touches.isEmpty && view.nowMs - _lastManualAt > 2500) {
       final head = view.headLocal;
@@ -1240,7 +1285,15 @@ class _Hud extends Component {
         canvas.translate(540, 1000);
         canvas.rotate(-0.08);
         canvas.scale(0.3 + 0.7 * k, 0.3 + 0.7 * k);
-        canvas.saveLayer(null, Paint()..color = Palette.white.withValues(alpha: a.clamp(0.0, 1.0)));
+        // E-9: the fade-out layer only covers the stamp, and only while it fades
+        // (a full-screen offscreen layer was allocated every frame for 2 s)
+        final fading = a < 1;
+        if (fading) {
+          canvas.saveLayer(Rect.fromCenter(center: Offset.zero, width: _stamp.width + 80, height: _stamp.height + 80),
+              Paint()..color = Palette.white.withValues(alpha: a.clamp(0.0, 1.0)));
+        } else {
+          canvas.save();
+        }
         _stampLip.paint(canvas, Offset(-_stamp.width / 2, -_stamp.height / 2 + 10));
         _stamp.paint(canvas, Offset(-_stamp.width / 2, -_stamp.height / 2));
         canvas.restore();

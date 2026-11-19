@@ -210,7 +210,9 @@ def pack():
         x, y = (i % cols) * cell + pad, (i // cols) * cell + pad
         atlas.paste(im, (x, y))
         frames[n] = [x, y, RES, RES]
-    atlas.save(os.path.join(B.OUT_DIR, 'snake.png'), optimize=True)
+    # E-9: WebP q95 — the sprites are white/grey (tinted in game) and the eyes
+    # small, so lossy chroma costs nothing visible (max error 12/255), 1.4 → 0.16 MB
+    atlas.save(os.path.join(B.OUT_DIR, 'snake.webp'), 'WEBP', quality=95, method=6, alpha_quality=100)
     with open(os.path.join(B.OUT_DIR, 'snake.json'), 'w') as f:
         json.dump({'tile': RES, 'frames': frames}, f, indent=1, sort_keys=True)
     print(f'snake atlas {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')

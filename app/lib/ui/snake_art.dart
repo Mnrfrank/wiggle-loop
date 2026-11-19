@@ -76,7 +76,7 @@ class SnakeArt {
       {int n = 10, double step = 30, double t = 0, double amp = 22, double tailR = 15, double headR = 36, double opacity = 1}) {
     Offset at(int k) => Offset(tail.dx + k * step, tail.dy + math.sin(t * 4 - (n - 1 - k) * 0.7) * amp);
     for (var k = 0; k < n - 1; k++) {
-      final f = k / (n - 2);
+      final f = n <= 2 ? 1.0 : k / (n - 2); // E-9: no division by zero for a 2-piece snake
       final r = tailR + (headR * 0.82 - tailR) * f;
       final p = at(k), q = at(k + 1);
       bead(c, g, p, r, math.atan2(q.dy - p.dy, q.dx - p.dx), s.body, opacity: opacity);

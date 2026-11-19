@@ -53,6 +53,8 @@ class DailyPanel {
   void show() {
     open = true;
     _openAt = _t;
+    // E-9: the label follows the day (it was fixed when the map opened)
+    play.label = game.progress.daily.done(game.today()) ? 'PLAY AGAIN' : 'PLAY DAILY';
   }
 
   void close() => open = false;

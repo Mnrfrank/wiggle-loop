@@ -51,7 +51,7 @@ const List<GameEvent> kEvents = [
   GameEvent('sunny', 'Sunny Days', 'Summer loops by the seaside', 7, 1, 31, 'sunny', 'event_sunny', [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
 ];
 
-GameEvent eventById(String id) => kEvents.firstWhere((e) => e.id == id);
+GameEvent eventById(String id) => kEvents.firstWhere((e) => e.id == id, orElse: () => kEvents.first); // E-9: an old save's id never throws
 
 /// The event on at [day], if any.
 GameEvent? activeEvent(int day) {

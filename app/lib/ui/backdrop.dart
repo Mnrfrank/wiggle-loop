@@ -50,6 +50,13 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
   // sky + hills never move: baked once into a screen-resolution bitmap (shared
   // by every scene); only the clouds drift over it (they never reach the hills)
   static final BakedLayer _baked = BakedLayer();
+
+  /// E-9: free the full-screen bitmap while no game screen shows it (the map
+  /// and menus have their own sky); the next level bakes it again.
+  static void release() {
+    _baked.invalidate();
+    _bakedTheme = -1;
+  }
   static int _bakedTheme = -1;
 
   // G-3 studio scenery: a soft lit wall and a green wavy base, like a toy on a shelf
@@ -93,24 +100,5 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
     _drawCloud(canvas, v.left + (120 + _t * 14) % w - 200, 120, 1.0);
     _drawCloud(canvas, v.left + (700 + _t * 9) % w - 200, 560, 0.75);
     _drawCloud(canvas, v.left + (380 + _t * 6) % w - 200, 1250, 0.6);
-  }
-}
-
-
-/// Zen: warm paper, soft sun, no hills — the calm page.
-class PaperBackdrop extends PositionComponent with HasGameReference<WiggleGame> {
-  PaperBackdrop() : super(size: Vector2(kDesignW, kDesignH));
-  final Paint _paper = Paint()..color = Palette.paper;
-  final Paint _sun = Paint()..color = Palette.paperSun;
-  double _t = 0;
-
-  @override
-  void update(double dt) => _t += dt;
-
-  @override
-  void render(Canvas canvas) {
-    final v = game.visibleDesign;
-    canvas.drawRect(v, _paper);
-    canvas.drawCircle(Offset(900, 180 + math.sin(_t * 0.4) * 10), 260, _sun);
   }
 }

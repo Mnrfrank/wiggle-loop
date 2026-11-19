@@ -95,6 +95,11 @@ class DailyLog {
     if (!first || day < today - 1 || day > today) {
       return DailyResult(firstToday: false, streak: streakOn(today), hints: 0, milestone: false);
     }
+    // E-9: an older day finished after a newer one (yesterday's puzzle just
+    // after midnight, a time-zone change) counts, but never rewinds the streak
+    if (day <= last) {
+      return DailyResult(firstToday: false, streak: streakOn(today), hints: kDailyHint, milestone: false);
+    }
     streak = last == day - 1 ? streak + 1 : 1;
     last = day;
     bestStreak = math.max(bestStreak, streak);

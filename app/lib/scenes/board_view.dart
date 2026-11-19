@@ -175,6 +175,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       case Bumped():
       case Rested():
       case Entered():
+      case ZenBlocked():
     }
   }
 
@@ -233,8 +234,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     super.onRemove();
   }
 
+  /// E-9: paused: the board's clock stops (tile turns, close-call windows, the
+  /// exit intro and combos no longer run out behind the pause sheet).
+  bool frozen = false;
+
   @override
   void update(double dt) {
+    if (frozen) return;
     nowMs += dt * 1000;
     _sparks.removeWhere((s) => nowMs - s.born > 450);
   }
@@ -743,7 +749,11 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   Path _routePath(_RoutePath c, double dEnd, double T) {
     final r = run!;
     // a new run, a resize, or the head stepping back (snapped onto a rest pad): rebuild
-    if (!identical(c.run, r) || c.tile != T || c.segs > r.segs.length || c.k / 8 > dEnd + 1e-9) c.reset(r, T, _pt(0, T));
+    // E-9: a step back or a re-chosen way out changes the route behind the head
+    if (!identical(c.run, r) || c.tile != T || c.segs > r.segs.length || c.k / 8 > dEnd + 1e-9 || c.rev != r.routeRevision) {
+      c.reset(r, T, _pt(0, T));
+      c.rev = r.routeRevision;
+    }
     c.segs = r.segs.length;
     while ((c.k + 1) / 8 <= dEnd) {
       c.k++;
@@ -811,7 +821,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       if (d > sink) continue; // already inside the flag
       final p = _pt(d, T);
       final q = _pt(d + 0.03, T), b = _pt(d - 0.03, T);
-      final tan = q - b, tl = tan.distance == 0 ? 1.0 : tan.distance;
+      // E-9: astride a wormhole the two samples sit on opposite sides of the
+      // board — take the near side's tangent instead of a wild one
+      final tan = (q - b).distance < T * 0.5 ? q - b : ((q - p).distance < T * 0.5 ? q - p : p - b);
+      final tl = tan.distance == 0 ? 1.0 : tan.distance;
       final fade = ((head - d) / 0.6).clamp(0.0, 1.0);
       final off = math.sin(d * 5.4 - nowMs * 0.012) * T * 0.03 * fade;
       final c = p + Offset(-tan.dy / tl, tan.dx / tl) * off;
@@ -836,7 +849,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _batch?.flush(canvas); // the whole body in one draw call
     _snakeBatch?.flush(canvas);
     final hp = _pt(head, T), hb = _pt(head - 0.05, T);
-    final dir = hp - hb, dl = dir.distance == 0 ? 1.0 : dir.distance;
+    var dir = hp - hb; // E-9: just out of a portal, look ahead instead of back across the board
+    if (dir.distance > T * 0.5) dir = _pt(head + 0.05, T) - hp;
+    final dl = dir.distance == 0 ? 1.0 : dir.distance;
     final u = Offset(dir.dx / dl, dir.dy / dl);
     if (gulp <= 0) return;
     final hr = T * 0.17 * gulp;
@@ -989,7 +1004,12 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _callouts.removeWhere((c) => nowMs - c.born > 900);
     for (final c in _callouts) {
       final k = (nowMs - c.born) / 900;
-      final pop = k < 0.2 ? 0.6 + 2 * k * 2 : 1.0;
+      // E-9: a smooth overshoot (it snapped from 1.4 straight to 1.0)
+      final pop = k < 0.15
+          ? 0.6 + 0.55 * (k / 0.15)
+          : k < 0.28
+              ? 1.15 - 0.15 * ((k - 0.15) / 0.13)
+              : 1.0;
       final p = c.at.translate(0, -T * 0.5 * k);
       canvas.save();
       canvas.translate(p.dx, p.dy);
@@ -1099,8 +1119,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     for (var d = 0; d < 4; d++) {
       if (ports[d] == 0) continue;
       final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
-      final nb = board.at(nx, ny);
-      final joined = lit && board.connected.contains(nb) && nb.edges[Dir.opposite(d)] == 1;
+      final inside = nx >= 0 && ny >= 0 && nx < board.grid && ny < board.grid; // E-9: never off the board
+      final nb = inside ? board.at(nx, ny) : null;
+      final joined = lit && nb != null && board.connected.contains(nb) && nb.edges[Dir.opposite(d)] == 1;
       _pipe(canvas, t, T, joined, solvedPulse, (d - base) * math.pi / 2);
     }
   }
@@ -1363,7 +1384,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 class _RoutePath {
   Object? run;
   double tile = 0;
-  int k = 0, segs = 0;
+  int k = 0, segs = 0, rev = 0;
   Path path = Path();
   Offset prev = Offset.zero;
 
@@ -1437,4 +1458,8 @@ int exitSideOf(int x, int y, int g) => exitSideOfOrNull(x, y, g) ?? Dir.n;
 /// pixels it covers ([pixelScale] x the board's own [viewScale]), rounded up to
 /// 0.25 steps, never wider than one 4096 px texture.
 double boardBakeScale(double pixelScale, double viewScale) =>
-    math.min(4096 / (kBoardPx + 96), ((pixelScale * viewScale) * 4).ceil() / 4);
+    math.min(kMaxBakePx / (kBoardPx + 96), ((pixelScale * viewScale) * 4).ceil() / 4);
+
+/// E-9: the largest baked board bitmap (3072 px ≈ 36 MB; 4096 was 64 MB on the
+/// UI thread). Past it the zoomed board is drawn slightly scaled, still sharp.
+const double kMaxBakePx = 3072;

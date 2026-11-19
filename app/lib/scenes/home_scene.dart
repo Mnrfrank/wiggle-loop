@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../levels/chapters.dart';
 import '../meta/medals.dart';
 import '../meta/pace.dart';
+import '../ui/backdrop.dart' show Backdrop;
 import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
@@ -60,12 +61,14 @@ class HomeScene extends Screen {
   @override
   Future<void> onLoad() async {
     final p = game.progress;
+    Backdrop.release(); // E-9: the play screen's sky isn't needed on the map
     _scroll.min = 0;
     _scroll.max = nodeContentY(kLevelCount - 1) - 900;
     _scroll.jumpTo(nodeContentY(focus ?? p.nextLevel) - 560);
     final next = p.nextLevel;
     // make the levels about to be played ahead, once the map has settled
     Future.delayed(const Duration(seconds: 3), () {
+      if (!isMounted) return; // E-9: the map was left meanwhile
       game.prefetchLevel(next);
       game.prefetchAround(next);
     });
@@ -199,9 +202,11 @@ class HomeScene extends Screen {
       return;
     }
     if (pointer == _btnPointer) {
-      final b = _pressed!..down = false;
+      // E-9: Back may have closed a card mid-press (nothing was pressed then)
+      final b = _pressed?..down = false;
       _pressed = null;
       _btnPointer = null;
+      if (b == null) return;
       if (b.hit(p)) {
         game.uiFeedback();
         b.onTap();
@@ -222,6 +227,7 @@ class HomeScene extends Screen {
   void pointerCancel(int pointer) {
     _scroll.cancel(pointer);
     if (pointer == _btnPointer) {
+      modes.cancel();
       _badgeDown = false;
       _eventDown = false;
       _pressed?.down = false;
@@ -492,6 +498,10 @@ class HomeScene extends Screen {
       daily.close();
       events.close();
       modes.close();
+      _pressed?.down = false; // E-9: a finger still down on the card lets go cleanly
+      _pressed = null;
+      _btnPointer = null;
+      _badgeDown = _eventDown = false;
       return true;
     }
     return false; // home is the root: let the system close the app

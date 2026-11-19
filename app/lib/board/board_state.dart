@@ -142,7 +142,7 @@ class BoardState {
             loose = CellDef(type: TileType.corner, scramble: (n.x + n.y) % 4);
           } else if (pass == 1 && n.type == TileType.cross && !n.onRoute && !def.fixed) {
             loose = CellDef(type: TileType.tee, scramble: n.turns);
-          } else if (pass == 2 && def.fixed && n.type.rotatable && def.oneWayDir == null && def.gateId == 0) {
+          } else if (pass == 2 && def.fixed && n.type.rotatable && n.type != TileType.cross && def.oneWayDir == null && def.gateId == 0) {
             loose = CellDef(type: n.type, scramble: n.turns, solvedRot: def.solvedRot, star: def.star,
                 keyId: def.keyId, rest: def.rest, variant: def.variant);
           } else if (pass == 3 && quietNeeded.containsKey(n)) {
@@ -161,7 +161,8 @@ class BoardState {
     for (var d = 0; d < 4; d++) {
       final n = _nb(den, d);
       if (den.ports![d] == 0 || n == null || base[d] == 1) continue;
-      while (n.edges[Dir.opposite(d)] == 1) {
+      // E-9: at most one full turn (a cross faces every way: it never stops)
+      for (var k = 0; k < 4 && n.edges[Dir.opposite(d)] == 1; k++) {
         n.turns += 1;
         n.from = n.turns.toDouble();
       }
@@ -192,7 +193,11 @@ class BoardState {
 
   /// BFS from the den over matched edges (portal links always open), then the
   /// matched-joint set. Returns the joints that did not exist before.
+  /// E-9: bumped on every recompute (any turn): lets checks run once per board.
+  int revision = 0;
+
   List<Joint> recompute(double nowMs) {
+    revision++;
     final g = grid;
     final seen = <Tile>{den};
     final stack = <Tile>[den];

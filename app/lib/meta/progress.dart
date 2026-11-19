@@ -3,7 +3,10 @@
 // settings. Saved as JSON in shared_preferences under a versioned key (v2 was
 // a clean reset in the web build; the Flutter app starts its own key).
 // Zen replays never touch it (v2 rule).
+import 'dart:math' as math;
+
 import 'sky_mode.dart';
+import 'zen.dart' show kZenPool;
 import '../levels/chapters.dart';
 import 'board_theme.dart';
 import 'daily.dart';
@@ -140,7 +143,7 @@ class Progress {
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, kTrackCount - 1);
       if (j['musicLevel'] is num) p.musicLevel = (j['musicLevel'] as num).toInt().clamp(0, 4);
       if (j['sfxLevel'] is num) p.sfxLevel = (j['sfxLevel'] as num).toInt().clamp(0, 4);
-      if (j['wins'] is num) p.wins = (j['wins'] as num).toInt();
+      if (j['wins'] is num) p.wins = math.max(0, (j['wins'] as num).toInt()); // E-9
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
       p.daily.readJson(j['daily']);
       void ints(Object? m, Map<int, int> into, int hi) {
@@ -160,7 +163,7 @@ class Progress {
       final rc = j['recent'];
       if (rc is List) p.recent.addAll(rc.whereType<num>().map((n) => n != 0).take(12));
       final zp = j['zenPlayed'];
-      if (zp is List) p.zenPlayed.addAll(zp.whereType<num>().map((n) => n.toInt()).where((i) => i >= 0 && i < 1000));
+      if (zp is List) p.zenPlayed.addAll(zp.whereType<num>().map((n) => n.toInt()).where((i) => i >= 0 && i < kZenPool)); // E-9: the pool's real size
       if (j['zenSize'] is num) p.zenSize = const [0, 5, 6, 7, 8].contains((j['zenSize'] as num).toInt()) ? (j['zenSize'] as num).toInt() : 0;
       final tr = j['trophies'];
       if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kChapters.length));
@@ -317,7 +320,7 @@ class Progress {
     final chapter = level ~/ kLevelsPerChapter;
     final doneBefore = chapterDone(chapter);
     if (stars > prev) best[level] = stars;
-    unlocked = (level + 2).clamp(unlocked, kLevelCount);
+    unlocked = math.min(kLevelCount, math.max(unlocked, level + 2)); // E-9: clamp() threw if unlocked > kLevelCount
     final gained = kSkins.where((s) => owns(s) && !ownedBefore.contains(s.id));
     return CompleteResult(
       firstClear: first,

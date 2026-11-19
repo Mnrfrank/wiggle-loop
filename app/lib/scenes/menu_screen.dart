@@ -25,6 +25,7 @@ abstract class MenuScreen extends Screen {
   CandyButton? _action; // optional title-bar button on the right (e.g. 'Board')
   int? _backPointer;
   Offset? _downAt;
+  int? _swipePointer; // E-9: a swipe belongs to the finger that started it
   // the header is looked up each frame (cached), so it follows the board live
   TextPainter get _title => cachedText(title, Fonts.display(80, color: _night ? Palette.white : ink));
   TextPainter get _sub => cachedText(subtitle,
@@ -81,6 +82,8 @@ abstract class MenuScreen extends Screen {
   @override
   void update(double dt) {
     t += dt;
+    // E-9: the visible height can change (split screen, a foldable): keep the scroll range right
+    scroll.max = math.max(0, contentHeight - (game.visibleDesign.bottom - 40 - top));
     scroll.update(dt);
     _back.update(dt);
     _action?.update(dt);
@@ -97,6 +100,7 @@ abstract class MenuScreen extends Screen {
       }
     }
     _downAt = p;
+    _swipePointer = pointer;
     scroll.down(pointer, p, ts);
   }
 
@@ -117,7 +121,11 @@ abstract class MenuScreen extends Screen {
       }
       return;
     }
-    final d = _downAt;
+    final d = pointer == _swipePointer ? _downAt : null;
+    if (pointer == _swipePointer) {
+      _downAt = null;
+      _swipePointer = null;
+    }
     final tap = scroll.up(pointer, p, ts);
     if (d != null) {
       final dx = p.dx - d.dx, dy = p.dy - d.dy;
@@ -135,6 +143,10 @@ abstract class MenuScreen extends Screen {
   @override
   void pointerCancel(int pointer) {
     scroll.cancel(pointer);
+    if (pointer == _swipePointer) {
+      _downAt = null;
+      _swipePointer = null;
+    }
     if (pointer == _backPointer) {
       _back.down = false;
       _action?.down = false;

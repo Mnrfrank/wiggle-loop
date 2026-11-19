@@ -90,7 +90,13 @@ class GameAudio {
       usageType: AndroidUsageType.game,
       audioFocus: AndroidAudioFocus.none, // never pause/duck the music
     ),
+    // E-9: iOS 'ambient' — mixes with the player's own music and respects the
+    // silent switch (the default 'playback' would stop their music)
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
   );
+
+  /// E-9: the app is in front; music never starts while it's in the background.
+  bool foreground = true;
 
   Future<void> init() async {
     if (!_available) return;
@@ -113,7 +119,9 @@ class GameAudio {
       _ready = true;
       await Future.wait([
         for (final MapEntry(key: name, value: (vol, n)) in _sfx.entries)
-          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps, vol)),
+          // E-9: the level is applied again as each voice lands (a volume
+          // changed while it was being made reaches it too)
+          Future.wait([for (var i = 0; i < n; i++) make(name, vol)]).then((ps) => _voices[name] = _Voice(ps, vol)..level(sfxLevel)),
       ]);
     } catch (e) {
       debugPrint('[audio] unavailable: $e');
@@ -151,7 +159,8 @@ class GameAudio {
           v.level(sfxLevel);
         }
       }
-      if (!music) {
+      if (!music || musicLevel <= 0 || !foreground) {
+        // E-9: volume 0 stops the stream (it was decoded on, unheard); hidden: never start
         if (_bgmOn) await FlameAudio.bgm.stop();
         _bgmOn = false;
         _playing = -1;
@@ -178,6 +187,10 @@ class GameAudio {
   }
 
   void resumeAll() {
-    if (_ready && _bgmOn && music) FlameAudio.bgm.resume();
+    if (_ready && _bgmOn && music) {
+      FlameAudio.bgm.resume();
+    } else {
+      applyMusic(); // E-9: music that never started while hidden starts now
+    }
   }
 }

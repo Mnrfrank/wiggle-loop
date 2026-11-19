@@ -8,6 +8,7 @@ import 'dart:ui';
 import 'package:flutter/painting.dart' show TextPainter, TextStyle;
 
 import '../game/wiggle_game.dart';
+import '../meta/daily.dart' show kDailyUnlockAfter;
 import '../meta/events.dart';
 import '../meta/skins.dart';
 import '../ui/snake_art.dart';
@@ -131,7 +132,7 @@ class EventPanel {
       _line(canvas, e.tagline, Fonts.body(36, color: harmony.inkSoft, weight: 800), _card.top + 385);
       _line(canvas, '${end - today} day${end - today == 1 ? '' : 's'} left', Fonts.display(44, color: harmony.accentInk), _card.top + 432);
       if (!game.progress.dailyOpen) {
-        _line(canvas, 'Clear 10 levels to join events', Fonts.body(44, color: harmony.ink, weight: 800), _card.top + 520);
+        _line(canvas, 'Clear $kDailyUnlockAfter levels to join events', Fonts.body(44, color: harmony.ink, weight: 800), _card.top + 520);
       } else {
         for (var i = 0; i < kEventLevels; i++) {
           final best = game.progress.eventBest[eventKey(e, season, i)];
