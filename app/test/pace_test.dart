@@ -105,14 +105,23 @@ void main() {
         final b = BoardState(l);
         applyRoute(b, {for (var k = 0; k < l.meta!.detours.length; k++) k});
         final run = SnakeRun(b, pace: s);
+        var ms = 0.0; // the medal clock: every step until the escape (rests skipped)
         for (var n = 0; n < 120 * 900 && (run.phase == RunPhase.build || run.phase == RunPhase.run); n++) {
+          if (run.resting) {
+            run.resting = false;
+            continue;
+          }
           run.step(1000 / 120);
-          if (run.resting) run.resting = false;
+          ms += 1000 / 120;
         }
         expect(run.phase, RunPhase.escaped, reason: 'level ${i + 1} at pace $s');
         expect(run.starsCollected, 3);
         final paced = m.paced(s);
-        expect(paced.gold, greaterThanOrEqualTo(m.travel / s + kGoldPerTap * m.taps - 1e-9), reason: 'gold reachable at pace $s');
+        // E-9: against the snake's REAL time at this pace (only its motion
+        // scales; the wind-up and the apples' bonus don't)
+        final real = (ms - run.bonusMs) / 1000;
+        expect(paced.gold, greaterThanOrEqualTo(real + kGoldPerTap * m.taps - 0.02), reason: 'gold reachable at pace $s (real $real)');
+        expect((paced.travel - real).abs(), lessThan(0.05), reason: 'paced travel matches the real run at pace $s');
       }
     }
   });

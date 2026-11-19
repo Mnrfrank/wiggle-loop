@@ -70,6 +70,10 @@ class Escaped extends RunEvent {}
 
 class Failed extends RunEvent {}
 
+/// E-9 (Zen): the route is closed, but a one-way track or a gate before its
+/// key would trap the snake on it — it waits instead of setting off.
+class ZenBlocked extends RunEvent {}
+
 /// E-7: the snake stepped back from a dead end.
 class SteppedBack extends RunEvent {
   SteppedBack(this.tiles);
@@ -90,7 +94,7 @@ class _Snap {
         hourglassMs = r.hourglassMs,
         shield = r.shield,
         banked = r.rewindsBanked;
-  final int stars, banked;
+  final int stars, banked; // banked: kept for reference (a step back never refunds a spent shell)
   final Set<Tile> starsDone, pickupsDone, restDone, cleared;
   final Set<int> keys;
   final double bonusMs, hourglassMs;
@@ -107,7 +111,38 @@ const int kStepBackTiles = 2;
 class SnakeRun {
   /// [pace] (D-1): × the chapter speed — the level's place on its chapter
   /// curve, the game mode and the adaptive help (1 = the speed as made).
-  SnakeRun(this.board, {this.zen = false, double pace = 1}) : tilesPerSec = zen ? 3.0 : pace / board.level.speed;
+  SnakeRun(this.board, {this.zen = false, double pace = 1, this.probe = false})
+      : tilesPerSec = zen ? 3.0 : pace / board.level.speed;
+
+  /// E-9: a trial run on a copy of the board (never checks itself again).
+  final bool probe;
+  int _checkedRev = -1;
+  bool _zenSafe = false;
+
+  /// E-9 (Zen): would the snake escape on the board as it is now? A closed
+  /// route can still pass a one-way track backwards or a gate before its key;
+  /// the plain 'solved' check doesn't know those rules (it must match the web
+  /// build), so the Zen snake test-runs a copy before it sets off.
+  bool zenWouldEscape() {
+    if (probe) return true;
+    if (_checkedRev == board.revision) return _zenSafe;
+    _checkedRev = board.revision;
+    final copy = BoardState(board.level, classicEnds: board.classicEnds);
+    for (var y = 0; y < board.grid; y++) {
+      for (var x = 0; x < board.grid; x++) {
+        copy.tiles[y][x].turns = board.tiles[y][x].turns;
+      }
+    }
+    copy.recompute(0);
+    final r = SnakeRun(copy, zen: true, probe: true);
+    for (var n = 0; n < 120 * 600 && r.phase != RunPhase.escaped && r.phase != RunPhase.failed; n++) {
+      r.step(1000 / 120);
+      if (r.resting) r.resting = false;
+    }
+    _zenSafe = r.phase == RunPhase.escaped;
+    if (!_zenSafe) events.add(ZenBlocked());
+    return _zenSafe;
+  }
 
   final BoardState board;
 
@@ -151,6 +186,10 @@ class SnakeRun {
 
   // ===== E-7: STEP BACK =====
   int rewindsBanked = 0; // rewind shells crossed (and not yet used)
+
+  /// E-9: bumped whenever the route behind the head changes (a step back, a
+  /// re-chosen way out) so the painted trail is rebuilt along the real path.
+  int routeRevision = 0;
   final List<_Snap> _snaps = []; // one per seg, taken as the head enters it
   double holdMs = 0, _held = 0; // waiting after a step back
   bool get holding => holdMs > 0;
@@ -165,7 +204,15 @@ class SnakeRun {
   /// dropped (0 = nothing to step back to).
   int stepBack([int tiles = kStepBackTiles]) {
     if (!canStepBack) return 0;
-    final keep = math.max(1, segs.length - tiles);
+    var keep = math.max(1, segs.length - tiles);
+    // E-9: never wait on a portal entrance (the wormhole would carry the snake
+    // straight back into the trap): wait one tile before it
+    while (keep > 1 && segs[keep - 1].exit == -2) {
+      keep--;
+    }
+    // E-9: shells already collected stay collected (one shell = one step back,
+    // it can't be farmed by stepping back over it)
+    final shellsTaken = [for (final t in _pickupsDone) if (board.pickups[t] == Pickup.shell) t];
     final dropped = segs.length - keep;
     final s = _snaps[keep];
     segs.removeRange(keep, segs.length);
@@ -185,7 +232,8 @@ class SnakeRun {
       ..addAll(s.keys);
     _pickupsDone
       ..clear()
-      ..addAll(s.pickupsDone);
+      ..addAll(s.pickupsDone)
+      ..addAll(shellsTaken);
     _restDone
       ..clear()
       ..addAll(s.restDone);
@@ -195,7 +243,7 @@ class SnakeRun {
     bonusMs = s.bonusMs;
     hourglassMs = s.hourglassMs;
     shield = s.shield;
-    rewindsBanked = math.min(rewindsBanked, s.banked);
+    // the banked count is NOT restored: what was spent stays spent
     dist = total;
     phase = RunPhase.run;
     bumped = false;
@@ -203,6 +251,7 @@ class SnakeRun {
     resting = false;
     holdMs = kRewindHoldMs;
     _held = 0;
+    routeRevision++;
     _updateOccupied();
     events.add(SteppedBack(dropped));
     return dropped;
@@ -221,6 +270,7 @@ class SnakeRun {
             ? 1.0
             : kArcLen;
     segs[segs.length - 1] = Seg(last.t, last.entry, exit, len, last.cumStart);
+    routeRevision++;
     total = last.cumStart + len;
     dist = total;
     runoffDir = exit >= 0 ? exit : 1;
@@ -380,7 +430,7 @@ class SnakeRun {
     if (phase == RunPhase.build) {
       if (zen) {
         _solvedMs = board.solved ? _solvedMs + stepMs : 0;
-        if (_solvedMs >= 400) start(); // a beat after the route closes
+        if (_solvedMs >= 400 && zenWouldEscape()) start(); // a beat after the route closes, if it really leads out
       } else if (denConnected()) {
         armMs += stepMs;
         if (armMs >= kArmMs || board.classicEnds) start();
@@ -521,15 +571,6 @@ class SnakeRun {
   int? tilesToExit() {
     if (segs.isEmpty) return null;
     return _exitDistances()[segs.last.t];
-  }
-
-  /// Rescue (rewarded video at the grace bump): back to running from where the
-  /// snake parked; the caller fixes the track ahead first.
-  void revive() {
-    if (phase != RunPhase.failed) return;
-    phase = RunPhase.run;
-    bumped = false;
-    bumpElapsed = 0;
   }
 
   /// Tap the coiled snake to send it early.

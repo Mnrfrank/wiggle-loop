@@ -22,9 +22,15 @@ TextPainter textPainter(String text, TextStyle style, {double? maxWidth}) => Tex
 final Map<(String, TextStyle, double?), TextPainter> _textCache = {};
 TextPainter cachedText(String text, TextStyle style, {double? maxWidth}) {
   final key = (text, style, maxWidth);
-  final hit = _textCache[key];
-  if (hit != null) return hit;
-  if (_textCache.length > 400) _textCache.clear();
+  final hit = _textCache.remove(key);
+  if (hit != null) return _textCache[key] = hit; // E-9: least-recently-used order (only stale text is freed)
+  if (_textCache.length > 400) {
+    // E-9: free the oldest half (native paragraphs), not the whole cache at once
+    final old = _textCache.keys.take(200).toList();
+    for (final k in old) {
+      _textCache.remove(k)?.dispose();
+    }
+  }
   return _textCache[key] = textPainter(text, style, maxWidth: maxWidth);
 }
 

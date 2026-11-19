@@ -1,6 +1,6 @@
 // ===== F-5: BLENDER SPRITE ATLAS =====
 // Sprites baked by tools/blender/bake_sprites.py (headless Blender, Cycles):
-// one 256 px tile-sized frame per piece in assets/sprites/atlas.png, rects in
+// one 256 px tile-sized frame per piece in assets/sprites/atlas.webp, rects in
 // atlas.json. Every frame is drawn at tile size, centred on its tile.
 import 'dart:convert';
 import 'dart:ui';
@@ -32,7 +32,7 @@ class SpriteAtlas {
   static Future<SpriteAtlas?> _load(String name) async {
     try {
       final json = jsonDecode(await rootBundle.loadString('assets/sprites/$name.json')) as Map<String, dynamic>;
-      final bytes = await rootBundle.load('assets/sprites/$name.png');
+      final bytes = await rootBundle.load('assets/sprites/$name.webp'); // E-9: WebP (smaller APK)
       final codec = await instantiateImageCodec(bytes.buffer.asUint8List());
       final image = (await codec.getNextFrame()).image;
       final frames = <String, Rect>{

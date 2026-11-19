@@ -60,7 +60,8 @@ class BoardStyleScene extends MenuScreen {
   void update(double dt) {
     super.update(dt);
     // the preview plays itself: the snake runs the route, lights it, starts over
-    for (var left = dt * 1000; left > 0; left -= 1000 / 120) {
+    // E-9: a long background break comes back as one huge dt — step at most 0.1 s
+    for (var left = dt.clamp(0.0, 0.1) * 1000; left > 0; left -= 1000 / 120) {
       _run.step(left < 1000 / 120 ? left : 1000 / 120);
       if (_run.resting) _run.resting = false;
     }

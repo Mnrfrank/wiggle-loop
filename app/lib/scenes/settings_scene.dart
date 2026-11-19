@@ -10,9 +10,11 @@
 //   Shop  — remove ads, 10 hints, restore purchases (soft price chips)
 // Switches are glass: state shown by the knob's place and a check / cross,
 // never by colour alone. Every change saves at once and sounds its own tick.
+import 'dart:math' as math;
 import 'dart:ui';
 
 import '../meta/audio.dart';
+import '../meta/board_theme.dart' show themeById;
 import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show Sku;
 import '../meta/progress.dart';
@@ -130,6 +132,12 @@ class SettingsScene extends MenuScreen {
           game.saveProgress();
           game.startGame(0);
         }),
+        // E-9: the ad consent can be changed any time (Google UMP; required in the EEA / UK)
+        _Link('privacy', 'Ad privacy choices', () => _privacyNote ?? 'how ads may use your data', _privacyIcon, () {
+          game.ads.showPrivacyOptions().then((shown) {
+            _privacyNote = shown ? 'your choices are saved' : 'no choices needed in your region';
+          });
+        }),
       ]
     ),
     (
@@ -142,8 +150,8 @@ class SettingsScene extends MenuScreen {
         _Shop('hints', '10 hints', () => 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? r'$0.99',
             () => game.iap.purchase(Sku.hints10, () {}, onError: (m) => _note = m)),
         _Shop('restore', 'Restore purchases', () => _note ?? 'after reinstalling or on a new phone', () => '', () {
-          game.iap.restore();
-          _note = game.iap.available ? 'restoring…' : 'The store is not available right now';
+          _note = 'restoring…';
+          game.iap.restore(onStatus: (m) => _note = m); // E-9: always hears back
         }),
       ]
     ),
@@ -174,6 +182,14 @@ class SettingsScene extends MenuScreen {
   @override
   double get contentHeight => _height;
 
+  double _dt = 1 / 60;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _dt = dt.clamp(0.0, 0.1);
+  }
+
   /// Content y of a row by id (play-test drivers and tests find rows this way).
   double rowCenter(String id) {
     for (final (_, rows) in _sections) {
@@ -193,7 +209,7 @@ class SettingsScene extends MenuScreen {
 
   String _boardName() {
     final s = _p.board;
-    final base = s.base[0].toUpperCase() + s.base.substring(1);
+    final base = themeById(s.base).name; // E-9: never indexes an empty id
     return s.customised ? '$base — your own mix' : base;
   }
 
@@ -253,7 +269,8 @@ class SettingsScene extends MenuScreen {
     _title(c, t.title, t.sub, t.y, t.h);
     final on = t.get();
     final target = on ? 1.0 : 0.0;
-    t.knob = t.knob < 0 ? target : t.knob + (target - t.knob) * 0.3;
+    // E-9: eased by time, not per frame (the same speed at 60 and 120 Hz)
+    t.knob = t.knob < 0 ? target : t.knob + (target - t.knob) * (1 - math.exp(-_dt * 18));
     final sw = Rect.fromCenter(center: Offset(_x + _w - 110, t.y + t.h / 2), width: 140, height: 76);
     final rr = RRect.fromRectAndRadius(sw, const Radius.circular(38));
     c.drawRRect(rr, Paint()..color = Color.lerp(harmony.cardLip, harmony.next, t.knob)!);
@@ -408,6 +425,16 @@ class SettingsScene extends MenuScreen {
     SnakeArt.preview(c, game, game.skin, o.translate(-34, 0), n: 3, step: 28, amp: 6, tailR: 15, headR: 26);
   }
 
+  String? _privacyNote;
+
+  void _privacyIcon(Canvas c, Offset o) {
+    frostPebble(c, o, 46);
+    c.save();
+    c.translate(o.dx, o.dy);
+    Icons2.lock(c, 56, harmony.play.withValues(alpha: 0.9));
+    c.restore();
+  }
+
   void _tutorialIcon(Canvas c, Offset o) {
     frostPebble(c, o, 46);
     c.drawCircle(o.translate(-6, 6), 16, Paint()..color = harmony.play.withValues(alpha: 0.85)); // a fingertip
@@ -462,6 +489,7 @@ class SettingsScene extends MenuScreen {
                 _p
                   ..mode = GameMode.values[i]
                   ..modeChosen = true; // E-4: picked here, the first-level picker won't ask
+                game.prefetchLevel(_p.nextLevel); // E-9: the board this mode plays, made ahead
                 _changed(on: true);
               }
             }

@@ -34,8 +34,8 @@ void main() {
     expect(boardBakeScale(1, 1), 1);
     expect(boardBakeScale(1.33, 1), 1.5);
     expect(boardBakeScale(1, 2.6), 2.75);
-    expect(boardBakeScale(3, 3.5), closeTo(4096 / (kBoardPx + 96), 1e-9), reason: 'capped');
-    expect(boardBakeScale(3, 3.5) * (kBoardPx + 96), lessThanOrEqualTo(4096 + 1e-6));
+    expect(boardBakeScale(3, 3.5), closeTo(kMaxBakePx / (kBoardPx + 96), 1e-9), reason: 'capped');
+    expect(boardBakeScale(3, 3.5) * (kBoardPx + 96), lessThanOrEqualTo(kMaxBakePx + 1e-6));
   });
 
   test('the AMOLED sky is true black, always night, and saved', () {

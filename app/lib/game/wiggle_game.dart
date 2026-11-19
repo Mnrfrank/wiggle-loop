@@ -8,7 +8,7 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:flutter/services.dart' show HapticFeedback, MethodChannel, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,9 +46,15 @@ import 'fixed_clock.dart';
 /// One-line game events in the device log (`adb logcat -s flutter`), read by
 /// the emulator play-test driver.
 void gameLog(String msg) {
+  // E-9: quiet in release phones (logcat stays clean); Test Lab runs and
+  // debug/profile builds still log
+  if (kReleaseMode && !kIsWeb && !gameLogLoud) return;
   // ignore: avoid_print
   print('[wiggle] $msg');
 }
+
+/// E-9: set while a Test Lab game loop runs (its log is read from the device).
+bool gameLogLoud = false;
 
 class WiggleGame extends FlameGame {
   /// Shared logic clock; scenes read [FixedClock.alpha] to interpolate drawing.
@@ -147,7 +153,7 @@ class WiggleGame extends FlameGame {
     // audio loads in the background: preparing ~40 sound players takes seconds
     // on a slow phone and must never hold back the first screen
     audio.init().then((_) => audio.applyMusic());
-    ads.init(); // async: ads preload in the background
+    ads.init(adsRemoved: progress.adsRemoved); // async: consent, then ads preload in the background
     iap.init(_grantSku);
     applySettings();
     snakeArt?.objectSet = sprites?.objectSet; // E-8: the snake wears the board's material
@@ -176,6 +182,7 @@ class WiggleGame extends FlameGame {
   /// Plays Test Lab scenario [n] (see lib/debug/game_loop.dart), then closes.
   Future<void> startGameLoop(int n, {bool close = true}) async {
     final l = gameLoop = GameLoop(this, n);
+    gameLogLoud = true; // E-9: Test Lab reads this log
     await l.run();
     if (close) await l.finish();
   }
@@ -398,7 +405,34 @@ class WiggleGame extends FlameGame {
   void showSkins() => _show(SkinsScene());
   void showSettings() => _show(SettingsScene());
   void showBoardStyle() => _show(BoardStyleScene());
+  /// E-9: the real app makes a level that isn't ready yet on the background
+  /// isolate (main.dart turns this on); tests make it at once.
+  bool backgroundPrep = false;
+  bool _preparing = false;
+
   void startGame(int index, {bool zen = false}) {
+    // E-9: a little-board twin not made yet (opened from the map, or after a
+    // mode change) is made off the UI thread first — it used to freeze the
+    // frame for up to ~1 s on a phone
+    if (!zen && backgroundPrep && !kIsWeb && Pace.little(progress.mode, index) && !table.isSmallCached(index)) {
+      if (_preparing) return;
+      _preparing = true;
+      prepareLittleInBackground(index)
+          .then((r) {
+            table.storeSmall(index, r?.$1);
+            if (r != null) _medals[kLevelCount + index] ??= r.$2;
+          })
+          .catchError((Object e) => gameLog('little prep $index failed: $e'))
+          .whenComplete(() {
+            _preparing = false;
+            _startNow(index, zen: zen);
+          });
+      return;
+    }
+    _startNow(index, zen: zen);
+  }
+
+  void _startNow(int index, {bool zen = false}) {
     if (!zen) currentLevel = index;
     _show(GameScene(index: index, zen: zen));
   }
@@ -418,6 +452,7 @@ class WiggleGame extends FlameGame {
     switch (sku) {
       case Sku.removeAds:
         progress.adsRemoved = true;
+        ads.stopInterstitials(); // E-9: none held, none loaded any more
       case Sku.skinAurora:
         progress.purchased.add('aurora');
       case Sku.skinGilded:
@@ -429,12 +464,28 @@ class WiggleGame extends FlameGame {
     saveProgress();
   }
 
-  /// After a campaign WIN: an interstitial if the rules allow (never after a fail).
-  void maybeInterstitial() {
-    if (adRules.interstitialDue(wins: progress.wins, nowSec: nowSec, adsRemoved: progress.adsRemoved)) {
-      adRules.interstitialShown(nowSec);
-      ads.showInterstitial();
+  // ===== E-9: AD BREAKS THAT DON'T STRAND THE PLAYER =====
+  /// True while our own interstitial is on screen: the app 'hides' for it,
+  /// and that must not open the pause sheet on the next level.
+  bool showingAd = false;
+
+  /// After a campaign WIN: an interstitial if the rules allow (never after a
+  /// fail), THEN [then] — the next level opens after the ad has closed. The
+  /// cooldown only restarts when an ad really showed.
+  void maybeInterstitial(void Function() then) {
+    if (adRules.interstitialDue(nowSec: nowSec, adsRemoved: progress.adsRemoved)) {
+      showingAd = true;
+      final shown = ads.showInterstitial(onDone: () {
+        showingAd = false;
+        then();
+      });
+      if (shown) {
+        adRules.interstitialShown(nowSec);
+        return;
+      }
+      showingAd = false;
     }
+    then();
   }
 
   /// Haptics respect the player's setting.
@@ -487,11 +538,11 @@ class WiggleGame extends FlameGame {
     _hdLoading = true;
     SpriteAtlas.load(hd: true).then((a) {
       if (a == null || !a.hd) return;
-      a.objectSet = sp.objectSet;
+      a.objectSet = sprites?.objectSet; // E-9: the look as it is NOW (not when the load began)
       sprites = a;
       themeVersion++; // every baked layer re-bakes with the new sprites
       gameLog('E-6: HD sprites in (zoom ${effectiveScale.toStringAsFixed(2)})');
-    });
+    }).whenComplete(() => _hdLoading = false); // E-9: a failed load may be tried again
   }
 
   static const _display = MethodChannel('wiggle/display');
@@ -539,16 +590,29 @@ class WiggleGame extends FlameGame {
     _prefs?.setString(Progress.saveKey, jsonEncode(progress.toJson()));
   }
 
+  /// E-9: the save is written before the app goes to the background.
+  void flushSave() => saveProgress();
+
   /// Android back: the current screen decides (false = let the system handle it).
   bool handleBack() => _scene == null ? false : (_input?.onBack() ?? true); // ignored mid-load
 
+  /// E-9: the app is in front (music only starts then).
+  bool foreground = true;
+
   /// App went to the background: pause a running level.
   void onAppHidden() {
-    gameScene?.pause();
+    foreground = false;
+    audio.foreground = false;
+    if (!showingAd) gameScene?.pause(); // our own ad break is not the player leaving
     audio.pauseAll();
+    flushSave();
   }
 
-  void onAppShown() => audio.resumeAll();
+  void onAppShown() {
+    foreground = true;
+    audio.foreground = true;
+    audio.resumeAll();
+  }
 
   GameScene? get gameScene => _scene is GameScene ? _scene as GameScene : null;
 
@@ -579,12 +643,29 @@ class WiggleGame extends FlameGame {
     if (isLoaded) _fit(size);
   }
 
+  // ===== E-9: SAFE AREAS =====
+  /// The system bars / notch / rounded corners (logical px). The 1080x1920
+  /// design is fitted INSIDE them (the top bar never sits under a notch, the
+  /// bottom keys never under a gesture bar); the sky still fills the screen.
+  EdgeInsetsLike get safeInsets {
+    final views = PlatformDispatcher.instance.views;
+    if (views.isEmpty) return const EdgeInsetsLike(0, 0, 0, 0);
+    final v = views.first, r = v.devicePixelRatio;
+    final p = v.viewPadding;
+    return EdgeInsetsLike(p.left / r, p.top / r, p.right / r, p.bottom / r);
+  }
+
   void _fit(Vector2 screen) {
     if (screen.x <= 0 || screen.y <= 0) return;
-    final zoom = math.min(screen.x / kDesignW, screen.y / kDesignH);
+    final pad = safeInsets;
+    final sw = math.max(1.0, screen.x - pad.left - pad.right), sh = math.max(1.0, screen.y - pad.top - pad.bottom);
+    final zoom = math.min(sw / kDesignW, sh / kDesignH);
     camera.viewfinder.zoom = zoom;
+    // the design's centre sits at the SAFE area's centre
+    final cx = kDesignW / 2 + (pad.right - pad.left) / 2 / zoom, cy = kDesignH / 2 + (pad.bottom - pad.top) / 2 / zoom;
+    camera.viewfinder.position = Vector2(cx, cy);
     final w = screen.x / zoom, h = screen.y / zoom;
-    visibleDesign = Rect.fromLTWH((kDesignW - w) / 2, (kDesignH - h) / 2, w, h);
+    visibleDesign = Rect.fromLTWH(cx - w / 2, cy - h / 2, w, h);
   }
 
   // ---- adaptive quality governor (60 fps on low-end phones) -------------------
@@ -636,4 +717,10 @@ class WiggleGame extends FlameGame {
     });
     super.update(dt);
   }
+}
+
+/// E-9: insets without pulling in the widgets library.
+class EdgeInsetsLike {
+  const EdgeInsetsLike(this.left, this.top, this.right, this.bottom);
+  final double left, top, right, bottom;
 }

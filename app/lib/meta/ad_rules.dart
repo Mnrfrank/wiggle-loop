@@ -10,15 +10,26 @@ class AdRules {
 
   double? _lastInterstitialSec;
 
+  // E-9: wins counted since the last ad that really showed (was `wins % 3`,
+  // which skipped from win 3 to win 6 when win 3 fell inside the cooldown)
+  int winsSinceAd = 0;
+
+  /// A campaign win (never a fail, the daily or an event).
+  void noteWin() => winsSinceAd++;
+
   /// Called when the player continues after a campaign WIN (never after a fail).
-  bool interstitialDue({required int wins, required double nowSec, required bool adsRemoved}) {
-    if (adsRemoved || wins <= 0 || wins % winsPerInterstitial != 0) return false;
+  bool interstitialDue({required double nowSec, required bool adsRemoved}) {
+    if (adsRemoved || winsSinceAd < winsPerInterstitial) return false;
     final last = _lastInterstitialSec;
     if (last != null && nowSec - last < minGapSec) return false;
     return true;
   }
 
-  void interstitialShown(double nowSec) => _lastInterstitialSec = nowSec;
+  /// Only when an ad really showed: the cooldown and the win count restart.
+  void interstitialShown(double nowSec) {
+    _lastInterstitialSec = nowSec;
+    winsSinceAd = 0;
+  }
 
   static bool skipOffered(int failsThisLevel) => failsThisLevel >= failsBeforeSkip;
 }

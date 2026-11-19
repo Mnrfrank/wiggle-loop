@@ -27,11 +27,11 @@ flutter:
   uses-material-design: false
   assets:
     - assets/levels/paintings.json
-    - assets/sprites/atlas.png
+    - assets/sprites/atlas.webp # E-9: lossless WebP (pixel-identical, -34 %)
     - assets/sprites/atlas.json
-    - assets/sprites/atlas_hd.png # E-6: 360 px set for sharp screens + zoom
+    - assets/sprites/atlas_hd.webp # E-6: 360 px set for sharp screens + zoom (E-9: lossless WebP)
     - assets/sprites/atlas_hd.json
-    - assets/sprites/snake.png # E-8: UHD studio snake (512 px)
+    - assets/sprites/snake.webp # E-8: UHD studio snake (512 px; E-9: WebP q95 — white sprites, no visible loss)
     - assets/sprites/snake.json
     - assets/audio/
   fonts:

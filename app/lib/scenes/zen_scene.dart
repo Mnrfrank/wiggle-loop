@@ -43,6 +43,7 @@ class ZenScene extends MenuScreen {
   late SnakeRun _run;
   late CandyButton _play, _another;
   CandyButton? _down;
+  int? _downPointer; // E-9: only the finger that pressed a key can release it
 
   @override
   double get contentHeight => 1300; // a still page: everything fits
@@ -51,7 +52,9 @@ class ZenScene extends MenuScreen {
   Future<void> onLoad() async {
     await super.onLoad();
     pick = game.nextZen();
-    _view = BoardView(BoardState(game.table.zenPool(pick)))
+    _board = BoardState(game.table.zenPool(pick)); // E-9: made once (it was built twice)
+    _run = SnakeRun(_board, zen: true);
+    _view = BoardView(_board)
       ..scale = Vector2.all(_pvScale)
       ..position = Vector2(_window.left + 40, _window.top + 40)
       ..priority = 2;
@@ -60,7 +63,8 @@ class ZenScene extends MenuScreen {
         onTap: () => game.startGame(pick, zen: true));
     _another = CandyButton(id: 'another', rect: const Rect.fromLTWH(676, _btnY + 10, 234, 130), label: 'Another', fontSize: 42,
         look: ButtonLook.soloKey, onTap: _shuffle);
-    _preview();
+    _view.setBoard(_board, _run);
+    _view.refreshTheme();
   }
 
   void _preview() {
@@ -83,7 +87,7 @@ class ZenScene extends MenuScreen {
     _play.update(dt);
     _another.update(dt);
     // the Zen snake waits in its den (it only sets off on a closed route)
-    _run.step(dt * 1000);
+    _run.step(dt.clamp(0.0, 0.1) * 1000); // E-9: no huge step after a background break
     _run.events.clear();
   }
 
@@ -130,8 +134,9 @@ class ZenScene extends MenuScreen {
   @override
   void pointerDown(int pointer, Offset p, double ts) {
     for (final b in [_play, _another]) {
-      if (b.hit(p)) {
+      if (b.hit(p) && _down == null) {
         _down = b..down = true;
+        _downPointer = pointer;
         game.keyDown();
         return;
       }
@@ -143,7 +148,9 @@ class ZenScene extends MenuScreen {
   void pointerUp(int pointer, Offset p, double ts) {
     final b = _down;
     if (b != null) {
+      if (pointer != _downPointer) return; // a second finger lifting
       _down = null;
+      _downPointer = null;
       b.down = false;
       if (b.hit(p)) {
         game.uiFeedback();
@@ -152,6 +159,17 @@ class ZenScene extends MenuScreen {
       return;
     }
     super.pointerUp(pointer, p, ts);
+  }
+
+  @override
+  void pointerCancel(int pointer) {
+    if (pointer == _downPointer) {
+      _down?.down = false; // E-9: a cancelled touch never leaves a key held down
+      _down = null;
+      _downPointer = null;
+      return;
+    }
+    super.pointerCancel(pointer);
   }
 
   @override

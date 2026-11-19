@@ -32,6 +32,7 @@ class BakedLayer {
   void draw(Canvas c, Rect rect, double scale, void Function(Canvas c) paint) {
     if (_img == null || rect != _rect || (scale - _scale).abs() > 1e-3) {
       invalidate();
+      if ((rect.width * scale).ceil() <= 0 || (rect.height * scale).ceil() <= 0) return; // E-9: a zero-size window
       final rec = PictureRecorder();
       final rc = Canvas(rec)
         ..scale(scale)
@@ -411,7 +412,13 @@ void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction
     final key = (pts, r.width, r.height, f, color, ghost, width);
     var pic = _paintingPics[key];
     if (pic == null) {
-      if (_paintingPics.length > 80) _paintingPics.clear();
+      if (_paintingPics.length > 80) {
+        // E-9: free the native pictures, not just the map
+        for (final p in _paintingPics.values) {
+          p.dispose();
+        }
+        _paintingPics.clear();
+      }
       final rec = PictureRecorder();
       _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width);
       pic = _paintingPics[key] = rec.endRecording();
@@ -427,6 +434,7 @@ final Map<Object, Picture> _paintingPics = {};
 final Map<Object, (List<(Offset, Offset)>, double)> _paintingSegs = {};
 
 void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width) {
+  if (_paintingSegs.length > 80) _paintingSegs.clear(); // E-9: bounded
   final (segs, total) = _paintingSegs.putIfAbsent((pts, size), () {
     final map = pictureMapper(pts, 'fit');
     Offset at((double, double) p) {

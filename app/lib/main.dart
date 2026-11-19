@@ -22,7 +22,7 @@ class WiggleApp extends StatefulWidget {
 }
 
 class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
-  final WiggleGame game = WiggleGame();
+  final WiggleGame game = WiggleGame()..backgroundPrep = true; // E-9
 
   @override
   void initState() {
