@@ -28,7 +28,14 @@ import 'mode_panel.dart';
 
 const double _step = 165; // content distance between nodes
 const double _section = 300; // extra space for each chapter header
-const double _mapBottom = 1540; // screen y where content y = scroll
+// ===== E-10: DOCK SPACING =====
+// The owner found the dock cramped (15 px between PLAY and the nav keys, 38 px
+// between PLAY and each badge). Now: a taller dock, PLAY 70 px clear of the
+// daily / event badges on each side, ~50 px between the rows and to the dock rim.
+const double kDockTop = 1520;
+const Rect kPlayRect = Rect.fromLTWH(300, 1556, 480, 140);
+const double kNavY = 1802; // nav keys 240 × 112, centred at x 180 / 540 / 900
+const double _mapBottom = 1500; // E-10: the dock is taller (more room between its keys) // screen y where content y = scroll
 
 double nodeContentY(int i) => (i ~/ kLevelsPerChapter) * (kLevelsPerChapter * _step + _section) + _section + (i % kLevelsPerChapter) * _step;
 double headerContentY(int c) => c * (kLevelsPerChapter * _step + _section) + 110;
@@ -75,9 +82,9 @@ class HomeScene extends Screen {
     _buttons = [
       CandyButton(
           id: 'play',
-          rect: const Rect.fromLTWH(250, 1585, 580, 150),
+          rect: kPlayRect,
           label: 'PLAY  ${next + 1}',
-          fontSize: 78,
+          fontSize: 74,
           onTap: () => _start(next)),
       _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
       _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
@@ -101,7 +108,7 @@ class HomeScene extends Screen {
   CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go) =>
       CandyButton(
           id: id,
-          rect: Rect.fromCenter(center: Offset(cx, 1810), width: 250, height: 120),
+          rect: Rect.fromCenter(center: Offset(cx, kNavY), width: 240, height: 112),
           label: label,
           icon: icon,
           fontSize: 42,
@@ -485,7 +492,7 @@ class HomeScene extends Screen {
   void _bottomBar(Canvas canvas) {
     final v = game.visibleDesign;
     // the glass dock: PLAY is the one solid action, the rest are glass keys
-    final dock = Rect.fromLTRB(v.left + 24, 1564, v.right - 24, math.min(v.bottom - 16, 1904));
+    final dock = Rect.fromLTRB(v.left + 24, kDockTop, v.right - 24, math.min(v.bottom - 16, 1904));
     glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
       if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);

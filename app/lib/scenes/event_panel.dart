@@ -17,7 +17,7 @@ import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 
-const Offset kEventBadge = Offset(132, 1655);
+const Offset kEventBadge = Offset(150, 1626); // E-10: 70 px clear of PLAY
 const double kEventBadgeR = 80;
 const Rect _card = Rect.fromLTWH(90, 400, 900, 1090);
 

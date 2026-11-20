@@ -15,7 +15,7 @@ import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 
-const Offset kDailyBadge = Offset(948, 1655);
+const Offset kDailyBadge = Offset(930, 1626); // E-10: 70 px clear of PLAY
 const double kDailyBadgeR = 80;
 const Rect _card = Rect.fromLTWH(90, 400, 900, 1090);
 const _letters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];

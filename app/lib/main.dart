@@ -28,7 +28,16 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _claimBack();
   }
+
+  // ===== E-10: BACK STAYS IN THE GAME =====
+  // There is no Navigator here, so nothing would tell Android that the game
+  // handles Back itself. With predictive back (Android 13+, default when
+  // targeting 16) the system then closed the app from any screen. Claiming
+  // Back sends every press to [didPopRoute]; on Home (the root) the game
+  // returns false and Flutter pops the app as usual.
+  void _claimBack() => SystemNavigator.setFrameworkHandlesBack(true);
 
   @override
   void dispose() {
@@ -40,6 +49,7 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _claimBack(); // E-10: kept after the activity is recreated
       game.onAppShown();
     } else {
       game.onAppHidden();

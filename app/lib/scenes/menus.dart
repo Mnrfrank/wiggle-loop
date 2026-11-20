@@ -21,7 +21,7 @@ import 'menu_screen.dart';
 class GalleryScene extends MenuScreen {
   @override
   String get id => 'gallery';
-  GalleryScene() : super('Gallery', 'Every escape paints a piece  ·  swipe left for Zen');
+  GalleryScene() : super('Gallery', 'Every escape paints a piece of a painting');
 
   static const double _cw = 470, _ch = 560, _gap = 40;
   final Map<int, (TextPainter, TextPainter)> _labels = {};
@@ -87,8 +87,9 @@ class GalleryScene extends MenuScreen {
 
   @override
   void goBack() => game.showHome();
-  @override
-  void swipeLeft() => game.showZen();
+  // E-10: no swipe to Zen any more — a swipe in from the screen edge is the
+  // phone's own Back gesture, so it never worked reliably; the Zen key on the
+  // map is the way in
 }
 
 
