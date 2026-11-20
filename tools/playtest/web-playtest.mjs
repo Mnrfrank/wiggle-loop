@@ -58,22 +58,22 @@ s = await st(); check('settings stays put while changed', s.scene === 'settings'
 await tap(108, 156); s = await st(); check('settings back -> home', s.scene === 'home');
 
 // ---- skins ----
-await tap(900, 1810); s = await st(); check('skins opens', s.scene === 'skins');
+await tap(900, 1802); s = await st(); check('skins opens', s.scene === 'skins');
 await tap(785, 330 + 10 + 200); await wait(300); await shot('03-skins-locked-toast');
 await tap(275, 330 + 10 + 200);
 await tap(108, 156); s = await st(); check('skins back -> home', s.scene === 'home');
 
-// ---- gallery <-> zen, zen home button (the reported bug) ----
-await tap(180, 1810); s = await st(); check('gallery opens', s.scene === 'gallery');
-await swipe(900, 1000, 200, 1000); s = await st(); check('swipe left on gallery -> zen', s.scene === 'zen');
-await shot('04-zen');
-await tap(108, 156); s = await st(); check('ZEN HOME BUTTON -> home (bug fix)', s.scene === 'home', s.scene);
-await tap(540, 1810); s = await st(); check('zen nav from home', s.scene === 'zen');
-await swipe(200, 1000, 900, 1000); s = await st(); check('swipe right on zen -> gallery', s.scene === 'gallery');
+// ---- gallery, zen home button (the reported bug); E-10: no gallery <-> Zen swipes ----
+await tap(180, 1802); s = await st(); check('gallery opens', s.scene === 'gallery');
+await swipe(900, 1000, 200, 1000); s = await st(); check('a swipe on the gallery stays on the gallery (E-10)', s.scene === 'gallery', s.scene);
 await tap(108, 156); s = await st(); check('gallery back -> home', s.scene === 'home');
+await tap(540, 1802); s = await st(); check('zen nav from home', s.scene === 'zen');
+await shot('04-zen');
+await swipe(200, 1000, 900, 1000); s = await st(); check('a swipe right on zen stays on zen (E-10)', s.scene === 'zen', s.scene);
+await tap(108, 156); s = await st(); check('ZEN HOME BUTTON -> home (bug fix)', s.scene === 'home', s.scene);
 
 // ---- campaign: level 1 with real taps for 3 stars ----
-await tap(540, 1660); s = await st(); check('first PLAY asks for a pace (E-4)', s.scene === 'home' && s.modePicker === true);
+await tap(540, 1626); s = await st(); check('first PLAY asks for a pace (E-4)', s.scene === 'home' && s.modePicker === true);
 await wait(400); await shot('04b-pace-picker');
 await tap(540, 1029); s = await st(); check('Medium picked -> level 1 opens', s.scene === 'game' && s.level === 0 && s.mode === 'normal');
 let grid = await gridOf();
@@ -132,7 +132,7 @@ await tap(540, 1505); await wait(800); s = await st(); check('chapter celebratio
 
 // ---- daily ----
 await cmd('complete:12'); await cmd('home'); await wait(800);
-await tap(948, 1655); await wait(400); await shot('12-daily-card');
+await tap(930, 1626); await wait(400); await shot('12-daily-card');
 await tap(540, 1345); await wait(1000); s = await st(); check('daily opens from the card', s.scene === 'game' && s.daily != null, JSON.stringify(s.daily));
 grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('daily: real taps escape 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`); await wait(1500); await shot('13-daily-done');
@@ -142,7 +142,7 @@ await tap(920, 470); await wait(300);
 // ---- event: the calendar is pinned inside the Pumpkin Patch window (Oct 15 - Nov 15;
 // day 290 = 2026-10-18) so this check never depends on today's date
 await cmd('day:290'); await cmd('home'); await wait(800);
-await tap(132, 1655); await wait(400); await shot('15-event-card');
+await tap(150, 1626); await wait(400); await shot('15-event-card');
 await tap(540, 1345); await wait(1000); s = await st(); check('event level opens', s.scene === 'game', s.scene);
 grid = await gridOf(); await build(2, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('event level 1: real taps 2★', s.phase === 'escaped' && s.stars === 2, `${s.phase} ${s.stars}`); await wait(1200);
@@ -152,7 +152,7 @@ await shot('17-event-card-back'); await tap(920, 470); await wait(300);
 
 // ---- zen play with real taps ----
 // C-4 Zen page: Another (793,1455) draws a new random level, PLAY (410,1455) opens it
-await tap(540, 1810); await wait(600); await tap(793, 1455); await wait(400);
+await tap(540, 1802); await wait(600); await tap(793, 1455); await wait(400);
 s = await st(); check('zen: Another keeps the page', s.scene === 'zen');
 await tap(410, 1455); await wait(1000); s = await st();
 check('zen PLAY opens a zen level', s.scene === 'game' && s.zen === true, JSON.stringify([s.scene, s.zen]));

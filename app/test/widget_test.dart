@@ -447,8 +447,7 @@ void main() {
     }
   });
 
-  testWithGame<WiggleGame>('zen page: back always goes home (P-5); swipe right goes to the gallery', WiggleGame.new,
-      (game) async {
+  testWithGame<WiggleGame>('zen page: back always goes home (P-5)', WiggleGame.new, (game) async {
     await game.ready();
     game.showZen(); // from the map
     await game.ready();
@@ -457,19 +456,11 @@ void main() {
     zen.pointerUp(1, const Offset(100, 150), 0.05);
     await game.ready();
     expect(game.scene, isA<HomeScene>());
-    game.showGallery();
-    await game.ready();
-    (game.scene as GalleryScene).swipeLeft(); // gallery -> Zen
-    await game.ready();
-    expect(game.scene, isA<ZenScene>());
-    expect(game.scene!.onBack(), isTrue); // system back: home, even when opened from the gallery
-    await game.ready();
-    expect(game.scene, isA<HomeScene>());
     game.showZen();
     await game.ready();
-    (game.scene as ZenScene).swipeRight();
+    expect(game.scene!.onBack(), isTrue); // system back: home
     await game.ready();
-    expect(game.scene, isA<GalleryScene>());
+    expect(game.scene, isA<HomeScene>());
   });
 
   testWithGame<WiggleGame>('zen: the snake waits for the closed route and awards nothing', WiggleGame.new, (game) async {

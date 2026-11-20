@@ -1,6 +1,6 @@
 // ===== F-6 / C-3: CALM MENU SCREENS (shared frame) =====
 // Title bar with a back button, a vertically scrolling content area, taps vs
-// drags, and horizontal swipe detection (gallery <-> Zen). C-3: every menu
+// drags, and horizontal swipe detection (Zen: swipe for another level). C-3: every menu
 // sits on the CalmSky at the player's own hour of the journey (the sky they
 // left on the map), with glass keys in the title bar.
 import 'dart:math' as math;
@@ -30,7 +30,7 @@ abstract class MenuScreen extends Screen {
   TextPainter get _title => cachedText(title, Fonts.display(80, color: _night ? Palette.white : ink));
   TextPainter get _sub => cachedText(subtitle,
       Fonts.body(38, color: _night ? Palette.white.withValues(alpha: 0.8) : harmony.inkSoft),
-      maxWidth: 960);
+      maxWidth: 760); // E-10: kept clear of the back key (it ends at x 174, y 216)
 
   /// The player's hour of the journey (their place on the map).
   double get journey => (game.progress.nextLevel / 499).clamp(0.0, 1.0);
@@ -162,7 +162,7 @@ abstract class MenuScreen extends Screen {
     paintContent(canvas);
     canvas.restore();
     _title.paint(canvas, Offset(540 - _title.width / 2, 110));
-    _sub.paint(canvas, Offset(540 - _sub.width / 2, 215));
+    _sub.paint(canvas, Offset(540 - _sub.width / 2, 228));
     _back.render(canvas);
     _action?.render(canvas);
     paintOverlay(canvas);
