@@ -17,6 +17,7 @@ import '../board/snake.dart';
 import '../meta/zen.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
+import 'campaign_order.dart';
 import 'chapters.dart';
 import 'rng.dart';
 
@@ -548,19 +549,24 @@ double pictureScore(LevelDef def, Set<int> pic) {
 class LevelTable {
   LevelTable(this.paintings);
   final Paintings paintings;
-  final Map<int, LevelDef> _cache = {};
+  final Map<int, LevelDef> _cache = {}; // by design index
 
-  LevelDef level(int index) => _cache[index] ??= _generate(index);
+  /// E-11: the level at map slot [slot] (chapters run easy → hard): the
+  /// generated level kCampaignOrder[slot].
+  LevelDef level(int slot) => design(kCampaignOrder[slot]);
 
-  bool isCached(int index) => _cache.containsKey(index);
+  /// The generated level [d] in the web build's order (parity tests, effort table).
+  LevelDef design(int d) => _cache[d] ??= _generate(d);
+
+  bool isCached(int slot) => _cache.containsKey(kCampaignOrder[slot]);
 
   /// Stores a level generated elsewhere (a background isolate): the same pure
-  /// function of the index, so the result is identical.
-  void store(int index, LevelDef def) => _cache[index] ??= def;
+  /// function of the slot, so the result is identical.
+  void store(int slot, LevelDef def) => _cache[kCampaignOrder[slot]] ??= def;
 
-  /// Generates campaign level [index] from [paintings] alone (no table state),
-  /// so it can run on a background isolate.
-  static LevelDef generateIn(Paintings paintings, int index) => LevelTable(paintings)._generate(index);
+  /// Generates the level at map slot [slot] from [paintings] alone (no table
+  /// state), so it can run on a background isolate.
+  static LevelDef generateIn(Paintings paintings, int slot) => LevelTable(paintings)._generate(kCampaignOrder[slot]);
 
   LevelDef _generate(int index) {
     final chapter = index ~/ kLevelsPerChapter, li = index % kLevelsPerChapter;
@@ -666,14 +672,20 @@ class LevelTable {
   // untouched. Every twin is gated by starFair (real 0/1/2/3-star routes the
   // snake escapes); a slot with no twin plays the original. 3x3 can't hold
   // two star detours, so it is never used. Hashes pinned (test/little_test.dart).
+  // E-11: a twin belongs to its generated level (keyed by design index) and
+  // moves with it when the chapter is re-ordered.
   final Map<int, LevelDef?> _small = {};
 
-  /// The little-board twin of campaign level [i] (null: none, play the original).
-  LevelDef? small(int i) => _small.putIfAbsent(i, () => generateSmall(i));
-  bool isSmallCached(int i) => _small.containsKey(i);
-  void storeSmall(int i, LevelDef? def) => _small.putIfAbsent(i, () => def);
+  /// The little-board twin of the level at map slot [slot] (null: none, play the original).
+  LevelDef? small(int slot) => _small.putIfAbsent(kCampaignOrder[slot], () => generateSmallDesign(kCampaignOrder[slot]));
+  bool isSmallCached(int slot) => _small.containsKey(kCampaignOrder[slot]);
+  void storeSmall(int slot, LevelDef? def) => _small.putIfAbsent(kCampaignOrder[slot], () => def);
 
-  static LevelDef? generateSmall(int i) {
+  /// The twin of the level at map slot [slot], made from scratch (background isolates).
+  static LevelDef? generateSmall(int slot) => generateSmallDesign(kCampaignOrder[slot]);
+
+  /// The twin of generated level [i] (design index; pinned by test/little_test.dart).
+  static LevelDef? generateSmallDesign(int i) {
     final chapter = i ~/ kLevelsPerChapter, li = i % kLevelsPerChapter;
     if (i < 0 || i >= kLevelCount || li == kLevelsPerChapter - 1) return null; // finales stay as made
     for (final g in const [4, 5]) {

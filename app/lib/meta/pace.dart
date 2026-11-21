@@ -3,9 +3,12 @@
 // the difficulty is shaped by the snake's PACE instead, the way puzzle games
 // shape a level map:
 //
-//  * A designed curve per chapter (kPaceShape): a gentle opening, a gradual
-//    climb, three Hard spikes (levels 11, 17, 23) each followed by a breather,
-//    then the boss finale. Measured time pressure (taps × 0.65 s ÷ (travel +
+//  * E-11 (the owner: easy → medium → hard): each chapter's levels are
+//    ORDERED by difficulty (lib/levels/campaign_order.dart) and the curve
+//    (kPaceShape) climbs steadily — Easy for slots 1-9, Medium 10-19, Hard
+//    20-24, then the boss finale; a backward pass slows an earlier level so
+//    the pressure never dips from one level to the next. (D-1's curve had
+//    Hard spikes at 11 / 17 / 23 with breathers.) Measured time pressure (taps × 0.65 s ÷ (travel +
 //    grace), the V2-6 model) varied randomly inside a chapter — some opened
 //    with their hardest level. Each level now runs at the speed that puts it
 //    on the curve: in Normal the snake is only ever SLOWED (never faster than
@@ -23,6 +26,7 @@
 // Pure (no Flame), tested in test/pace_test.dart.
 import 'dart:math' as math;
 
+import '../levels/campaign_order.dart';
 import '../levels/chapters.dart' show kLevelCount, kLevelsPerChapter;
 import '../levels/pace_table.dart';
 
@@ -46,14 +50,19 @@ enum Tier {
 }
 
 /// The chapter curve: target pressure per level position, × the chapter's
-/// median. Hard spikes at 11, 17, 23 (index 10, 16, 22), each followed by a breather.
+/// median. E-11: a steady climb — Easy 0.70→0.86, Medium 0.88→1.04, Hard 1.08→1.20.
 const List<double> kPaceShape = [
-  0.70, 0.75, 0.80, 0.78, 0.85, //
-  0.90, 0.95, 0.85, 0.98, 1.02, //
-  1.12, 0.86, 0.95, 1.00, 1.05, //
-  1.10, 1.16, 0.88, 1.00, 1.05, //
-  1.08, 1.14, 1.20, 0.90, 1.00, // the last is the boss finale (kept as made)
+  0.70, 0.72, 0.74, 0.76, 0.78, 0.80, 0.82, 0.84, 0.86, // Easy (slots 1-9)
+  0.88, 0.90, 0.92, 0.93, 0.95, 0.97, 0.99, 1.00, 1.02, 1.04, // Medium (10-19)
+  1.08, 1.11, 1.14, 1.17, 1.20, // Hard (20-24)
+  1.00, // the boss finale (kept as made)
 ];
+
+/// E-11: tiers by place in the chapter (the levels are ordered by difficulty).
+const int kEasySlots = 9, kHardFrom = 19;
+
+/// The 3-star effort (taps, travel at the chapter speed) of the level at map slot [i].
+(int, double) effortAt(int i) => kLevelEffort[kCampaignOrder[i]];
 
 const double kMinPace = 0.72, kHardPace = 1.12, kEasyPace = 0.82;
 
@@ -72,17 +81,34 @@ class Pace {
 
   static double _medianOf(int c) {
     final p = [
-      for (var k = 0; k < kLevelsPerChapter; k++) pressure(kLevelEffort[c * kLevelsPerChapter + k].$1, kLevelEffort[c * kLevelsPerChapter + k].$2),
+      for (var k = 0; k < kLevelsPerChapter; k++) pressure(effortAt(c * kLevelsPerChapter + k).$1, effortAt(c * kLevelsPerChapter + k).$2),
     ]..sort();
     return (p[p.length ~/ 2] + p[(p.length - 1) ~/ 2]) / 2;
   }
 
-  static final List<double> _curve = [for (var i = 0; i < kLevelCount; i++) _curveScale(i)];
+  static final List<double> _curve = _makeCurve();
+
+  static List<double> _makeCurve() {
+    final c = [for (var i = 0; i < kLevelCount; i++) _curveScale(i)];
+    // E-11: never a dip — walking back from the chapter's last Hard level, an
+    // earlier level is slowed (never sped up) to at most the next one's pressure
+    for (var ch = 0; ch < kLevelCount ~/ kLevelsPerChapter; ch++) {
+      final first = ch * kLevelsPerChapter;
+      for (var i = first + kLevelsPerChapter - 3; i >= first; i--) {
+        final (taps, travel) = effortAt(i);
+        final next = pressure(effortAt(i + 1).$1, effortAt(i + 1).$2, c[i + 1]);
+        if (pressure(taps, travel, c[i]) <= next) continue;
+        final need = taps * 0.65 / next - 1.5;
+        c[i] = need <= 0 ? kMinPace : math.min(c[i], (travel / need).clamp(kMinPace, 1.0));
+      }
+    }
+    return c;
+  }
 
   static double _curveScale(int i) {
     final k = i % kLevelsPerChapter;
     if (k == kLevelsPerChapter - 1) return 1; // the boss finale stays as made
-    final (taps, travel) = kLevelEffort[i];
+    final (taps, travel) = effortAt(i);
     // never calmer than kFloorPressure: the first chapters are gentle already, an
     // even slower snake would only drag
     final target = math.max(kFloorPressure, _median[i ~/ kLevelsPerChapter] * kPaceShape[k]);
@@ -95,24 +121,21 @@ class Pace {
   static double curve(int i) => _curve[i];
 
   /// Pressure of campaign level [i] at its designed pace.
-  static double designed(int i) => pressure(kLevelEffort[i].$1, kLevelEffort[i].$2, _curve[i]);
+  static double designed(int i) => pressure(effortAt(i).$1, effortAt(i).$2, _curve[i]);
 
-  static final List<Tier> _tiers = [for (var c = 0; c < kLevelCount ~/ kLevelsPerChapter; c++) ..._chapterTiers(c)];
-
-  static List<Tier> _chapterTiers(int c) {
-    final first = c * kLevelsPerChapter;
-    final order = [for (var k = 0; k < kLevelsPerChapter - 1; k++) k]
-      ..sort((a, b) => designed(first + a).compareTo(designed(first + b)));
-    final tiers = List<Tier>.filled(kLevelsPerChapter, Tier.medium);
-    for (var r = 0; r < order.length; r++) {
-      tiers[order[r]] = r < 9 ? Tier.easy : r >= order.length - 5 ? Tier.hard : Tier.medium;
-    }
-    tiers[kLevelsPerChapter - 1] = Tier.boss;
-    return tiers;
+  /// How hard campaign level [i] plays: E-11, by its place in the chapter
+  /// (Easy 1-9, Medium 10-19, Hard 20-24, Boss 25) — the chapter is ordered
+  /// by difficulty and its pace climbs, so place and pressure agree.
+  static Tier tier(int i) {
+    final k = i % kLevelsPerChapter;
+    return k == kLevelsPerChapter - 1
+        ? Tier.boss
+        : k < kEasySlots
+            ? Tier.easy
+            : k >= kHardFrom
+                ? Tier.hard
+                : Tier.medium;
   }
-
-  /// How hard campaign level [i] plays at its designed pace, ranked in its chapter.
-  static Tier tier(int i) => _tiers[i];
 
   // ===== E-3: LITTLE BOARDS =====
   /// Whether campaign level [i] plays as its little-board twin in [mode]:

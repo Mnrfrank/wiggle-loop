@@ -11,6 +11,7 @@ import 'package:wiggle_loop/board/board_state.dart';
 import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
+import 'package:wiggle_loop/levels/campaign_order.dart';
 import 'package:wiggle_loop/levels/generator.dart';
 import 'package:wiggle_loop/meta/medals.dart';
 import 'package:wiggle_loop/meta/pace.dart';
@@ -70,7 +71,8 @@ void main() {
     final f = File('test/fixtures/little_hashes.json');
     final hashes = {
       for (var i = 0; i < kLevelCount; i++)
-        if (table.small(i) != null) '$i': fnv1a(table.small(i)!.canonical())
+        // E-11: a twin belongs to its generated level: pinned by design index
+        if (table.small(kCampaignSlot[i]) != null) '$i': fnv1a(table.small(kCampaignSlot[i])!.canonical())
     };
     if (Platform.environment['WIGGLE_PIN_LITTLE'] == '1') f.writeAsStringSync(const JsonEncoder.withIndent(' ').convert(hashes));
     expect(jsonDecode(f.readAsStringSync()), hashes);
