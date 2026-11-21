@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/game/fixed_clock.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
+import 'package:wiggle_loop/levels/campaign_order.dart';
 import 'package:wiggle_loop/levels/generator.dart';
 import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/routes.dart';
@@ -45,7 +46,7 @@ void main() {
     expect(q.haptics, isFalse);
     expect(q.track, 2);
     expect(q.coached, isTrue);
-    final bad = Progress.fromJson({'best': {'x': 'y', '7': 99, '-3': 1}, 'unlocked': 'lots', 'track': 99});
+    final bad = Progress.fromJson({'order': Progress.kOrderVersion, 'best': {'x': 'y', '7': 99, '-3': 1}, 'unlocked': 'lots', 'track': 99});
     expect(bad.best, {7: 3});
     expect(bad.unlocked, 1);
     expect(bad.track, kTrackCount - 1);
@@ -550,7 +551,7 @@ void main() {
 
   testWithGame<WiggleGame>('hint fixes the next wrong route tile; STEP BACK: free, then a hint, then a video', WiggleGame.new, (game) async {
     await game.ready();
-    game.startGame(1);
+    game.startGame(kCampaignSlot[1]); // E-11: the same puzzle as before, wherever the easy → hard order put it
     await game.ready();
     final scene = game.scene as GameScene;
     final hintsBefore = game.progress.hints;
