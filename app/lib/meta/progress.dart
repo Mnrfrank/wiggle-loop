@@ -7,6 +7,7 @@ import 'dart:math' as math;
 
 import 'sky_mode.dart';
 import 'zen.dart' show kZenPool;
+import '../levels/campaign_order.dart';
 import '../levels/chapters.dart';
 import 'board_theme.dart';
 import 'daily.dart';
@@ -77,8 +78,12 @@ class Progress {
 
   static const String saveKey = 'wiggle2.progress.v1';
 
+  /// E-11: the campaign order the records are kept in (absent = before E-11).
+  static const int kOrderVersion = 2;
+
   Map<String, Object> toJson() => {
         'v': 1,
+        'order': kOrderVersion, // E-11: records are kept by map slot of the easy → hard order
         'best': {for (final e in best.entries) '${e.key}': e.value},
         'unlocked': unlocked,
         'skin': skin,
@@ -178,7 +183,35 @@ class Progress {
     } catch (_) {
       // keep whatever parsed so far
     }
+    if (j['order'] != kOrderVersion) p._toEasyToHardOrder();
     return p;
+  }
+
+  // ===== E-11: EASY → MEDIUM → HARD (save migration) =====
+  /// Saves before E-11 kept every record by the generated level's index; the
+  /// chapters now show their levels easy → hard, so each record moves with
+  /// its level to its new slot (stars, best time, medal, Zen played). Every
+  /// slot holding a level already cleared stays open; a level not yet cleared
+  /// that moved below them is simply next to play.
+  void _toEasyToHardOrder() {
+    Map<int, int> moved(Map<int, int> m) => {for (final e in m.entries) kCampaignSlot[e.key]: e.value};
+    final b = moved(best), t = moved(bestMs), md = moved(medal);
+    best
+      ..clear()
+      ..addAll(b);
+    bestMs
+      ..clear()
+      ..addAll(t);
+    medal
+      ..clear()
+      ..addAll(md);
+    final z = {for (final i in zenPlayed) i < kLevelCount ? kCampaignSlot[i] : i};
+    zenPlayed
+      ..clear()
+      ..addAll(z);
+    for (final i in best.keys) {
+      unlocked = math.max(unlocked, math.min(kLevelCount, i + 1));
+    }
   }
 
   void copyFrom(Progress o) {

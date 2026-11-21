@@ -13,6 +13,7 @@ import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
 import 'package:wiggle_loop/levels/generator.dart';
+import 'package:wiggle_loop/meta/pace.dart' show GameMode, Pace;
 
 (RunPhase, int) runToEnd(BoardState b) {
   final run = SnakeRun(b);
@@ -104,7 +105,9 @@ void main() {
   test('emulator play-test plan for level 1 is current and escapes with 3 stars', () {
     final table = LevelTable(LevelTable.parsePaintings(
         jsonDecode(File('assets/levels/paintings.json').readAsStringSync()) as Map<String, dynamic>));
-    final b = BoardState(table.level(0));
+    // E-11: the play-test picks Medium; level 1 is an Easy slot, so Medium
+    // plays its little-board twin when it has one
+    final b = BoardState(Pace.little(GameMode.normal, 0) && table.small(0) != null ? table.small(0)! : table.level(0));
     final steps = tapPlan(b, 3);
     final plan = {'grid': b.grid, 'steps': steps};
     final f = File('test/fixtures/playtest_level1.json');

@@ -33,7 +33,7 @@ void main() {
     // their own Dart hashes (regenerate: WIGGLE_PIN_CH1=1 flutter test this file)
     final pinFile = File('test/fixtures/level_hashes_ch1_v2.json');
     if (Platform.environment['WIGGLE_PIN_CH1'] == '1') {
-      pinFile.writeAsStringSync(jsonEncode([for (var i = 0; i < kLevelsPerChapter; i++) fnv1a(table.level(i).canonical())]));
+      pinFile.writeAsStringSync(jsonEncode([for (var i = 0; i < kLevelsPerChapter; i++) fnv1a(table.design(i).canonical())]));
     }
     final ch1 = (jsonDecode(pinFile.readAsStringSync()) as List).cast<String>();
     want.setRange(0, kLevelsPerChapter, ch1);
@@ -41,7 +41,7 @@ void main() {
     final refLines = ref.existsSync() ? ref.readAsLinesSync() : const <String>[];
     final bad = <int>[];
     for (var i = 0; i < kLevelCount; i++) {
-      final c = table.level(i).canonical();
+      final c = table.design(i).canonical(); // E-11: the web build's order (the map shows them easy → hard)
       if (fnv1a(c) != want[i]) {
         bad.add(i);
         if (bad.length == 1 && refLines.length > i) {

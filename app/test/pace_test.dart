@@ -26,7 +26,7 @@ void main() {
     final rows = [
       for (var i = 0; i < kLevelCount; i++)
         () {
-          final m = medalTimes(table.level(i));
+          final m = medalTimes(table.design(i)); // E-11: pinned in the generated order
           return (m.taps, double.parse(m.travel.toStringAsFixed(3)));
         }(),
     ];
@@ -47,26 +47,27 @@ void main() {
     expect(kLevelEffort, rows);
   });
 
-  test('every chapter opens gently, climbs, spikes three times with breathers; Normal never speeds up', () {
+  test('E-11: every chapter climbs easy → medium → hard, then the boss; Normal never speeds up', () {
     for (var c = 0; c < 20; c++) {
       final first = c * kLevelsPerChapter;
       double p(int k) => Pace.designed(first + k);
-      final med = ([for (var k = 0; k < 25; k++) pressure(kLevelEffort[first + k].$1, kLevelEffort[first + k].$2)]..sort())[12];
+      final med = ([for (var k = 0; k < 25; k++) pressure(effortAt(first + k).$1, effortAt(first + k).$2)]..sort())[12];
       final opening = [for (var k = 0; k < 5; k++) p(k)].reduce((a, b) => a + b) / 5;
       expect(opening, lessThanOrEqualTo(math.max(med * 0.9, kFloorPressure * 1.25)), reason: 'chapter ${c + 1} opens gently');
       for (var k = 0; k < 24; k++) {
         expect(p(k) >= kFloorPressure - 1e-9 || Pace.curve(first + k) == 1, isTrue, reason: 'never slowed below the floor');
       }
-      for (final spike in const [10, 16, 22]) {
-        // a breather after each spike — unless the snake is already as calm as it may go
-        final b = first + spike + 1;
-        expect(p(spike + 1) <= math.max(med * 0.9, kFloorPressure) + 1e-9 || Pace.curve(b) == kMinPace, isTrue,
-            reason: 'breather after spike ${spike + 1}, chapter ${c + 1}');
+      for (var k = 0; k + 1 < 24; k++) {
+        // never a dip: each level is at least as pressing as the one before
+        // (unless the earlier one is already as calm as the pace may make it)
+        expect(p(k + 1) >= p(k) - 1e-9 || Pace.curve(first + k) == kMinPace, isTrue,
+            reason: 'chapter ${c + 1}: level ${k + 2} ${p(k + 1).toStringAsFixed(3)} after ${p(k).toStringAsFixed(3)}');
       }
       final tiers = [for (var k = 0; k < 25; k++) Pace.tier(first + k)];
-      expect(tiers.where((t) => t == Tier.easy).length, 9, reason: 'chapter ${c + 1}');
-      expect(tiers.where((t) => t == Tier.hard).length, 5);
-      expect(tiers.last, Tier.boss);
+      expect(tiers, [...List.filled(9, Tier.easy), ...List.filled(10, Tier.medium), ...List.filled(5, Tier.hard), Tier.boss],
+          reason: 'chapter ${c + 1}: Easy, then Medium, then Hard, then the boss');
+      double mean(int a, int b) => [for (var k = a; k < b; k++) p(k)].reduce((x, y) => x + y) / (b - a);
+      expect(mean(0, 9) < mean(9, 19) && mean(9, 19) < mean(19, 24), isTrue, reason: 'chapter ${c + 1}: tiers climb');
       for (var k = 0; k < 25; k++) {
         expect(Pace.curve(first + k), inInclusiveRange(kMinPace, 1.0));
       }

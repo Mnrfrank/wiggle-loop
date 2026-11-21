@@ -11,6 +11,7 @@ import 'package:wiggle_loop/board/board_state.dart';
 import 'package:wiggle_loop/board/routes.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
+import 'package:wiggle_loop/levels/campaign_order.dart';
 import 'package:wiggle_loop/levels/generator.dart';
 import 'package:wiggle_loop/meta/zen.dart';
 
@@ -76,7 +77,7 @@ void main() {
     for (var n = 0; n < 30; n++) {
       expect(pickZen(r, played: played, not: kZenPool - 1), isNot(kZenPool - 1));
     }
-    expect(table.zenPool(3).index, 3);
+    expect(table.zenPool(3).index, kCampaignOrder[3]); // E-11: the campaign's slot 3 (easy → hard order)
     expect(table.zenPool(kLevelCount + 7).index, zenIndex(7));
   });
 }

@@ -1046,7 +1046,7 @@ class _Hud extends Component {
                 ? (scene.index >= kLevelCount ? 'Zen level ${scene.index - kLevelCount + 1}' : 'Zen · level ${scene.index + 1}')
                 : finale
                     ? 'Chapter ${l.chapter} · Finale'
-                    : 'Chapter ${l.chapter} · Level ${l.level}',
+                    : 'Chapter ${l.chapter} · Level ${scene.index % kLevelsPerChapter + 1}', // E-11: the map slot, not the generated order
         Fonts.display(52, color: Glass.text));
     _sub = textPainter(
         ds != null

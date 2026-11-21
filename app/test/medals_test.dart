@@ -102,7 +102,7 @@ void main() {
     expect(p.medalCount, (1, 0, 0));
     final back = Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
     expect((back.bestMs[4], back.medal[4]), (18000, 3));
-    expect(Progress.fromJson({'medal': {'4': 99, 'x': 1}}).medal, {4: 3});
+    expect(Progress.fromJson({'order': Progress.kOrderVersion, 'medal': {'4': 99, 'x': 1}}).medal, {4: 3});
   });
 
   test('time format', () {
