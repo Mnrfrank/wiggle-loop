@@ -9,7 +9,6 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/board/board_state.dart';
-import 'package:wiggle_loop/board/edges.dart';
 import 'package:wiggle_loop/board/snake.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
 import 'package:wiggle_loop/levels/generator.dart';
