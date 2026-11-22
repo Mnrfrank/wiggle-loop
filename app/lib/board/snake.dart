@@ -172,6 +172,33 @@ class SnakeRun {
   /// E-12: the Zen snake is waiting at a dead edge (no countdown: it never fails).
   bool get zenWaiting => zen && bumped && phase == RunPhase.run;
 
+  /// E-12 (Zen hint off the 3-star route): a free tile beside the head and
+  /// the turns that make the snake's way on from there lead out (the side it
+  /// is heading for first); null when no single turn does.
+  (Tile, int)? zenWayOn() {
+    if (!zen || phase != RunPhase.run || segs.isEmpty) return null;
+    final last = segs.last;
+    if (last.exit < 0) return null;
+    final sides = [last.exit, for (var d = 0; d < 4; d++) if (d != last.exit) d];
+    for (final d in sides) {
+      if (last.t.edges[d] == 0 || d == last.entry) continue;
+      final nx = last.t.x + Dir.dx[d], ny = last.t.y + Dir.dy[d];
+      if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) continue;
+      final nb = board.at(nx, ny);
+      if (!nb.canRotate || board.occupied.contains(nb)) continue;
+      final was = nb.turns;
+      for (final k in const [0, 1, -1, 2]) {
+        nb.turns = was + k;
+        board.recompute(0);
+        final ok = nb.edges[Dir.opposite(d)] == 1 && _searchExit(only: d);
+        nb.turns = was;
+        board.recompute(0);
+        if (ok) return k == 0 ? null : (nb, k);
+      }
+    }
+    return null;
+  }
+
   /// E-12: whether the player can still lead the Zen snake out from here.
   bool get zenCanBeLedOut => phase != RunPhase.run || segs.isEmpty || _zenCanReachExit();
 

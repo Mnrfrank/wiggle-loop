@@ -1,7 +1,7 @@
 // ===== F-3/F-6: GAME SCENE — live play, Zen, pause, banners, juice =====
 // All-Live campaign: the snake leaves its den on the first connection and runs
-// at the chapter speed while you build ahead of it. Zen replays (no stars, no
-// unlocks) wait for the closed route. Raw pointer events carry hardware
+// at the chapter speed while you build ahead of it. Zen (no stars, no unlocks)
+// follows you the same way but never fails (E-12). Raw pointer events carry hardware
 // timestamps (see [PressResolver]); HUD buttons fire on release.
 import 'dart:math' as math;
 import 'dart:ui';
@@ -466,7 +466,7 @@ class GameScene extends Screen {
         case 'pause':
           b.visible = !f && live;
         case 'hint':
-          b.visible = !f && (zen ? p == RunPhase.build && !board.solved : live);
+          b.visible = !f && (zen ? (p == RunPhase.build && !board.solved) || p == RunPhase.run : live);
         case 'slowmo':
           b.visible = !f && !zen && p == RunPhase.run && !slowmoUsed;
         case 'home':
@@ -686,6 +686,21 @@ class GameScene extends Screen {
   /// behind it), and from the head onward — along the long way when the snake
   /// is on a star detour the shortcut route doesn't cover.
   (Tile, int, bool)? _fixNext() {
+    // E-12: a Zen snake off the 3-star route is shown its own way on
+    if (zen && run.phase == RunPhase.run) {
+      final h = run.segs.last.t;
+      final onRoute = level.meta!.path.any((c) => c.x == h.x && c.y == h.y);
+      final way = onRoute ? null : run.zenWayOn();
+      if (way != null) {
+        final (t, k) = way;
+        final (r, fresh) = board.rotate(t, k, view.nowMs, view.renderTurns(t));
+        if (r == RotateResult.rotated) {
+          view.ripple(t);
+          if (fresh.isNotEmpty) view.onFreshJoints(fresh);
+          return (t, k, fresh.isNotEmpty);
+        }
+      }
+    }
     final lazy = _lazyRoute();
     final walk = [for (final c in level.meta!.path) (c.x, c.y)];
     Iterable<(int, int)> order = lazy;
@@ -932,7 +947,9 @@ class GameScene extends Screen {
 
   void _rotate(Tile t, int turns) {
     if (paused || run.phase == RunPhase.escaped || run.phase == RunPhase.failed) return;
-    if (zen && (board.solved || run.phase != RunPhase.build)) return; // zen: the closed route rests
+    // E-12: Zen turns like the campaign (the old Zen locked the board once its
+    // snake set off — the owner's report: it froze and nothing would turn);
+    // tiles under the body still can't turn (the occupied lock in rotate)
     final before = board.connected.length, solvedBefore = board.solved;
     final (r, fresh) = board.rotate(t, turns, view.nowMs, view.renderTurns(t));
     if (r != RotateResult.rotated) {
@@ -1065,7 +1082,7 @@ class _Hud extends Component {
     _timeLine = null;
     _rivalLine = null;
     final hints = scene.zen
-        ? const ['Close the whole route —', 'then the snake strolls out. No rush.']
+        ? const ['Turn the tiles — the snake follows your track.', 'It never fails: at a dead end it waits for you.']
         : ds != null
             // daily: one puzzle for everyone today; the chapter's twist, named for today
             ? ['Today\'s puzzle — the same for every player', ...l.hints.take(1).map((h) => h.replaceFirst('New: ', 'Today: '))]
