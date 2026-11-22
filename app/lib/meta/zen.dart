@@ -3,7 +3,7 @@
 // of 1000 — the 500 campaign levels plus 500 Zen-only levels made here from
 // their own seed space (Zen level k follows chapter k ~/ 25's rules, so every
 // idea of the ladder shows up; identical on every device, battery-tested).
-// The snake waits for the closed route; no stars, no timer, no unlocks.
+// The snake follows the player's track and never fails (E-12); no stars, no timer, no unlocks.
 import 'dart:math' as math;
 
 import '../levels/chapters.dart' show kChapters, kLevelCount, kLevelsPerChapter;
