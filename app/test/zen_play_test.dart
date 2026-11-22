@@ -2,7 +2,6 @@
 // The old Zen locked the board once its snake set off (it only set off on a
 // closed route then). Now the Zen snake follows the player, so every free tile
 // must turn while it runs or waits; tiles under its body still can't.
-import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
