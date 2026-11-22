@@ -175,7 +175,6 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       case Bumped():
       case Rested():
       case Entered():
-      case ZenBlocked():
     }
   }
 
@@ -734,7 +733,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   double _head() {
     final r = run!;
     var d = r.renderDist(_alphaMs);
-    if (r.bumped && r.phase == RunPhase.run) d += math.max(0, math.sin(nowMs * 0.015)) * 0.05; // bump nudge
+    if (r.bumped && !r.zen && r.phase == RunPhase.run) d += math.max(0, math.sin(nowMs * 0.015)) * 0.05; // bump nudge (E-12: never in Zen)
     return d;
   }
 
@@ -860,7 +859,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
     canvas.drawCircle(hp.translate(0, hr * 0.25), hr, game.sprites != null ? shadeSoft : shade);
     // E-8: the studio head (tinted) with its own glossy eyes
-    SnakeArt.head(canvas, game, hp, hr, math.atan2(u.dy, u.dx), headCol, scared: r.bumped || r.phase == RunPhase.failed);
+    SnakeArt.head(canvas, game, hp, hr, math.atan2(u.dy, u.dx), headCol, scared: (r.bumped && !r.zen) || r.phase == RunPhase.failed);
     // F-12: a held bubble shields the head; an hourglass rides above it while slow
     if (r.shield) {
       final br = hr * (1.9 + math.sin(nowMs / 160) * 0.06);
@@ -974,8 +973,17 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final r = run;
     if (r == null || r.phase != RunPhase.run || !(r.bumped || r.resting)) return;
     final hp = _pt(_head(), T);
-    final frac = r.bumped ? math.max(0.0, 1 - r.bumpElapsed / r.graceMs) : math.max(0.0, 1 - r.restElapsed / kRestMs);
     final rect = Rect.fromCircle(center: hp, radius: T * 0.33);
+    if (r.zenWaiting) {
+      // E-12: no countdown in Zen — a slow, calm breathing ring (shape, not hue)
+      final k = 0.5 + 0.5 * math.sin(nowMs * 0.004);
+      canvas.drawCircle(hp, T * (0.3 + 0.04 * k), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = T * 0.04
+        ..color = Palette.white.withValues(alpha: 0.35 + 0.35 * k));
+      return;
+    }
+    final frac = r.bumped ? math.max(0.0, 1 - r.bumpElapsed / r.graceMs) : math.max(0.0, 1 - r.restElapsed / kRestMs);
     final st = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;

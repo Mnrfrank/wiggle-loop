@@ -229,7 +229,7 @@ class GameLoop {
       check('step back: the trapped snake goes on', g.run.phase == RunPhase.run, 'phase=${g.run.phase.name}');
       await wait(1500);
     }
-    // D-2: Zen plays a random level from the pool of 1000 (the snake waits for the closed route)
+    // D-2: Zen plays a random level from the pool of 1000 (E-12: the snake follows the route, never fails)
     final zen = game.nextZen();
     game.startGame(zen, zen: true);
     await until(() => game.gameScene?.isLoaded ?? false, maxMs: 15000);

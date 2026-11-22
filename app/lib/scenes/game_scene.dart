@@ -508,9 +508,14 @@ class GameScene extends Screen {
           game.haptic(HapticFeedback.selectionClick);
           game.audio.note(n);
         case Bumped():
-          game.haptic(HapticFeedback.heavyImpact);
-          game.audio.bump();
-          _shake(10, 160);
+          if (zen) {
+            // E-12: the Zen snake just waits for you — a soft tick, no jolt
+            game.haptic(HapticFeedback.selectionClick);
+          } else {
+            game.haptic(HapticFeedback.heavyImpact);
+            game.audio.bump();
+            _shake(10, 160);
+          }
         case Failed():
           game.haptic(HapticFeedback.heavyImpact);
           game.audio.fail();
@@ -544,9 +549,8 @@ class GameScene extends Screen {
           game.audio.key();
         case Entered(:final t):
           _closeCall(t);
-        case ZenBlocked():
-          _toast('Closed — but a one-way or a locked gate blocks the snake');
         case SteppedBack():
+          if (zen) _toast('The snake backs up — turn a tile to show it another way');
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.play('sfx_unlink'); // the route slides back
       }
@@ -1054,7 +1058,7 @@ class _Hud extends Component {
             : ev != null
                 ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
                 : scene.zen
-                ? '${l.grid}×${l.grid}  ·  the snake waits for the whole route'
+                ? '${l.grid}×${l.grid}  ·  the snake follows you, no rush'
                 : '${scene.tier!.label}${scene.little ? ' · little board' : ''}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
         Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;

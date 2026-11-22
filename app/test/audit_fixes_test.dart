@@ -163,12 +163,12 @@ void main() {
     expect(behind.turns, was + 1, reason: 'the hint left the passed tile alone');
   });
 
-  // 1.5 — Zen tests the closed route before the snake sets off
-  test('Zen: a closed route the snake can really escape lets it go (the trial run agrees)', () {
+  // 1.5 — (E-12: the Zen snake now follows the route and never fails; a
+  // closed route still always leads it out)
+  test('Zen: a closed route leads the snake out', () {
     for (final i in [5, 120, 260, 470]) {
       final b = BoardState(table.level(i))..applySolution();
       final r = SnakeRun(b, zen: true);
-      expect(r.zenWouldEscape(), isTrue, reason: 'level ${i + 1}');
       runUntil(r, () => r.phase == RunPhase.escaped || r.phase == RunPhase.failed);
       expect(r.phase, RunPhase.escaped);
     }

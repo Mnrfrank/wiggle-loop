@@ -70,10 +70,6 @@ class Escaped extends RunEvent {}
 
 class Failed extends RunEvent {}
 
-/// E-9 (Zen): the route is closed, but a one-way track or a gate before its
-/// key would trap the snake on it — it waits instead of setting off.
-class ZenBlocked extends RunEvent {}
-
 /// E-7: the snake stepped back from a dead end.
 class SteppedBack extends RunEvent {
   SteppedBack(this.tiles);
@@ -111,45 +107,21 @@ const int kStepBackTiles = 2;
 class SnakeRun {
   /// [pace] (D-1): × the chapter speed — the level's place on its chapter
   /// curve, the game mode and the adaptive help (1 = the speed as made).
-  SnakeRun(this.board, {this.zen = false, double pace = 1, this.probe = false})
-      : tilesPerSec = zen ? 3.0 : pace / board.level.speed;
-
-  /// E-9: a trial run on a copy of the board (never checks itself again).
-  final bool probe;
-  int _checkedRev = -1;
-  bool _zenSafe = false;
-
-  /// E-9 (Zen): would the snake escape on the board as it is now? A closed
-  /// route can still pass a one-way track backwards or a gate before its key;
-  /// the plain 'solved' check doesn't know those rules (it must match the web
-  /// build), so the Zen snake test-runs a copy before it sets off.
-  bool zenWouldEscape() {
-    if (probe) return true;
-    if (_checkedRev == board.revision) return _zenSafe;
-    _checkedRev = board.revision;
-    final copy = BoardState(board.level, classicEnds: board.classicEnds);
-    for (var y = 0; y < board.grid; y++) {
-      for (var x = 0; x < board.grid; x++) {
-        copy.tiles[y][x].turns = board.tiles[y][x].turns;
-      }
-    }
-    copy.recompute(0);
-    final r = SnakeRun(copy, zen: true, probe: true);
-    for (var n = 0; n < 120 * 600 && r.phase != RunPhase.escaped && r.phase != RunPhase.failed; n++) {
-      r.step(1000 / 120);
-      if (r.resting) r.resting = false;
-    }
-    _zenSafe = r.phase == RunPhase.escaped;
-    if (!_zenSafe) events.add(ZenBlocked());
-    return _zenSafe;
-  }
+  SnakeRun(this.board, {this.zen = false, double pace = 1})
+      : tilesPerSec = pace / board.level.speed;
 
   final BoardState board;
 
-  /// Zen practice: the snake waits in its den until the whole route is closed,
-  /// then strolls at a fixed 3 tiles/s (no pressure, no stars, no unlocks).
+  // ===== E-12: ZEN SNAKE FOLLOWS YOU =====
+  /// Zen practice (the owner: it waited in its den for the whole route, then
+  /// dashed at 3 tiles/s — not like the campaign at all). Now it behaves like
+  /// the campaign snake — sets off once a den side stays joined, moves along
+  /// what the player builds at the level's own speed — but never dies: at a
+  /// dead edge it waits as long as it takes (and takes another open way out
+  /// of its tile once the player builds one); when no turn of a free tile
+  /// could ever let it on, it calmly backs up two tiles and waits for the
+  /// player to re-route. No stars, no timer, no unlocks.
   final bool zen;
-  double _solvedMs = 0;
   double armMs = 0; // how long a den side has been joined (live start wind-up)
   double tilesPerSec;
   RunPhase phase = RunPhase.build;
@@ -197,6 +169,12 @@ class SnakeRun {
   /// A trapped snake that has left its den can step back.
   bool get canStepBack => phase == RunPhase.failed && !zen && segs.length >= 2;
 
+  /// E-12: the Zen snake is waiting at a dead edge (no countdown: it never fails).
+  bool get zenWaiting => zen && bumped && phase == RunPhase.run;
+
+  /// E-12: whether the player can still lead the Zen snake out from here.
+  bool get zenCanBeLedOut => phase != RunPhase.run || segs.isEmpty || _zenCanReachExit();
+
   /// Drops the last [tiles] tiles of the route (never the den): the snake
   /// goes back to where it was before them, everything it collected there
   /// goes back on the board, the tiles it leaves can be turned again, and it
@@ -204,6 +182,122 @@ class SnakeRun {
   /// dropped (0 = nothing to step back to).
   int stepBack([int tiles = kStepBackTiles]) {
     if (!canStepBack) return 0;
+    return _rewind(tiles);
+  }
+
+  /// E-12 (Zen): how long the snake sits at a dead edge before it checks
+  /// whether the player could still open the way, and backs up if not.
+  static const double kZenStuckMs = 1200;
+
+  /// Whether the player could still lead the snake from where it is to the
+  /// exit by turning free tiles: a search over (tile, way in) from the head,
+  /// through tiles not under the body — a free piece may leave by any side
+  /// its shape can turn to (straight: on; corner: left/right; tee and cross:
+  /// on/left/right), a fixed piece only by its open sides; portals carry it
+  /// to their twin; a one-way only the right way; a gate only with its key
+  /// (held, or picked up on the way there).
+  bool _zenCanReachExit() {
+    final key = (board.revision, segs.length, keysCollected.length, -1);
+    if (key == _reachKey) return _reachable;
+    _reachKey = key;
+    return _reachable = _searchExit();
+  }
+
+  /// E-12: whether the way the snake is about to take leads out (after a
+  /// back-up it only moves on once it does — never straight back in).
+  bool _zenWayAheadLeadsOut() {
+    final key = (board.revision, segs.length, keysCollected.length, segs.last.exit);
+    if (key == _aheadKey) return _ahead;
+    _aheadKey = key;
+    return _ahead = _searchExit(only: segs.last.exit);
+  }
+
+  (int, int, int, int)? _reachKey, _aheadKey;
+  bool _reachable = true, _ahead = true;
+
+  bool _searchExit({int? only}) {
+    final last = segs.last;
+    if (last.exit == -2 || last.t.type == TileType.exit) return true;
+    final g = board.grid;
+    var held = 0; // keys as a bit mask (ids 1..3)
+    for (final k in keysCollected) {
+      held |= 1 << k;
+    }
+    final seen = <int>{};
+    // x, y, travel direction, keys, and whether the tile counts as it is
+    // turned now (the next tile when checking the way ahead)
+    final q = <(int, int, int, int, bool)>[];
+    void from(Tile t, int entry, int keys, [int? onlyDir]) {
+      final e = t.edges;
+      for (var d = 0; d < 4; d++) {
+        if (e[d] == 1 && d != entry && (onlyDir == null || d == onlyDir)) q.add((t.x + Dir.dx[d], t.y + Dir.dy[d], d, keys, onlyDir != null));
+      }
+    }
+
+    from(last.t, last.entry, held, only);
+    for (var qi = 0; qi < q.length; qi++) {
+      var (x, y, d, keys, asIs) = q[qi];
+      if (x < 0 || y < 0 || x >= g || y >= g) continue;
+      if (!asIs && !seen.add((((y * g) + x) * 4 + d) * 16 + keys)) continue;
+      final nb = board.at(x, y);
+      if (board.occupied.contains(nb)) continue;
+      final g0 = nb.def.gateId;
+      if (g0 != 0 && keys & (1 << g0) == 0) continue; // a gate opens only with its key
+      if (nb.def.oneWayDir != null && nb.def.oneWayDir != d) continue;
+      if (nb.def.keyId != 0) keys |= 1 << nb.def.keyId;
+      final back = Dir.opposite(d);
+      if (nb.canRotate && !asIs) {
+        final outs = switch (nb.type) {
+          TileType.straight => [d],
+          TileType.corner => [(d + 1) % 4, (d + 3) % 4],
+          _ => [d, (d + 1) % 4, (d + 3) % 4],
+        };
+        for (final o in outs) {
+          q.add((x + Dir.dx[o], y + Dir.dy[o], o, keys, false));
+        }
+        continue;
+      }
+      if (nb.edges[back] == 0) continue; // a fixed piece that doesn't open this way
+      if (nb.type == TileType.exit) return true;
+      if (nb.type == TileType.portal) {
+        final tw = board.portalTwin(nb);
+        if (tw != null && !board.occupied.contains(tw)) from(tw, -1, keys);
+        continue;
+      }
+      from(nb, back, keys);
+    }
+    return false;
+  }
+
+  /// E-12 (Zen): the snake has gone twice round a ring the player can never
+  /// open — so short (≤ 4 tiles) that its body always covers every tile, or
+  /// made only of pieces that can't turn. (A longer ring is fine: it circles
+  /// until the player opens it, the campaign's rule.)
+  bool _zenRingTrap() {
+    final n = segs.length;
+    for (var k = 2; k <= 12 && n - 1 - 2 * k >= 0; k++) {
+      final t = segs[n - 1].t;
+      if (segs[n - 1 - k].t != t || segs[n - 1 - 2 * k].t != t) continue;
+      final ring = [for (var i = n - k; i < n; i++) segs[i].t];
+      return k <= 4 || ring.every((r) => !r.canRotate);
+    }
+    return false;
+  }
+
+  /// E-12 (Zen): stuck where no turn can lead it out — back up a tile at a
+  /// time (never past the den) until the player can show it a way again.
+  void _zenBackUp() {
+    var dropped = 0;
+    while (segs.length >= 2 && !_zenCanReachExit()) {
+      final n = _rewind(1);
+      if (n == 0) break;
+      dropped += n;
+    }
+    events.removeWhere((e) => e is SteppedBack);
+    if (dropped > 0) events.add(SteppedBack(dropped));
+  }
+
+  int _rewind(int tiles) {
     var keep = math.max(1, segs.length - tiles);
     // E-9: never wait on a portal entrance (the wormhole would carry the snake
     // straight back into the trap): wait one tile before it
@@ -262,7 +356,17 @@ class SnakeRun {
   /// under the head, so it cannot turn — only which open side it leaves by).
   void _rechooseLast() {
     final last = segs.last;
-    final exit = _chooseExitAvoiding(last.t, last.entry);
+    var exit = _chooseExitAvoiding(last.t, last.entry);
+    // E-12 (Zen): a side the player has joined beats one still open to
+    // nowhere — even when it means crossing old trail (else a snake on a
+    // cross waits forever for the one fresh side while the joined ones sit there)
+    if (zen && exit >= 0 && !_joinedOut(last.t, exit)) {
+      final joined = [for (var d = 0; d < 4; d++) if (d != last.entry && last.t.edges[d] == 1 && _joinedOut(last.t, d)) d];
+      if (joined.isNotEmpty) {
+        final fresh = [for (final d in joined) if (!_visitedBefore(last.t.x + Dir.dx[d], last.t.y + Dir.dy[d])) d];
+        exit = (fresh.isNotEmpty ? fresh : joined).first;
+      }
+    }
     if (exit == last.exit) return;
     final len = (last.entry == -1 || exit == -2)
         ? 0.5
@@ -285,6 +389,25 @@ class SnakeRun {
     final e = _chooseExit(t, entry);
     segs.add(mine);
     return e;
+  }
+
+  /// E-12: whether leaving [t] by side [d] enters a joined tile the snake may enter.
+  bool _joinedOut(Tile t, int d) {
+    final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+    if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) return false;
+    final nb = board.at(nx, ny);
+    if (board.occupied.contains(nb)) return false;
+    final gateOpen = nb.def.gateId == 0 || keysCollected.contains(nb.def.gateId);
+    final onewayOk = nb.def.oneWayDir == null || nb.def.oneWayDir == d;
+    return nb.edges[Dir.opposite(d)] == 1 && gateOpen && onewayOk;
+  }
+
+  /// [_visited] ignoring the head's own seg.
+  bool _visitedBefore(int x, int y) {
+    for (var i = 0; i < segs.length - 1; i++) {
+      if (segs[i].t.x == x && segs[i].t.y == y) return true;
+    }
+    return false;
   }
 
   /// The tile the head would enter next, if the way there is open now.
@@ -428,10 +551,7 @@ class SnakeRun {
 
   void step(double stepMs) {
     if (phase == RunPhase.build) {
-      if (zen) {
-        _solvedMs = board.solved ? _solvedMs + stepMs : 0;
-        if (_solvedMs >= 400 && zenWouldEscape()) start(); // a beat after the route closes, if it really leads out
-      } else if (denConnected()) {
+      if (denConnected()) {
         armMs += stepMs;
         if (armMs >= kArmMs || board.classicEnds) start();
       } else {
@@ -453,9 +573,14 @@ class SnakeRun {
     if (holdMs > 0) {
       // E-7: waiting after a step back — go once the way ahead is joined
       _held += stepMs;
-      holdMs = math.max(0, holdMs - stepMs);
+      // E-12: a Zen snake that backed up waits until the way it would take
+      // leads out (else it would walk straight back into the same dead end)
+      holdMs = zen ? kRewindHoldMs : math.max(0, holdMs - stepMs);
+      // E-12: still no way out from here (it needs a tile under the body):
+      // back up further
+      if (zen && segs.length >= 2 && !_zenCanReachExit()) _zenBackUp();
       if (_held >= kRewindMinHoldMs) _rechooseLast(); // the player may have rebuilt the way out
-      if (_held >= kRewindMinHoldMs && _enterable() != null) holdMs = 0;
+      if (_held >= kRewindMinHoldMs && _enterable() != null && (!zen || _zenWayAheadLeadsOut())) holdMs = 0;
       if (holdMs > 0) return;
       _rechooseLast();
     }
@@ -504,6 +629,11 @@ class SnakeRun {
         events.add(Entered(nb));
         bumped = false;
         bumpElapsed = 0;
+        if (zen && _zenRingTrap()) {
+          _rewind(kStepBackTiles); // out of a ring no turn could ever open
+          _zenBackUp(); // and further while no way out can be built from there
+          return;
+        }
       } else {
         dist = total; // grace bump: park at the dead edge, never die instantly
         if (!bumped) {
@@ -514,6 +644,13 @@ class SnakeRun {
           events.add(Bumped());
         }
         bumpElapsed += stepMs;
+        if (zen) {
+          // E-12: never fails — wait; take another open side once it is joined;
+          // back up when the way can't be opened from here at all
+          _rechooseLast();
+          if (bumpElapsed >= kZenStuckMs && segs.length >= 2 && !_zenCanReachExit()) _zenBackUp();
+          return;
+        }
         if (bumpElapsed >= graceMs) {
           phase = RunPhase.failed;
           events.add(Failed());

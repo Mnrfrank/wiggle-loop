@@ -23,7 +23,7 @@ import 'menu_screen.dart';
 const double kZenHour = 0.7;
 
 class ZenScene extends MenuScreen {
-  ZenScene() : super('Zen', 'A random level · the snake waits for you');
+  ZenScene() : super('Zen', 'A random level · the snake follows you, no rush');
 
   @override
   String get id => 'zen';
@@ -86,7 +86,7 @@ class ZenScene extends MenuScreen {
     super.update(dt);
     _play.update(dt);
     _another.update(dt);
-    // the Zen snake waits in its den (it only sets off on a closed route)
+    // the preview's den is never joined at load (loose pieces face away), so its snake rests
     _run.step(dt.clamp(0.0, 0.1) * 1000); // E-9: no huge step after a background break
     _run.events.clear();
   }
