@@ -39,9 +39,13 @@ void main() {
             }
           }
           if (run.resting && rnd.nextDouble() < 0.02) run.resting = false;
+          final rev = run.routeRevision;
           run.step(1000 / 120);
+          // E-12: a Zen snake backs up out of places no turn could open, and
+          // takes another joined side of its tile — the only times it may move back
+          final backedUp = run.zen && (run.events.any((e) => e is SteppedBack) || run.routeRevision != rev);
           run.events.clear();
-          expect(run.dist >= lastDist - 0.05, isTrue, reason: 'L${i + 1}: the snake moved backwards');
+          expect(backedUp || run.dist >= lastDist - 0.05, isTrue, reason: 'L${i + 1}: the snake moved backwards');
           lastDist = run.dist;
           // the drawn head never leaves the board by more than the exit run-off
           final (hx, hy) = run.point(run.dist);
@@ -52,7 +56,9 @@ void main() {
         // still running after 150 s: it is circling a closed ring of track,
         // which is allowed (the player can open the ring) — but it must be moving
         if (run.phase == RunPhase.run) {
-          expect(run.dist, greaterThan(20), reason: 'L${i + 1}: the snake stalled without a bump');
+          // (E-12: a Zen snake may sit at a dead edge for as long as it takes)
+          if (!run.zen) expect(run.dist, greaterThan(20), reason: 'L${i + 1}: the snake stalled without a bump');
+          expect(run.phase, isNot(RunPhase.failed));
           circling++;
         }
         // The snake may cross its OLD trail when that is the only way on (a

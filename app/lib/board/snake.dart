@@ -287,7 +287,11 @@ class SnakeRun {
   /// E-12 (Zen): stuck where no turn can lead it out — back up a tile at a
   /// time (never past the den) until the player can show it a way again.
   void _zenBackUp() {
+    // (tiles already dropped this step — e.g. out of a ring — count too)
     var dropped = 0;
+    for (final e in events) {
+      if (e is SteppedBack) dropped += e.tiles;
+    }
     while (segs.length >= 2 && !_zenCanReachExit()) {
       final n = _rewind(1);
       if (n == 0) break;

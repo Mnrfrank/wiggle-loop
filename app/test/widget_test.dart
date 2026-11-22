@@ -464,23 +464,32 @@ void main() {
     expect(game.scene, isA<HomeScene>());
   });
 
-  testWithGame<WiggleGame>('zen: the snake waits for the closed route and awards nothing', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('zen (E-12): the snake follows what you build, never fails, awards nothing', WiggleGame.new, (game) async {
     await game.ready();
     game.startGame(0, zen: true);
     await game.ready();
     final scene = game.scene as GameScene;
     final b = scene.board;
-    // connect only the den: in zen the snake must NOT leave
+    // join only the den: the Zen snake sets off like the campaign one ...
     final p1 = b.level.meta!.path[1];
     final t1 = b.at(p1.x, p1.y);
     t1.turns = t1.def.solvedRot!;
     b.recompute(0);
-    for (var i = 0; i < 120; i++) {
+    for (var i = 0; i < 60 * 20; i++) {
       game.update(1 / 60);
     }
-    expect(scene.run.phase, RunPhase.build);
-    b.applySolution();
-    for (var i = 0; i < 60 * 30 && scene.run.phase != RunPhase.escaped; i++) {
+    expect(scene.run.phase, RunPhase.run, reason: 'it set off, and after 20 s it is still waiting — never trapped');
+    expect(scene.buttons.where((x) => x.visible).map((x) => x.id), isNot(contains('retry')));
+    // ... and goes on once the rest is built
+    for (var i = 0; i < 60 * 60 && scene.run.phase != RunPhase.escaped; i++) {
+      if (i % 60 == 0) {
+        for (final row in b.tiles) {
+          for (final t in row) {
+            if (t.def.solvedRot != null && t.canRotate && !b.occupied.contains(t)) t.turns = t.def.solvedRot!;
+          }
+        }
+        b.recompute(0);
+      }
       game.update(1 / 60);
     }
     expect(scene.run.phase, RunPhase.escaped);
