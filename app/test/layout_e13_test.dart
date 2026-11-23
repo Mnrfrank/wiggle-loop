@@ -1,4 +1,6 @@
 // ===== E-13: LAYOUT FIXES (the owner's checklist, seen on a 1080x2400 phone) =====
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
@@ -28,5 +30,22 @@ void main() {
 
   test('the first hint reads "Tap = rotate clockwise · Hold = rotate back"', () {
     expect(plainCopy(kChapters[0].hints.first), 'Tap = rotate clockwise · Hold = rotate back');
+  });
+
+  // ===== E-14: THE MAP SNAKE NEVER COVERS ANOTHER LEVEL =====
+  test('the snake on the current level clears the next and previous pebbles, and stays on screen', () {
+    for (var i = 0; i < kLevelCount; i++) {
+      final (side, _) = snakePerch(i);
+      expect(side.distance, closeTo(1, 1e-9));
+      Offset at(int k) => Offset(nodeX(k), -nodeContentY(k));
+      // the furthest the bobbing head reaches: pebble 73 + 26 + 5
+      final head = at(i) + side * (73 + 31);
+      for (final k in [i - 1, i + 1]) {
+        if (k < 0 || k >= kLevelCount) continue;
+        // a neighbour pebble (58) + the head (~46) + breathing room
+        expect((head - at(k)).distance, greaterThanOrEqualTo(58 + 46 + 12), reason: 'level ${i + 1} vs ${k + 1}');
+      }
+      expect(head.dx, inInclusiveRange(60, 1020), reason: 'level ${i + 1} on screen');
+    }
   });
 }

@@ -42,6 +42,26 @@ double nodeContentY(int i) => (i ~/ kLevelsPerChapter) * (kLevelsPerChapter * _s
 double headerContentY(int c) => c * (kLevelsPerChapter * _step + _section) + 110;
 double nodeX(int i) => 540 + 280 * math.sin(i * 0.72);
 
+/// E-14: where the map snake sits on level [i]'s pebble — a unit direction
+/// away from the previous and the next level (screen space: content y grows
+/// upward, so up the road is −y) — and the angle it looks along, up the road.
+(Offset, double) snakePerch(int i) {
+  Offset at(int k) => Offset(nodeX(k), -nodeContentY(k));
+  Offset unit(Offset d) => d.distance == 0 ? const Offset(0, -1) : d / d.distance;
+  final o = at(i);
+  final toNext = i + 1 < kLevelCount ? unit(at(i + 1) - o) : null;
+  final toPrev = i > 0 ? unit(at(i - 1) - o) : null;
+  var away = -(toNext ?? Offset.zero) - (toPrev ?? Offset.zero);
+  if (away.distance < 0.2) {
+    // neighbours straight across: sit beside the road
+    final u = toNext ?? -toPrev!;
+    away = Offset(-u.dy, u.dx);
+    if (o.dx + away.dx * 100 > 900 || o.dx + away.dx * 100 < 180) away = -away; // stay on screen
+  }
+  final look = toNext ?? -toPrev!;
+  return (unit(away), math.atan2(look.dy, look.dx));
+}
+
 class HomeScene extends Screen {
   @override
   String get id => 'home';
@@ -466,9 +486,12 @@ class HomeScene extends Screen {
       game.sprites!.draw(canvas, Medal.values[md].sprite, o.translate(r * 0.82, -r * 0.6), 76); // F-11: best speed medal
     }
     if (current) {
-      // the snake peeks out of its pebble, bobbing slowly
-      final head = o.translate(0, -r - 32 + math.sin(_t * 2.4) * 6);
-      SnakeArt.head(canvas, game, head, 43, -math.pi / 2, game.skin.head); // E-8: looking up the road
+      // the snake peeks out of its pebble, bobbing slowly, looking up the road.
+      // E-14: it sits on the side facing away from both neighbours (straight
+      // up it covered the next level's pebble — the owner's screenshot)
+      final (side, look) = snakePerch(i);
+      final head = o + side * (r + 26 + math.sin(_t * 2.4) * 5);
+      SnakeArt.head(canvas, game, head, 43, look, game.skin.head);
     }
   }
 
