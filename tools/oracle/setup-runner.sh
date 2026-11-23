@@ -13,7 +13,8 @@
 # --with-playtest: also installs Node + Chromium so tools/local-release.sh
 #   (the full local gate: web play-through + UI monkey) runs here too.
 #
-# Works on x86_64 and on Oracle's Always Free Ampere (aarch64). Safe to run
+# Works on x86_64 and on Oracle's Always Free Ampere (aarch64), Ubuntu 20.04,
+# 22.04 or 24.04. Safe to run
 # again: every step skips what is already in place.
 set -euo pipefail
 
@@ -83,11 +84,24 @@ if [ "$ARCH" = "aarch64" ]; then
   sudo apt-get install -y qemu-user-static binfmt-support
   if ! dpkg --print-foreign-architectures | grep -q amd64; then
     sudo dpkg --add-architecture amd64
-    # the arm64 mirrors don't carry amd64 packages: add the main archive for them only
-    sudo sed -i '/^Types:/a Architectures: arm64' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
+    # the arm64 mirrors (ports.ubuntu.com) don't carry amd64 packages: keep
+    # them for arm64 and add the main archive for amd64 only. Ubuntu 24.04
+    # lists its mirrors in ubuntu.sources (deb822), 20.04/22.04 in sources.list.
     CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
-    printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: %s %s-updates %s-security\nComponents: main universe\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
-      "$CODENAME" "$CODENAME" "$CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-amd64.sources >/dev/null
+    if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+      grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources ||
+        sudo sed -i '/^Types:/a Architectures: arm64' /etc/apt/sources.list.d/ubuntu.sources
+      printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: %s %s-updates %s-security\nComponents: main universe\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+        "$CODENAME" "$CODENAME" "$CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-amd64.sources >/dev/null
+    else
+      # one-line format: "deb http://…ports.ubuntu.com/…" → "deb [arch=arm64] http://…"
+      sudo sed -i -E 's#^deb (https?://[^ ]*ports\.ubuntu\.com)#deb [arch=arm64] \1#' /etc/apt/sources.list
+      for f in /etc/apt/sources.list.d/*.list; do
+        [ -e "$f" ] && sudo sed -i -E 's#^deb (https?://[^ ]*ports\.ubuntu\.com)#deb [arch=arm64] \1#' "$f"
+      done
+      printf 'deb [arch=amd64] http://archive.ubuntu.com/ubuntu %s main universe\ndeb [arch=amd64] http://archive.ubuntu.com/ubuntu %s-updates main universe\ndeb [arch=amd64] http://security.ubuntu.com/ubuntu %s-security main universe\n' \
+        "$CODENAME" "$CODENAME" "$CODENAME" | sudo tee /etc/apt/sources.list.d/ubuntu-amd64.list >/dev/null
+    fi
     sudo apt-get update -y
   fi
   sudo apt-get install -y libc6:amd64 libstdc++6:amd64 zlib1g:amd64
