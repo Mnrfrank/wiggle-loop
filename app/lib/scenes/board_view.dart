@@ -81,6 +81,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
 
   /// Level-1 coach: a hand taps this tile until the first rotation.
   Tile? coachTile;
+  String coachLabel = 'tap to turn'; // I-2: what the hand says (tap / tap twice / hold)
 
   /// Tap ripple on a rotated tile.
   void ripple(Tile t) => _ripples.add((Offset((t.x + 0.5) * tile, (t.y + 0.5) * tile), nowMs));
@@ -1065,7 +1066,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 4
             ..color = Palette.ink.withValues(alpha: 0.6));
-      final bub = cachedText('tap to rotate', Fonts.body(T * 0.12 + 14, color: Palette.ink, weight: 800));
+      final bub = cachedText(coachLabel.isEmpty ? 'tap to turn' : coachLabel, Fonts.body(T * 0.12 + 14, color: Palette.ink, weight: 800));
       final br = Rect.fromCenter(center: Offset((ct.x + 0.5) * T, (ct.y - 0.05) * T), width: bub.width + 40, height: bub.height + 18);
       canvas.drawRRect(RRect.fromRectAndRadius(br, Radius.circular(br.height / 2)), Paint()..color = Palette.white);
       bub.paint(canvas, br.center - Offset(bub.width / 2, bub.height / 2));

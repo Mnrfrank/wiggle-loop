@@ -243,6 +243,7 @@ class WiggleGame extends FlameGame {
         'solved': g.board.solved,
         'fresh': g.fresh != null, // H-2
         'welcome': g.welcome != null, // H-3
+        if (g.guide != null) 'guide': {'x': g.view.coachTile?.x, 'y': g.view.coachTile?.y, 'tip': g.guide!.tip(g.run).$1}, // I-2
         'layout': g.board.level.canonical().hashCode,
         'buttons': [
           for (final b in g.buttons)

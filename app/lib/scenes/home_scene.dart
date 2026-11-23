@@ -42,8 +42,12 @@ const double kMapBottom = 1450;
 /// H-1: one chapter's length on the map (content units).
 const double kChapterSpan = kLevelsPerChapter * _step + _section;
 
-/// The last level the map shows: the player's chapter + the next one.
-int mapLastShown(int nextLevel) => math.min(kCampaignLevels - 1, (nextLevel ~/ kLevelsPerChapter + 2) * kLevelsPerChapter - 1);
+/// The last level the map shows: every designed level (as before H-1), and
+/// past them the furthest chapter the player has reached + the next one.
+/// I-3: [reached] is the furthest level OPEN to the player (it was the first
+/// unfinished one, which cut the map off for anyone who left a level behind).
+int mapLastShown(int reached) =>
+    math.min(kCampaignLevels - 1, math.max(kLevelCount - 1, (reached ~/ kLevelsPerChapter + 2) * kLevelsPerChapter - 1));
 
 /// The sky's hour on the map at [offset]: chapters 1-20 are one day as
 /// always; after that a new day starts every 20 chapters.
@@ -160,7 +164,7 @@ class HomeScene extends Screen {
   // ===== H-1: THE ENDLESS MAP =====
   /// The map shows the player's chapter and the next one (a peek ahead), not
   /// all 1000.
-  int get _lastShown => mapLastShown(game.progress.nextLevel);
+  int get _lastShown => mapLastShown(math.max(game.progress.unlocked - 1, game.progress.nextLevel));
 
   // ---- input ---------------------------------------------------------------------
   List<CandyButton> get _active => daily.open

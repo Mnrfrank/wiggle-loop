@@ -73,7 +73,7 @@ void main() {
       ..unlocked = 60;
     game.startGame(0);
     await game.ready();
-    expect((game.scene as GameScene).welcome, isNull, reason: 'chapter 1 starts the game itself');
+    expect((game.scene as GameScene).welcome, isNotNull, reason: 'I-1: chapter 1 opens with its welcome too');
     game.startGame(25);
     await game.ready();
     final s = game.scene as GameScene;

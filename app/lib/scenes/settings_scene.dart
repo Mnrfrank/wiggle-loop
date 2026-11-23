@@ -88,12 +88,10 @@ class _Shop extends _Row {
 }
 
 /// H-2: how fresh levels work, in the player's words (Settings → Levels).
-const kFreshNoteOn = 'On: each time you open a level — from the map, with NEXT or Restart — it gets a new layout, '
-    'still easy, medium or hard in its place. A retry after the snake is trapped, or a step back, keeps the board. '
-    "A level's stars become your latest result, so your total can go up or down. Claim star skins while you have the stars: "
-    'claimed skins stay yours.';
-const kFreshNoteOff = 'Off: every level keeps its own layout, played in order from level 1, and its best stars are kept. '
-    'Turn it on for a new layout each time you open a level — your latest result then counts, up or down.';
+const kFreshNoteOn = 'On: opening a level from the map, NEXT or Restart gives it a new layout, still easy, medium or hard in its place. '
+    'A retry after a trap keeps the board. Your latest stars there count, so the total can go up or down; claimed skins stay yours.';
+const kFreshNoteOff = 'Off: every level keeps its own layout, in order from level 1, with its best stars kept. '
+    'Turn it on for a new layout each time you open a level; then your latest result counts.';
 
 class SettingsScene extends MenuScreen {
   SettingsScene() : super('Settings', 'Make it sound, feel and look like yours');
@@ -142,7 +140,7 @@ class SettingsScene extends MenuScreen {
             game.prefetchFresh(_p.nextLevel); // the next level's first fresh layout, made ahead
           }
         }),
-        _Label(() => _p.fresh ? kFreshNoteOn : kFreshNoteOff, 262),
+        _Label(() => _p.fresh ? kFreshNoteOn : kFreshNoteOff, 240),
       ]
     ),
     (

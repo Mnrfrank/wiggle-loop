@@ -135,7 +135,7 @@ void main() {
     expect(back.best[500], 2);
     expect(back.unlocked, 502);
     expect(Progress.fromJson({'order': Progress.kOrderVersion, 'unlocked': 99999}).unlocked, kCampaignLevels);
-    expect(mapLastShown(0), 49, reason: 'the first chapter + a peek at the next');
+    expect(mapLastShown(0), 499, reason: 'every designed level, as before');
     expect(mapLastShown(510), 549, reason: 'chapter 21 + a peek at chapter 22');
     expect(mapLastShown(24999), 24999);
     // the sky: chapters 1-20 one day as before, then a new day each 20 chapters, no jump at the seam
