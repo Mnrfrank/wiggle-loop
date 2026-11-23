@@ -72,6 +72,19 @@ class Progress {
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
 
+  // ===== H-2: FRESH LEVELS =====
+  /// Fresh levels: every campaign level gets a new layout each time it is
+  /// opened; its stars are then the LATEST result there (the total can fall).
+  bool fresh = false;
+
+  /// Layouts drawn so far (each draw is a new seed, across sessions too).
+  int freshDraw = 0;
+
+  /// Star skins claimed for good: one stays yours even if fresh levels later
+  /// take the total below its price. With fresh levels off the total never
+  /// falls, so every skin reached is kept at once.
+  final Set<String> keptSkins = {};
+
   /// F-14: best stars per event level ('event.season.i') and event skins won.
   final Map<String, int> eventBest = {};
   final Set<String> eventSkins = {};
@@ -115,6 +128,9 @@ class Progress {
         'trophies': trophies.toList(),
         'eventBest': eventBest,
         'eventSkins': eventSkins.toList(),
+        'fresh': fresh,
+        'freshDraw': freshDraw,
+        'keptSkins': keptSkins.toList(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -180,10 +196,15 @@ class Progress {
       }
       final es = j['eventSkins'];
       if (es is List) p.eventSkins.addAll(es.whereType<String>());
+      p.fresh = flag('fresh', false);
+      if (j['freshDraw'] is num) p.freshDraw = math.max(0, (j['freshDraw'] as num).toInt());
+      final ks = j['keptSkins'];
+      if (ks is List) p.keptSkins.addAll(ks.whereType<String>().where((id) => kSkins.any((s) => s.id == id && !s.premium && s.event == null)));
     } catch (_) {
       // keep whatever parsed so far
     }
     if (j['order'] != kOrderVersion) p._toEasyToHardOrder();
+    p.keepEarnedSkins();
     return p;
   }
 
@@ -266,6 +287,11 @@ class Progress {
     eventSkins
       ..clear()
       ..addAll(o.eventSkins);
+    fresh = o.fresh;
+    freshDraw = o.freshDraw;
+    keptSkins
+      ..clear()
+      ..addAll(o.keptSkins);
   }
 
   /// F-14: event levels done this season.
@@ -344,16 +370,35 @@ class Progress {
       ? eventSkins.contains(s.id)
       : s.premium
           ? purchased.contains(s.id)
-          : totalStars >= s.stars;
+          : keptSkins.contains(s.id) || totalStars >= s.stars;
 
-  CompleteResult complete(int level, int stars) {
+  /// H-2: a star skin reached but not claimed yet (fresh levels on: claim it
+  /// before the total changes, or it waits for the stars again).
+  bool canClaim(Skin s) => !s.premium && s.event == null && s.stars > 0 && !keptSkins.contains(s.id) && totalStars >= s.stars;
+
+  /// Claims star skin [s] for good (equipping it claims it too).
+  void claim(Skin s) {
+    if (canClaim(s)) keptSkins.add(s.id);
+  }
+
+  /// With fresh levels off (and the skin being worn) a reached skin is kept at once.
+  void keepEarnedSkins() {
+    for (final s in kSkins) {
+      if (canClaim(s) && (!fresh || s.id == skin)) keptSkins.add(s.id);
+    }
+  }
+
+  /// [latest]: a fresh layout was played — its stars replace the slot's
+  /// (more or fewer); otherwise the best result stays.
+  CompleteResult complete(int level, int stars, {bool latest = false}) {
     final first = !best.containsKey(level);
     final prev = best[level] ?? -1;
     final ownedBefore = {for (final s in kSkins) if (owns(s)) s.id};
     final chapter = level ~/ kLevelsPerChapter;
     final doneBefore = chapterDone(chapter);
-    if (stars > prev) best[level] = stars;
+    if (stars > prev || latest) best[level] = stars;
     unlocked = math.min(kCampaignLevels, math.max(unlocked, level + 2)); // E-9: clamp() threw if unlocked > the campaign
+    keepEarnedSkins();
     final gained = kSkins.where((s) => owns(s) && !ownedBefore.contains(s.id));
     return CompleteResult(
       firstClear: first,

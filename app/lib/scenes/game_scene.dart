@@ -37,6 +37,7 @@ import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'board_view.dart';
+import 'chapter_welcome.dart';
 import 'focus_camera.dart';
 
 /// Levels whose den-first start is very tight (F-4 report): they open with a
@@ -175,18 +176,28 @@ class GameScene extends Screen {
           ? game.table.event(event!, eventSeason, eventLevel)
           : zen
               ? game.table.zenPool(index) // C-4: Zen plays the pool of 1000
-              : little
-                  ? game.table.small(index)! // E-3: the little-board twin
-                  : game.table.level(index);
+              : fresh != null
+                  ? fresh!.$1 // H-2: this visit's fresh layout
+                  : little
+                      ? game.table.small(index)! // E-3: the little-board twin
+                      : game.table.level(index);
+
+  /// H-2: the fresh layout drawn when this level was opened (and its medal
+  /// targets); kept through retries and step backs, redrawn by Restart / NEXT.
+  (LevelDef, MedalTimes)? fresh;
 
   /// E-3: this attempt plays the campaign level's little-board twin (decided
   /// when the level loads, from the game mode and the level's tier).
   bool little = false;
-  void _pickBoard() => little = !zen && !daily && event == null && game.playsLittle(index);
+  void _pickBoard({required bool draw}) {
+    final campaign = !zen && !daily && event == null;
+    little = campaign && game.playsLittle(index);
+    if (draw) fresh = campaign ? game.takeFresh(index) : null;
+  }
 
   @override
   Future<void> onLoad() async {
-    _pickBoard();
+    _pickBoard(draw: true);
     board = BoardState(level);
     run = SnakeRun(board, zen: zen, pace: _pace);
     view = BoardView(board)..run = run;
@@ -204,7 +215,7 @@ class GameScene extends Screen {
       key('pause', const Rect.fromLTWH(900, 112, 126, 126), Icons2.pause, pause),
       key('hint', dock(0), Icons2.bulb, _hint, caption: 'Hint'),
       key('focus', dock(1), Icons2.expand, toggleFocus, caption: 'Focus'),
-      key('restart', dock(2), restartIcon, () => _load(index), caption: 'Restart'),
+      key('restart', dock(2), restartIcon, _restart, caption: 'Restart'),
       key('slowmo', dock(3), Icons2.timer, _slowmo, caption: 'Slow-mo')..visible = false,
       CandyButton(
           id: 'next',
@@ -267,7 +278,7 @@ class GameScene extends Screen {
       CandyButton(id: 'resume', rect: const Rect.fromLTWH(290, 770, 500, 150), label: 'RESUME', fontSize: 72,
           tone: Tone.next, onTap: () => paused = false),
       CandyButton(id: 'prestart', rect: const Rect.fromLTWH(290, 962, 500, 116), label: 'Restart', fontSize: 56,
-          look: ButtonLook.key, onTap: () => _load(index)),
+          look: ButtonLook.key, onTap: _restart),
       CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1104, 500, 116), label: zen ? 'Zen page' : 'Level map', fontSize: 56,
           look: ButtonLook.key, onTap: _leave),
       toggle('tsound', 0, 'Sound', Icons2.sound, () => pr.sound, (v) => pr.sound = v),
@@ -294,6 +305,7 @@ class GameScene extends Screen {
     }
     _applyFocusLayout();
     _setupLevel();
+    _maybeWelcome();
   }
 
   @override
@@ -315,7 +327,7 @@ class GameScene extends Screen {
           base: little ? Pace.littleCurve(index, _medalBase.taps, _medalBase.travel) : null);
 
   /// The medal targets (and effort) of the board this attempt plays.
-  MedalTimes get _medalBase => little ? game.littleMedalsFor(index) : game.medalsFor(index);
+  MedalTimes get _medalBase => fresh?.$2 ?? (little ? game.littleMedalsFor(index) : game.medalsFor(index));
 
   /// The campaign level's tier (null for the daily, events and Zen).
   Tier? get tier => zen || daily || event != null ? null : Pace.tier(index);
@@ -335,11 +347,11 @@ class GameScene extends Screen {
     view.rival = rivalMs == null ? null : RivalRace(rivalShell(level.chapter));
     if (rivalMs != null) _pendingToast = 'Boss race! Beat the $kRivalName round the rim';
     // F-12: the first time a power-up kind shows up, say what it does
-    final fresh = {for (final k in board.pickups.values) if (!game.progress.seen.contains(k.name)) k};
-    if (fresh.isNotEmpty && !zen) {
-      game.progress.seen.addAll(fresh.map((k) => k.name));
+    final newKinds = {for (final k in board.pickups.values) if (!game.progress.seen.contains(k.name)) k};
+    if (newKinds.isNotEmpty && !zen) {
+      game.progress.seen.addAll(newKinds.map((k) => k.name));
       game.saveProgress();
-      _pendingToast = 'New! ${fresh.map((k) => k.title).join('  ·  ')}';
+      _pendingToast = 'New! ${newKinds.map((k) => k.title).join('  ·  ')}';
     }
     if (!zen) {
       final fails = _fails[index] ?? 0;
@@ -361,13 +373,36 @@ class GameScene extends Screen {
     }
   }
 
-  void _load(int i) {
+  /// [draw]: opened anew (NEXT, Restart) — with fresh levels on, a new
+  /// layout; a retry after a trap keeps this one.
+  // ===== H-3: CHAPTER WELCOME =====
+  /// The welcome into a new chapter, playing over the board (null: none).
+  ChapterWelcome? welcome;
+
+  /// The first time a chapter's first level is opened (chapter 2 onward,
+  /// before it is cleared), its welcome plays once.
+  void _maybeWelcome() {
+    welcome = null;
+    if (zen || daily || event != null || index % kLevelsPerChapter != 0 || index == 0) return;
+    final c = index ~/ kLevelsPerChapter, key = 'welcome.$c';
+    final p = game.progress;
+    if (p.isDone(index) || p.seen.contains(key)) return;
+    p.seen.add(key);
+    game.saveProgress();
+    welcome = ChapterWelcome(c, game.table.chapterPainting(c), calm: p.reduceFx || game.lowFx);
+    game.audio.chapter();
+    game.haptic(HapticFeedback.mediumImpact);
+    gameLog('chapter ${c + 1} welcome');
+  }
+
+  void _load(int i, {bool draw = false}) {
     _advancing = false;
     _press.cancelAll(); // E-9: a press on the old board never lands on the new one
+    final other = i != index;
     index = i;
     if (!zen && !daily && event == null) game.currentLevel = i;
     if (!daily && event == null) game.prefetchAround(i);
-    _pickBoard();
+    _pickBoard(draw: draw || other);
     board = BoardState(level);
     run = SnakeRun(board, zen: zen, pace: _pace);
     view.setBoard(board, run);
@@ -387,6 +422,7 @@ class GameScene extends Screen {
     _hud.relayout();
     _syncButtons();
     _setupLevel();
+    _maybeWelcome();
   }
 
   void _leave() => zen ? game.showZen() : game.showHome(focus: game.progress.nextLevel, daily: daily, event: event != null);
@@ -437,13 +473,18 @@ class GameScene extends Screen {
 
   /// H-1: the next campaign level — through the game when its endless
   /// chapter isn't made yet (made off the UI thread first), else right here.
+  // H-2: and through the game when its fresh layout isn't made yet.
   void _openNext(int i) {
-    if (i >= kLevelCount && !game.table.isEndlessCached(i ~/ kLevelsPerChapter) && game.backgroundPrep && !kIsWeb) {
+    if (game.backgroundPrep && !kIsWeb && ((i >= kLevelCount && !game.table.isEndlessCached(i ~/ kLevelsPerChapter)) || !game.freshReadyFor(i))) {
       game.startGame(i);
       return;
     }
-    _load(i);
+    _load(i, draw: true);
   }
+
+  /// Restart: a campaign level opens anew (a fresh layout when the switch is
+  /// on); Zen, the daily and events start their board again.
+  void _restart() => zen || daily || event != null ? _load(index) : _openNext(index);
 
   void _afterCelebration() {
     celebrating = false;
@@ -493,7 +534,7 @@ class GameScene extends Screen {
 
   // ---- fixed-step logic --------------------------------------------------------
   void _tick(double step) {
-    if (paused || celebrating) return;
+    if (paused || celebrating || welcome != null) return; // H-3: the level waits for the welcome
     if (_pendingToast != null) {
       _toast(_pendingToast!);
       _pendingToast = null;
@@ -591,7 +632,7 @@ class GameScene extends Screen {
     }
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
-    result = game.progress.complete(index, run.starsCollected);
+    result = game.progress.complete(index, run.starsCollected, latest: fresh != null); // H-2: latest result counts
     game.progress.wins++;
     game.adRules.noteWin(); // E-9: only campaign wins count toward an ad break
     final m = medals;
@@ -856,6 +897,10 @@ class GameScene extends Screen {
 
   @override
   void pointerDown(int pointer, Offset p, double ts) {
+    if (welcome != null) {
+      if (welcome!.tap()) game.uiFeedback(); // H-3: the first tap begins the chapter
+      return;
+    }
     for (final b in _activeButtons) {
       if (b.hit(p) && _buttonPointer == null) {
         _pressedButton = b..down = true;
@@ -997,7 +1042,12 @@ class GameScene extends Screen {
   @override
   void update(double dt) {
     if (toastLeft > 0) toastLeft -= math.min(dt, 0.05) * 1000; // a slow frame never eats a toast
-    if (!paused && !celebrating) {
+    final w = welcome;
+    if (w != null) {
+      w.update(dt);
+      if (w.done) welcome = null;
+    }
+    if (!paused && !celebrating && welcome == null) {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
     }
@@ -1021,7 +1071,9 @@ class GameScene extends Screen {
 
   @override
   bool onBack() {
-    if (celebrating) {
+    if (welcome != null) {
+      welcome!.close();
+    } else if (celebrating) {
       _afterCelebration();
     } else if (paused) {
       paused = false;
@@ -1091,7 +1143,7 @@ class _Hud extends Component {
                 ? 'Event  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
                 : scene.zen
                 ? '${l.grid}×${l.grid}  ·  the snake follows you, no rush'
-                : '${scene.tier!.label}${scene.little ? ' · little board' : ''}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
+                : '${scene.tier!.label}${scene.little ? ' · little board' : ''}${scene.fresh != null ? ' · fresh' : ''}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
         Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
     _dailyLine = null;
     _timeLine = null;
@@ -1389,6 +1441,7 @@ class _Hud extends Component {
         ..color = Palette.star);
       s._celebrateButton.render(canvas, pulse: math.sin(v.nowMs / 260) * 0.03);
     }
+    s.welcome?.render(canvas, vis); // H-3: over everything while it plays
   }
 
   /// F-11: the live speed clock beside the star slots, led by the best medal

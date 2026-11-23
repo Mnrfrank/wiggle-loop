@@ -37,9 +37,10 @@ sealed class _Row {
   double y = 0; // content y, set by the layout
 }
 
+/// H-2: a few calm lines that explain the row above (no tap).
 class _Label extends _Row {
-  _Label(this.text) : super(70);
-  final String text;
+  _Label(this.text, [double h = 70]) : super(h);
+  final String Function() text;
 }
 
 class _Toggle extends _Row {
@@ -86,6 +87,14 @@ class _Shop extends _Row {
   final void Function() go;
 }
 
+/// H-2: how fresh levels work, in the player's words (Settings → Levels).
+const kFreshNoteOn = 'On: each time you open a level — from the map, with NEXT or Restart — it gets a new layout, '
+    'still easy, medium or hard in its place. A retry after the snake is trapped, or a step back, keeps the board. '
+    "A level's stars become your latest result, so your total can go up or down. Claim star skins while you have the stars: "
+    'claimed skins stay yours.';
+const kFreshNoteOff = 'Off: every level keeps its own layout, played in order from level 1, and its best stars are kept. '
+    'Turn it on for a new layout each time you open a level — your latest result then counts, up or down.';
+
 class SettingsScene extends MenuScreen {
   SettingsScene() : super('Settings', 'Make it sound, feel and look like yours');
 
@@ -117,6 +126,23 @@ class SettingsScene extends MenuScreen {
         _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off saves battery', () => _p.highRefresh,
             (v) => _p.highRefresh = v), // E-6
         _Mode(),
+      ]
+    ),
+    // ===== H-2: FRESH LEVELS =====
+    (
+      'Levels',
+      [
+        _Toggle('fresh', 'Fresh levels', 'a new layout each time you open a level', () => _p.fresh, (v) {
+          if (v) _p.keepEarnedSkins(); // skins reached until now are yours for good
+          _p.fresh = v;
+          if (!v) {
+            game.forgetFresh();
+            _p.keepEarnedSkins();
+          } else {
+            game.prefetchFresh(_p.nextLevel); // the next level's first fresh layout, made ahead
+          }
+        }),
+        _Label(() => _p.fresh ? kFreshNoteOn : kFreshNoteOff, 262),
       ]
     ),
     (
@@ -259,7 +285,7 @@ class SettingsScene extends MenuScreen {
           case _Shop():
             _shop(canvas, row);
           case _Label():
-            break;
+            _paintNote(canvas, row);
         }
       }
     }
@@ -269,6 +295,21 @@ class SettingsScene extends MenuScreen {
   }
 
   Color get _labelInk => onSkyInk.withValues(alpha: 0.8);
+
+  /// H-2: the note under a switch — a soft inset with a little info mark.
+  void _paintNote(Canvas c, _Label l) {
+    final box = Rect.fromLTWH(_x + 30, l.y + 4, _w - 60, l.h - 26);
+    c.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(30)), Paint()..color = Palette.white.withValues(alpha: 0.42));
+    c.drawRRect(RRect.fromRectAndRadius(box.deflate(1), const Radius.circular(30)), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = harmony.cardLip.withValues(alpha: 0.9));
+    final mark = Offset(box.left + 46, box.top + 46);
+    c.drawCircle(mark, 22, Paint()..color = harmony.next);
+    final i = cachedText('i', Fonts.display(32, color: harmony.nextText));
+    i.paint(c, mark - Offset(i.width / 2, i.height / 2 + 1));
+    cachedText(l.text(), Fonts.body(29, color: harmony.inkSoft), maxWidth: box.width - 118).paint(c, Offset(box.left + 88, box.top + 22));
+  }
 
   void _title(Canvas c, String t, String? sub, double y, double h) {
     final tt = cachedText(t, Fonts.display(46, color: harmony.ink));

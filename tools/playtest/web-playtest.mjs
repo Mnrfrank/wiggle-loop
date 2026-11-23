@@ -176,6 +176,22 @@ await cmd('solve3'); s = await until(x => x.phase === 'escaped' || x.phase === '
 check('endless: level 501 escapes 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`); await shot('18-endless');
 await cmd('home'); await wait(800);
 
+// ---- H-2: fresh levels: every open draws a new fair layout of the same size ----
+await cmd('fresh:1');
+await p.evaluate(() => window.wiggle2goto(30)); s = await until(x => x.scene === 'game' && x.level === 30, 20000);
+const fresh1 = s.layout; check('fresh: level 31 opens on a fresh layout', s.fresh === true, JSON.stringify([s.scene, s.fresh]));
+await p.evaluate(() => window.wiggle2goto(30)); s = await until(x => x.scene === 'game' && x.layout !== fresh1, 20000);
+check('fresh: opening it again draws another', s.fresh === true && s.layout !== fresh1);
+await cmd('solve3'); s = await until(x => x.phase === 'escaped' || x.phase === 'failed', 60000);
+check('fresh: the new layout escapes 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`);
+await cmd('fresh:0'); await cmd('home'); await wait(800);
+
+// ---- H-3: the first visit to a chapter plays its welcome; a tap begins ----
+await p.evaluate(() => window.wiggle2goto(50)); s = await until(x => x.scene === 'game' && x.level === 50, 20000);
+check('welcome: chapter 3 greets the player', s.welcome === true, JSON.stringify([s.scene, s.welcome])); await wait(2200); await shot('19-chapter-welcome');
+await tap(540, 1000); s = await until(x => x.welcome === false, 3000); check('welcome: a tap begins the level', s.welcome === false && s.phase === 'build');
+await cmd('home'); await wait(800);
+
 // ---- home map scroll ----
 await swipe(540, 600, 540, 1300); await shot('16-home-scrolled');
 console.log(results.join('\n')); console.log(`${results.length - fails}/${results.length} pass`);

@@ -183,6 +183,8 @@ class SkinsScene extends MenuScreen {
       cachedText(s.name, Fonts.display(54, color: harmony.ink)).paint(canvas, Offset(r.left + 36, r.top + 320));
       final status = equipped
           ? 'Equipped'
+          : p.canClaim(s) && p.fresh
+              ? 'Tap to claim it' // H-2: stars can fall with fresh levels — claimed skins stay
           : owned
               ? 'Tap to equip'
               : s.event != null
@@ -222,6 +224,11 @@ class SkinsScene extends MenuScreen {
       if (!_card(i).contains(p)) continue;
       final s = kSkins[i];
       if (pr.owns(s)) {
+        if (pr.canClaim(s)) {
+          pr.claim(s); // H-2: kept for good, whatever the stars do later
+          _toast = '${s.name} is yours for good';
+          _toastAt = t;
+        }
         pr.skin = s.id;
         game.haptic(HapticFeedback.mediumImpact);
         game.saveProgress();

@@ -239,6 +239,22 @@ class GameLoop {
     final ok = await until(() => z.run.phase == RunPhase.escaped, maxMs: 120000);
     check('zen level ${zen + 1} escapes', ok);
     await wait(2000);
+    // H-2: fresh levels — level 3 on a new fair layout (made in the background), escaped with 3 stars
+    game.debugCommand('fresh:1');
+    game.startGame(2);
+    await until(() => game.gameScene?.index == 2 && game.gameScene!.isLoaded && game.gameScene!.fresh != null, maxMs: 30000);
+    check('fresh level 3 draws a new layout', game.gameScene?.fresh != null);
+    await escapeLevel('fresh level 3', 3);
+    game.debugCommand('fresh:0');
+    // H-3: the first visit to chapter 2 plays its welcome (on video); a tap begins the level
+    game.startGame(25);
+    await until(() => game.gameScene?.index == 25 && game.gameScene!.isLoaded, maxMs: 30000);
+    final w = game.gameScene!;
+    check('chapter 2 welcome plays', w.welcome != null || game.progress.isDone(25));
+    await wait(2600);
+    await tap(const Offset(540, 1000));
+    await until(() => w.welcome == null, maxMs: 3000);
+    check('a tap begins chapter 2', w.welcome == null);
     await wait(3000); // the editor's self-playing preview, on video
   }
 
