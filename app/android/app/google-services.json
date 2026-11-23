@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "366306446713",
+    "project_id": "wiggle-loop",
+    "storage_bucket": "wiggle-loop.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:366306446713:android:ef7f06bb890c30a7eef3a8",
+        "android_client_info": {
+          "package_name": "com.wiggle.loop"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNnlOx0X9hNMfJoV_-6FZG-48zNSx-WtI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
