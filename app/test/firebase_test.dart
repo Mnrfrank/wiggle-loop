@@ -1,0 +1,33 @@
+// ===== J-1 / J-2: FIREBASE CRASHLYTICS + ORACLE RUNNER WIRING =====
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wiggle_loop/meta/crash_reports.dart';
+
+void main() {
+  test('crash reports stay off in tests and never throw', () async {
+    await CrashReports.init();
+    expect(CrashReports.on, isFalse);
+    CrashReports.log('breadcrumb');
+    CrashReports.key('level', 3);
+    CrashReports.caught(StateError('x'), StackTrace.current);
+  });
+
+  test('the Firebase Gradle plugins only join the build with a google-services.json', () {
+    final app = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(app, contains('if (file("google-services.json").exists())'));
+    expect(app, contains('com.google.firebase.crashlytics'));
+    final settings = File('android/settings.gradle.kts').readAsStringSync();
+    expect(settings, contains('id("com.google.gms.google-services")'));
+    expect(settings, contains('apply false'));
+  });
+
+  test('CI jobs can run on the Oracle runner, the iPhone check stays on GitHub', () {
+    final wf = File('../.github/workflows/flutter-app.yml').readAsStringSync();
+    expect(RegExp(r"vars\.ORACLE_TESTS == 'true'").allMatches(wf).length, 2, reason: 'test + promote');
+    expect(RegExp(r"vars\.ORACLE_BUILDS == 'true'").allMatches(wf).length, 2, reason: 'android + bundle');
+    expect(wf, contains('runs-on: macos-latest'));
+    expect(File('../tools/oracle/setup-runner.sh').existsSync(), isTrue);
+    expect(File('../tools/oracle/ensure-flutter.sh').readAsStringSync(), contains('GITHUB_PATH'));
+  });
+}

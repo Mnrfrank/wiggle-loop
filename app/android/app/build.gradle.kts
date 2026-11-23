@@ -4,6 +4,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// ===== J-1: FIREBASE CRASHLYTICS =====
+// The Firebase plugins join the build only when the project's
+// google-services.json is in place (docs/firebase-setup.md). Without it every
+// build still works and the game simply runs without crash reports.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+}
+
 // ===== E-13: STORE BUILD =====
 // WIGGLE_PLAY_STORE=true marks the Google Play build (CI's bundle job): it
 // needs your AdMob app id in WIGGLE_ADMOB_APP_ID and refuses to build without

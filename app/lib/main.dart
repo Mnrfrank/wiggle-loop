@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'game/wiggle_game.dart';
+import 'meta/crash_reports.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  await CrashReports.init(); // J-1: Firebase Crashlytics (off until the project is connected)
   runApp(const WiggleApp());
 }
 
