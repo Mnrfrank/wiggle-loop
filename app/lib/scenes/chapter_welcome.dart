@@ -17,7 +17,7 @@ import 'package:flutter/painting.dart' show HSLColor, TextStyle;
 import '../levels/chapters.dart';
 import '../levels/endless.dart';
 import '../levels/rng.dart';
-import '../ui/candy.dart' show cachedText;
+import '../ui/candy.dart' show cachedText, plainCopy;
 import '../ui/kit.dart' show drawPainting;
 import '../ui/theme.dart';
 
@@ -75,7 +75,7 @@ class WelcomeTheme {
 
   String get title => 'Chapter ${chapter + 1}';
   String get name => chapterSpec(chapter).painting;
-  String get idea => chapterSpec(chapter).hints.first;
+  String get idea => plainCopy(chapterSpec(chapter).hints.first); // the bundled fonts have no ⟳ ⟲ glyphs
   String get detail {
     final s = chapterSpec(chapter);
     return '${s.grid}×${s.grid} boards · $kLevelsPerChapter levels · easy to hard';
