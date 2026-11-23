@@ -18,6 +18,7 @@ import '../meta/zen.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import 'campaign_order.dart';
+import 'endless.dart';
 import 'chapters.dart';
 import 'rng.dart';
 
@@ -165,8 +166,9 @@ bool _denConnected(_Def def) {
 }
 
 // ---- one generation attempt ------------------------------------------------
-LevelDef? tryGenerate(int chapter, int li, Rnd rnd, int relax, Set<int>? pic, int index, {int? grid}) {
-  final spec = kChapters[chapter];
+LevelDef? tryGenerate(int chapter, int li, Rnd rnd, int relax, Set<int>? pic, int index, {int? grid, ChapterSpec? spec}) {
+  // H-1: an endless chapter passes its own blend of rules
+  spec ??= kChapters[chapter];
   final g = grid ?? spec.grid; // E-3: small-board variants pass their own size
   int key(XY c) => c.$2 * 64 + c.$1;
 
@@ -552,21 +554,41 @@ class LevelTable {
   final Map<int, LevelDef> _cache = {}; // by design index
 
   /// E-11: the level at map slot [slot] (chapters run easy → hard): the
-  /// generated level kCampaignOrder[slot].
-  LevelDef level(int slot) => design(kCampaignOrder[slot]);
+  /// generated level kCampaignOrder[slot]. H-1: slots past the designed 500
+  /// come from the endless chapters.
+  LevelDef level(int slot) => slot < kLevelCount ? design(kCampaignOrder[slot]) : endlessChapter(slot ~/ kLevelsPerChapter)[slot % kLevelsPerChapter];
+
+  // ===== H-1: ENDLESS CHAPTERS =====
+  final Map<int, List<LevelDef>> _endless = {};
+
+  /// Endless chapter [c]'s 25 levels in map order (made here when not made
+  /// ahead on a background isolate — tests, the web).
+  List<LevelDef> endlessChapter(int c) => _endless[c] ??= generateEndlessChapter(c);
+  bool isEndlessCached(int c) => _endless.containsKey(c);
+  void storeEndless(int c, List<LevelDef> levels) => _endless[c] ??= levels;
+
+  /// The painting level [l] paints (its chapter's: designed or generated).
+  List<(double, double)?>? paintingOf(LevelDef l) => l.chapter > kChapters.length ? endlessPainting(l.chapter - 1) : paintings[l.painting];
+
+  /// The points of chapter [c]'s painting (designed or generated).
+  List<(double, double)?>? chapterPainting(int c) => c < kChapters.length ? paintings[kChapters[c].painting] : endlessPainting(c);
 
   /// The generated level [d] in the web build's order (parity tests, effort table).
   LevelDef design(int d) => _cache[d] ??= _generate(d);
 
-  bool isCached(int slot) => _cache.containsKey(kCampaignOrder[slot]);
+  bool isCached(int slot) => slot < kLevelCount ? _cache.containsKey(kCampaignOrder[slot]) : isEndlessCached(slot ~/ kLevelsPerChapter);
 
   /// Stores a level generated elsewhere (a background isolate): the same pure
   /// function of the slot, so the result is identical.
-  void store(int slot, LevelDef def) => _cache[kCampaignOrder[slot]] ??= def;
+  void store(int slot, LevelDef def) {
+    if (slot < kLevelCount) _cache[kCampaignOrder[slot]] ??= def;
+  }
 
   /// Generates the level at map slot [slot] from [paintings] alone (no table
   /// state), so it can run on a background isolate.
-  static LevelDef generateIn(Paintings paintings, int slot) => LevelTable(paintings)._generate(kCampaignOrder[slot]);
+  static LevelDef generateIn(Paintings paintings, int slot) => slot < kLevelCount
+      ? LevelTable(paintings)._generate(kCampaignOrder[slot])
+      : generateEndlessChapter(slot ~/ kLevelsPerChapter)[slot % kLevelsPerChapter];
 
   LevelDef _generate(int index) {
     final chapter = index ~/ kLevelsPerChapter, li = index % kLevelsPerChapter;
@@ -597,7 +619,7 @@ class LevelTable {
             bestScore = score;
           }
         }
-        if (best != null) return _withPicture(best, mode, bestScore);
+        if (best != null) return withPicture(best, mode, bestScore);
       }
     }
     for (var attempt = 0; attempt < 360; attempt++) {
@@ -677,12 +699,15 @@ class LevelTable {
   final Map<int, LevelDef?> _small = {};
 
   /// The little-board twin of the level at map slot [slot] (null: none, play the original).
-  LevelDef? small(int slot) => _small.putIfAbsent(kCampaignOrder[slot], () => generateSmallDesign(kCampaignOrder[slot]));
-  bool isSmallCached(int slot) => _small.containsKey(kCampaignOrder[slot]);
-  void storeSmall(int slot, LevelDef? def) => _small.putIfAbsent(kCampaignOrder[slot], () => def);
+  /// (H-1: endless chapters have no little twins.)
+  LevelDef? small(int slot) => slot >= kLevelCount ? null : _small.putIfAbsent(kCampaignOrder[slot], () => generateSmallDesign(kCampaignOrder[slot]));
+  bool isSmallCached(int slot) => slot >= kLevelCount || _small.containsKey(kCampaignOrder[slot]);
+  void storeSmall(int slot, LevelDef? def) {
+    if (slot < kLevelCount) _small.putIfAbsent(kCampaignOrder[slot], () => def);
+  }
 
   /// The twin of the level at map slot [slot], made from scratch (background isolates).
-  static LevelDef? generateSmall(int slot) => generateSmallDesign(kCampaignOrder[slot]);
+  static LevelDef? generateSmall(int slot) => slot >= kLevelCount ? null : generateSmallDesign(kCampaignOrder[slot]);
 
   /// The twin of generated level [i] (design index; pinned by test/little_test.dart).
   static LevelDef? generateSmallDesign(int i) {
@@ -728,28 +753,6 @@ class LevelTable {
     throw StateError('daily generation failed for day $day');
   }
 
-  LevelDef _withPicture(LevelDef d, String mode, double score) => LevelDef(
-        index: d.index,
-        chapter: d.chapter,
-        level: d.level,
-        grid: d.grid,
-        speed: d.speed,
-        title: d.title,
-        hints: d.hints,
-        painting: d.painting,
-        den: d.den,
-        exit: d.exit,
-        rows: d.rows,
-        par: d.par,
-        meta: LevelMeta(
-          path: d.meta!.path,
-          detours: d.meta!.detours,
-          portalBoundary: d.meta!.portalBoundary,
-          picture: true,
-          picMode: mode,
-          pictureScore: score,
-        ),
-      );
 
   static Paintings parsePaintings(Map<String, dynamic> j) => {
         for (final e in j.entries)
@@ -790,3 +793,26 @@ bool _starFair(LevelDef def) {
   return true;
 }
 
+/// A finale candidate marked as tracing the painting ([mode], [score]).
+LevelDef withPicture(LevelDef d, String mode, double score) => LevelDef(
+        index: d.index,
+        chapter: d.chapter,
+        level: d.level,
+        grid: d.grid,
+        speed: d.speed,
+        title: d.title,
+        hints: d.hints,
+        painting: d.painting,
+        den: d.den,
+        exit: d.exit,
+        rows: d.rows,
+        par: d.par,
+        meta: LevelMeta(
+          path: d.meta!.path,
+          detours: d.meta!.detours,
+          portalBoundary: d.meta!.portalBoundary,
+          picture: true,
+          picMode: mode,
+          pictureScore: score,
+        ),
+      );

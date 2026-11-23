@@ -33,7 +33,11 @@ abstract class MenuScreen extends Screen {
       maxWidth: 760); // E-10: kept clear of the back key (it ends at x 174, y 216)
 
   /// The player's hour of the journey (their place on the map).
-  double get journey => (game.progress.nextLevel / 499).clamp(0.0, 1.0);
+  /// H-1: past chapter 20 a new day begins every 20 chapters (as the map).
+  double get journey {
+    final n = game.progress.nextLevel;
+    return n < 500 ? (n / 499).clamp(0.0, 1.0) : ((n - 500) / 500) % 1.0;
+  }
   bool get _night => nightAt(skyHour(journey)) > 0.5;
 
   /// Text drawn straight on the sky (labels between cards): ink by day,

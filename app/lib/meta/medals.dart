@@ -13,6 +13,8 @@ import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/routes.dart';
 import '../board/snake.dart';
+import '../levels/endless.dart';
+import '../levels/fresh.dart';
 import '../levels/generator.dart';
 
 enum Medal {
@@ -143,6 +145,20 @@ String formatTime(double seconds) {
 /// made on a background isolate (null when the slot has no twin).
 Future<(LevelDef, MedalTimes)?> prepareLittleInBackground(int index) => Isolate.run(() {
       final l = LevelTable.generateSmall(index);
+      return l == null ? null : (l, medalTimes(l));
+    });
+
+/// H-1: endless chapter [c] (all 25 levels, map order) and their medal
+/// targets, made on a background isolate (a few seconds on a phone).
+Future<(List<LevelDef>, List<MedalTimes>)> prepareChapterInBackground(int c) => Isolate.run(() {
+      final l = generateEndlessChapter(c);
+      return (l, [for (final x in l) medalTimes(x)]);
+    });
+
+/// H-2: a fresh layout for [ask] and its medal targets (null when none could
+/// be made in the attempt budget). [ask] is plain data, safe to send.
+Future<(LevelDef, MedalTimes)?> prepareFreshInBackground(FreshAsk ask) => Isolate.run(() {
+      final l = generateFresh(ask);
       return l == null ? null : (l, medalTimes(l));
     });
 

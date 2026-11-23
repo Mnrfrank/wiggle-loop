@@ -41,6 +41,6 @@ void main() {
     final p = Progress()..trophies.addAll({0, 7});
     final back = Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
     expect(back.trophies, {0, 7});
-    expect(Progress.fromJson({'trophies': [3, 99, 'x', -1]}).trophies, {3});
+    expect(Progress.fromJson({'trophies': [3, 99, 1000, 'x', -1]}).trophies, {3, 99}); // H-1: 1000 chapters
   });
 }

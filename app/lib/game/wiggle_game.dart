@@ -16,9 +16,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../debug/bridge.dart';
 import '../debug/game_loop.dart';
-import '../levels/chapters.dart' show kLevelCount, kLevelsPerChapter;
+import '../levels/chapters.dart' show kCampaignLevels, kLevelCount, kLevelsPerChapter;
+import '../levels/fresh.dart';
 import '../levels/generator.dart';
 import '../scenes/game_scene.dart';
+import '../board/level_def.dart';
 import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
@@ -239,6 +241,9 @@ class WiggleGame extends FlameGame {
         'dist': g.run.dist,
         'bumped': g.run.bumped,
         'solved': g.board.solved,
+        'fresh': g.fresh != null, // H-2
+        'welcome': g.welcome != null, // H-3
+        'layout': g.board.level.canonical().hashCode,
         'buttons': [
           for (final b in g.buttons)
             if (b.visible) b.id,
@@ -276,6 +281,11 @@ class WiggleGame extends FlameGame {
           );
           progress.recordRun(i, 20000 + i * 100, i % 4); // F-11: a spread of medals for screenshots
         }
+      case 'fresh': // H-2: fresh levels on (1) / off (0)
+        progress.keepEarnedSkins(); // reached until now: kept
+        progress.fresh = parts[1] == '1';
+        if (!progress.fresh) forgetFresh();
+        saveProgress();
       case 'home':
         showHome();
       case 'gallery':
@@ -287,8 +297,10 @@ class WiggleGame extends FlameGame {
       case 'settings':
         showSettings();
       case 'solve': // closes the route on the open level (driver shortcut)
+        gameScene?.welcome = null; // H-3: a driver skips the chapter welcome
         gameScene?.board.applySolution();
       case 'solve3': // the 3-star route instead (every star detour walked)
+        gameScene?.welcome = null;
         final g = gameScene;
         if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
       case 'zenplay':
@@ -326,7 +338,6 @@ class WiggleGame extends FlameGame {
   // to open are generated on a background isolate so NEXT / PLAY never freeze.
   // Same pure function of the index, so the levels are identical. (Web has no
   // isolates: it generates on demand as before.)
-  final Set<int> _prefetching = {};
 
   final Map<int, MedalTimes> _medals = {};
 
@@ -336,57 +347,159 @@ class WiggleGame extends FlameGame {
 
   // ===== E-3: LITTLE BOARDS =====
   /// Medal targets of the little-board twin of campaign level [i].
-  MedalTimes littleMedalsFor(int i) => _medals[kLevelCount + i] ??= medalTimes(table.small(i)!);
+  // H-1: little twins' medals live at negative keys (-1 - slot): every
+  // positive key can be a campaign slot now (25,000 of them)
+  MedalTimes littleMedalsFor(int i) => _medals[-1 - i] ??= medalTimes(table.small(i)!);
 
   /// Whether campaign level [i] plays on its little board for this player now.
   bool playsLittle(int i) => Pace.little(progress.mode, i) && table.small(i) != null;
 
   // ONE background job at a time: a cheap phone has few cores, and the UI
   // thread (and the rest of the phone) must keep running smoothly meanwhile.
-  final List<int> _prefetchQueue = [];
+  // Jobs are keyed (for dedupe): 'L<slot>' a designed level, 'S<slot>' a
+  // little twin, 'C<chapter>' a whole endless chapter, 'F<key>' a fresh layout.
+  final List<(String, Future<void> Function())> _prefetchQueue = [];
+  final Set<String> _prefetching = {};
   bool _prefetchBusy = false;
 
-  void prefetchLevel(int i) {
-    if (kIsWeb || i < 0 || i >= kLevelCount) return;
-    if (Pace.little(progress.mode, i)) {
-      // E-3: the little twin is the one this player will open (key kLevelCount + i)
-      if (table.isSmallCached(i) || !_prefetching.add(kLevelCount + i)) return;
-      _prefetchQueue.add(kLevelCount + i);
-    } else {
-      if ((table.isCached(i) && _medals.containsKey(i)) || !_prefetching.add(i)) return;
-      _prefetchQueue.add(i);
-    }
+  void _queue(String key, Future<void> Function() job) {
+    if (kIsWeb || !_prefetching.add(key)) return;
+    _prefetchQueue.add((key, job));
     _nextPrefetch();
+  }
+
+  void prefetchLevel(int i) {
+    if (kIsWeb || i < 0 || i >= kCampaignLevels) return;
+    if (i >= kLevelCount) {
+      // H-1: an endless level comes with its whole chapter
+      final c = i ~/ kLevelsPerChapter;
+      if (table.isEndlessCached(c)) return;
+      _queue('C$c', () => _storeChapter(c, prepareChapterInBackground(c)));
+    } else if (Pace.little(progress.mode, i)) {
+      // E-3: the little twin is the one this player will open
+      if (table.isSmallCached(i)) return;
+      _queue('S$i', () => _storeLittle(i, prepareLittleInBackground(i)));
+    } else {
+      if (table.isCached(i) && _medals.containsKey(i)) return;
+      _queue('L$i', () => prepareInBackground(table.paintings, i).then((r) {
+            table.store(i, r.$1);
+            _medals[i] ??= r.$2;
+          }));
+    }
   }
 
   void _nextPrefetch() {
     if (_prefetchBusy || _prefetchQueue.isEmpty) return;
     _prefetchBusy = true;
-    final i = _prefetchQueue.removeAt(0);
-    final Future<void> job = i >= kLevelCount
-        ? prepareLittleInBackground(i - kLevelCount).then((r) {
-            table.storeSmall(i - kLevelCount, r?.$1);
-            if (r != null) _medals[i] ??= r.$2;
-          })
-        : prepareInBackground(table.paintings, i).then((r) {
-            table.store(i, r.$1);
-            _medals[i] ??= r.$2;
-          });
-    job
-        .catchError((Object e) => gameLog('prefetch $i failed: $e'))
+    final (key, job) = _prefetchQueue.removeAt(0);
+    job()
+        .catchError((Object e) => gameLog('prefetch $key failed: $e'))
         .whenComplete(() {
-          _prefetching.remove(i);
+          _prefetching.remove(key);
           _prefetchBusy = false;
           _nextPrefetch();
         });
   }
 
+  Future<void> _storeLittle(int i, Future<(LevelDef, MedalTimes)?> made) => made.then((r) {
+        table.storeSmall(i, r?.$1);
+        if (r != null) _medals[-1 - i] ??= r.$2;
+      });
+
+  /// H-1: keeps an endless chapter made in the background (levels + medals).
+  Future<void> _storeChapter(int c, Future<(List<LevelDef>, List<MedalTimes>)> made) => made.then((r) {
+        table.storeEndless(c, r.$1);
+        for (var k = 0; k < r.$2.length; k++) {
+          _medals[c * kLevelsPerChapter + k] ??= r.$2[k];
+        }
+        gameLog('H-1: chapter ${c + 1} made in the background');
+      });
+
+  // ===== H-2: FRESH LEVELS =====
+  /// Fresh layouts made ahead, by slot (-1 - slot on a little board); null =
+  /// none could be made this time (the slot's own level plays).
+  final Map<int, (LevelDef, MedalTimes)?> _freshReady = {};
+
+  /// Whether opening campaign slot [i] draws a fresh layout: the switch is on
+  /// (level 1 keeps its own board while the tap coach is teaching on it).
+  bool wantsFresh(int i) => progress.fresh && i >= 0 && i < kCampaignLevels && (i > 0 || progress.coached);
+
+  bool _littleNow(int i) => Pace.little(progress.mode, i);
+  int _freshKey(int i) => _littleNow(i) ? -1 - i : i;
+
+  bool _refCached(int i) => i >= kLevelCount
+      ? table.isEndlessCached(i ~/ kLevelsPerChapter)
+      : _littleNow(i)
+          ? table.isSmallCached(i)
+          : table.isCached(i);
+
+  /// The slot's own level (or its little twin) made first: a fresh layout
+  /// matches its difficulty.
+  Future<void> _refPrepared(int i) {
+    if (_refCached(i)) return Future.value();
+    if (i >= kLevelCount) {
+      final c = i ~/ kLevelsPerChapter;
+      return _storeChapter(c, prepareChapterInBackground(c));
+    }
+    if (_littleNow(i)) return _storeLittle(i, prepareLittleInBackground(i));
+    return prepareInBackground(table.paintings, i).then((r) {
+      table.store(i, r.$1);
+      _medals[i] ??= r.$2;
+    });
+  }
+
+  FreshAsk _askFor(int i) {
+    final ref = (_littleNow(i) ? table.small(i) : null) ?? table.level(i);
+    progress.freshDraw++; // every layout drawn is a new one, across sessions too
+    return FreshAsk.of(ref, i, progress.freshDraw, picture: table.chapterPainting(i ~/ kLevelsPerChapter));
+  }
+
+  Future<void> _makeFresh(int i) async {
+    await _refPrepared(i);
+    final key = _freshKey(i);
+    if (_freshReady.containsKey(key)) return;
+    _freshReady[key] = await prepareFreshInBackground(_askFor(i));
+  }
+
+  /// Makes slot [i]'s next fresh layout ahead (background isolate).
+  void prefetchFresh(int i) {
+    if (kIsWeb || !wantsFresh(i) || _freshReady.containsKey(_freshKey(i))) return;
+    _queue('F${_freshKey(i)}', () => _makeFresh(i));
+  }
+
+  /// Whether slot [i] can open now without making anything on the UI thread.
+  bool freshReadyFor(int i) => !wantsFresh(i) || _freshReady.containsKey(_freshKey(i));
+
+  /// Slot [i]'s fresh layout and its medals (null: switch off, or none could
+  /// be made — the slot's own level plays). Taken: the next open draws another.
+  (LevelDef, MedalTimes)? takeFresh(int i) {
+    if (!wantsFresh(i)) return null;
+    final key = _freshKey(i);
+    (LevelDef, MedalTimes)? r;
+    if (_freshReady.containsKey(key)) {
+      r = _freshReady.remove(key);
+    } else {
+      final def = generateFresh(_askFor(i)); // web + tests: made now
+      r = def == null ? null : (def, medalTimes(def));
+    }
+    prefetchFresh(i); // the next Restart's layout
+    saveProgress(); // the draw count
+    return r;
+  }
+
+  /// The game mode changed or the switch was turned off: layouts made for the
+  /// old board size are dropped.
+  void forgetFresh() => _freshReady.clear();
+
   /// The next level is made ahead; the chapter finale (the slow one) once the
   /// player is within a few levels of it.
   void prefetchAround(int i) {
     prefetchLevel(i + 1);
+    prefetchFresh(i + 1); // H-2
     final finale = (i ~/ kLevelsPerChapter) * kLevelsPerChapter + kLevelsPerChapter - 1;
     if (finale - i <= 4) prefetchLevel(finale);
+    // H-1: the next endless chapter is made from the middle of this one on
+    if (i % kLevelsPerChapter >= 10) prefetchLevel(finale + 1);
   }
 
   void _show(Screen scene, {bool back = false}) {
@@ -442,16 +555,40 @@ class WiggleGame extends FlameGame {
   bool _preparing = false;
 
   void startGame(int index, {bool zen = false}) {
+    // H-2: a fresh layout not made yet is made off the UI thread first
+    if (!zen && backgroundPrep && !kIsWeb && !freshReadyFor(index)) {
+      if (_preparing) return;
+      _preparing = true;
+      _makeFresh(index).catchError((Object e) => gameLog('fresh prep ${index + 1} failed: $e')).whenComplete(() {
+        _preparing = false;
+        if (!freshReadyFor(index)) _freshReady[_freshKey(index)] = null; // never loop: its own level plays
+        startGame(index, zen: zen);
+      });
+      return;
+    }
     // E-9: a little-board twin not made yet (opened from the map, or after a
     // mode change) is made off the UI thread first — it used to freeze the
     // frame for up to ~1 s on a phone
+    // H-1: an endless chapter not made yet is made off the UI thread first
+    if (!zen && backgroundPrep && !kIsWeb && index >= kLevelCount && !table.isEndlessCached(index ~/ kLevelsPerChapter)) {
+      if (_preparing) return;
+      _preparing = true;
+      final c = index ~/ kLevelsPerChapter;
+      _storeChapter(c, prepareChapterInBackground(c))
+          .catchError((Object e) => gameLog('chapter prep ${c + 1} failed: $e'))
+          .whenComplete(() {
+            _preparing = false;
+            _startNow(index, zen: zen);
+          });
+      return;
+    }
     if (!zen && backgroundPrep && !kIsWeb && Pace.little(progress.mode, index) && !table.isSmallCached(index)) {
       if (_preparing) return;
       _preparing = true;
       prepareLittleInBackground(index)
           .then((r) {
             table.storeSmall(index, r?.$1);
-            if (r != null) _medals[kLevelCount + index] ??= r.$2;
+            if (r != null) _medals[-1 - index] ??= r.$2;
           })
           .catchError((Object e) => gameLog('little prep $index failed: $e'))
           .whenComplete(() {
