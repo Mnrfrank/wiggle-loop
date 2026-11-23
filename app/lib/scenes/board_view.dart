@@ -366,7 +366,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void _ghost(Canvas c) {
     final m = board.level.meta;
     if (m == null || !m.picture || m.picMode == null) return;
-    final pts = game.table.paintings[board.level.painting];
+    final pts = game.table.paintingOf(board.level); // H-1: generated paintings too
     if (pts == null) return;
     final map = pictureMapper(pts, m.picMode!);
     final dash = Paint()

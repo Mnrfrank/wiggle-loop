@@ -13,6 +13,7 @@ import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/routes.dart';
 import '../board/snake.dart';
+import '../levels/endless.dart';
 import '../levels/generator.dart';
 
 enum Medal {
@@ -144,6 +145,13 @@ String formatTime(double seconds) {
 Future<(LevelDef, MedalTimes)?> prepareLittleInBackground(int index) => Isolate.run(() {
       final l = LevelTable.generateSmall(index);
       return l == null ? null : (l, medalTimes(l));
+    });
+
+/// H-1: endless chapter [c] (all 25 levels, map order) and their medal
+/// targets, made on a background isolate (a few seconds on a phone).
+Future<(List<LevelDef>, List<MedalTimes>)> prepareChapterInBackground(int c) => Isolate.run(() {
+      final l = generateEndlessChapter(c);
+      return (l, [for (final x in l) medalTimes(x)]);
     });
 
 Future<(LevelDef, MedalTimes)> prepareInBackground(Paintings paintings, int index) => Isolate.run(() {

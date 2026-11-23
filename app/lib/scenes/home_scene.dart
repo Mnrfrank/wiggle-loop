@@ -13,6 +13,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
+import '../levels/endless.dart' show chapterSpec;
 import '../meta/medals.dart';
 import '../meta/pace.dart';
 import '../ui/backdrop.dart' show Backdrop;
@@ -38,6 +39,20 @@ const double kNavY = 1802; // nav keys 240 × 112, centred at x 180 / 540 / 900
 // screen y where content y = scroll: E-13 keeps the lowest chapter card ~70 px clear of the dock
 const double kMapBottom = 1450;
 
+/// H-1: one chapter's length on the map (content units).
+const double kChapterSpan = kLevelsPerChapter * _step + _section;
+
+/// The last level the map shows: the player's chapter + the next one.
+int mapLastShown(int nextLevel) => math.min(kCampaignLevels - 1, (nextLevel ~/ kLevelsPerChapter + 2) * kLevelsPerChapter - 1);
+
+/// The sky's hour on the map at [offset]: chapters 1-20 are one day as
+/// always; after that a new day starts every 20 chapters.
+double mapJourney(double offset) {
+  final day1 = nodeContentY(kLevelCount - 1) - 900;
+  if (offset <= day1) return (offset / day1).clamp(0.0, 1.0);
+  return ((offset - day1) / (20 * kChapterSpan)) % 1.0;
+}
+
 double nodeContentY(int i) => (i ~/ kLevelsPerChapter) * (kLevelsPerChapter * _step + _section) + _section + (i % kLevelsPerChapter) * _step;
 double headerContentY(int c) => c * (kLevelsPerChapter * _step + _section) + 110;
 double nodeX(int i) => 540 + 280 * math.sin(i * 0.72);
@@ -49,7 +64,7 @@ double nodeX(int i) => 540 + 280 * math.sin(i * 0.72);
   Offset at(int k) => Offset(nodeX(k), -nodeContentY(k));
   Offset unit(Offset d) => d.distance == 0 ? const Offset(0, -1) : d / d.distance;
   final o = at(i);
-  final toNext = i + 1 < kLevelCount ? unit(at(i + 1) - o) : null;
+  final toNext = i + 1 < kCampaignLevels ? unit(at(i + 1) - o) : null;
   final toPrev = i > 0 ? unit(at(i - 1) - o) : null;
   var away = -(toNext ?? Offset.zero) - (toPrev ?? Offset.zero);
   if (away.distance < 0.2) {
@@ -91,7 +106,7 @@ class HomeScene extends Screen {
     final p = game.progress;
     Backdrop.release(); // E-9: the play screen's sky isn't needed on the map
     _scroll.min = 0;
-    _scroll.max = nodeContentY(kLevelCount - 1) - 900;
+    _scroll.max = nodeContentY(_lastShown) - 900;
     _scroll.jumpTo(nodeContentY(focus ?? p.nextLevel) - 560);
     final next = p.nextLevel;
     // make the levels about to be played ahead, once the map has settled
@@ -139,7 +154,13 @@ class HomeScene extends Screen {
   double _screenY(double contentY) => kMapBottom - (contentY - _scroll.offset);
 
   /// Where on the climb the view is (0 = chapter 1, 1 = chapter 20): the sky's time of day.
-  double get _journey => (_scroll.offset / (nodeContentY(kLevelCount - 1) - 900)).clamp(0.0, 1.0);
+  /// H-1: past chapter 20 a new day begins every 20 chapters.
+  double get _journey => mapJourney(_scroll.offset);
+
+  // ===== H-1: THE ENDLESS MAP =====
+  /// The map shows the player's chapter and the next one (a peek ahead), not
+  /// all 1000.
+  int get _lastShown => mapLastShown(game.progress.nextLevel);
 
   // ---- input ---------------------------------------------------------------------
   List<CandyButton> get _active => daily.open
@@ -283,7 +304,9 @@ class HomeScene extends Screen {
 
   Iterable<int> _visibleNodes() sync* {
     final top = _scroll.offset + kMapBottom - 150, bottom = _scroll.offset - 500;
-    for (var i = 0; i < kLevelCount; i++) {
+    // H-1: start at the chapter under the view (25,000 levels: never scan from 0)
+    final c0 = math.max(0, (bottom / kChapterSpan).floor() - 1);
+    for (var i = c0 * kLevelsPerChapter; i <= _lastShown; i++) {
       final y = nodeContentY(i);
       if (y < bottom) continue;
       if (y > top) break;
@@ -310,7 +333,9 @@ class HomeScene extends Screen {
     canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, kDockTop + 30)); // E-13: nothing drawn deep under the dock
     final nodes = _visibleNodes().toList(); // once per frame
     _road(canvas, nodes);
-    for (var c = 0; c < kChapters.length; c++) {
+    // H-1: only the chapter cards near the view
+    final cTop = math.min(_lastShown ~/ kLevelsPerChapter, ((_scroll.offset + kMapBottom + 200) / kChapterSpan).floor() + 1);
+    for (var c = math.max(0, ((_scroll.offset - 600) / kChapterSpan).floor()); c <= cTop; c++) {
       final y = _screenY(headerContentY(c));
       if (y > -200 && y < 1760) _header(canvas, c, y);
     }
@@ -341,7 +366,7 @@ class HomeScene extends Screen {
 
   void _road(Canvas canvas, List<int> nodes) {
     if (nodes.isEmpty) return;
-    final first = math.max(0, nodes.first - 1), last = math.min(kLevelCount - 1, nodes.last + 1);
+    final first = math.max(0, nodes.first - 1), last = math.min(_lastShown, nodes.last + 1);
     final reach = game.progress.nextLevel;
     final key = (first, last, reach, _scroll.offset);
     if (key != _roadKey) {
@@ -372,7 +397,7 @@ class HomeScene extends Screen {
 
   void _header(Canvas canvas, int c, double y) {
     final p = game.progress;
-    final spec = kChapters[c];
+    final spec = chapterSpec(c); // H-1: designed or endless
     final open = p.chapterUnlocked(c);
     final done = p.chapterDone(c);
     final r = Rect.fromCenter(center: Offset(540, y), width: 940, height: 200);
@@ -381,7 +406,7 @@ class HomeScene extends Screen {
     final thumb = Rect.fromCircle(center: Offset(r.left + 104, r.center.dy), radius: 74);
     canvas.drawCircle(thumb.center, 78, Paint()..color = Palette.white.withValues(alpha: 0.9));
     canvas.drawCircle(thumb.center, 74, Paint()..color = Palette.canvasPaper);
-    final pts = game.table.paintings[spec.painting];
+    final pts = game.table.chapterPainting(c);
     if (pts != null) {
       canvas.save();
       canvas.clipPath(Path()..addOval(thumb));

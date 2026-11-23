@@ -10,6 +10,8 @@ import 'package:flame/components.dart';
 import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../board/board_state.dart';
 import '../board/edges.dart';
 import '../board/level_def.dart';
@@ -426,16 +428,26 @@ class GameScene extends Screen {
       game.haptic(HapticFeedback.heavyImpact);
       return;
     }
-    if (index >= kLevelCount - 1) {
+    if (index >= kCampaignLevels - 1) {
       game.showHome(focus: index); // after the very last level: back to the map, not level 1
       return;
     }
-    _load(index + 1);
+    _openNext(index + 1);
+  }
+
+  /// H-1: the next campaign level — through the game when its endless
+  /// chapter isn't made yet (made off the UI thread first), else right here.
+  void _openNext(int i) {
+    if (i >= kLevelCount && !game.table.isEndlessCached(i ~/ kLevelsPerChapter) && game.backgroundPrep && !kIsWeb) {
+      game.startGame(i);
+      return;
+    }
+    _load(i);
   }
 
   void _afterCelebration() {
     celebrating = false;
-    final n = math.min(index + 1, kLevelCount - 1);
+    final n = math.min(index + 1, kCampaignLevels - 1);
     game.showHome(focus: n);
     game.maybeAskForReview(index ~/ kLevelsPerChapter + 1); // E-13: a chapter painted: maybe ask for a review
   }
@@ -462,7 +474,7 @@ class GameScene extends Screen {
           b.visible = p == RunPhase.failed && run.canStepBack;
         case 'skipad':
           // E-9: never on the last level (skipping it just reloaded level 500)
-          b.visible = p == RunPhase.failed && !zen && !daily && event == null && index < kLevelCount - 1 &&
+          b.visible = p == RunPhase.failed && !zen && !daily && event == null && index < kCampaignLevels - 1 &&
               AdRules.skipOffered(_fails[index] ?? 0);
         case 'pause':
           b.visible = !f && live;
@@ -822,11 +834,11 @@ class GameScene extends Screen {
   }
 
   void _skip() => _rewarded('skip', () {
-        game.progress.unlocked = math.max(game.progress.unlocked, math.min(index + 2, kLevelCount));
+        game.progress.unlocked = math.max(game.progress.unlocked, math.min(index + 2, kCampaignLevels));
         game.saveProgress();
         _fails.remove(index);
         gameLog('level ${index + 1} skipped');
-        _load(math.min(index + 1, kLevelCount - 1));
+        _openNext(math.min(index + 1, kCampaignLevels - 1));
       });
 
   void _shake(double amp, double ms) {
@@ -1220,7 +1232,7 @@ class _Hud extends Component {
               final grow = math.min(1.0, math.max(0.0, (age - 200) / 900));
               final g = 1 - math.pow(1 - grow, 3).toDouble();
               final frac = (s.paintBefore + (s.paintAfter - s.paintBefore) * g) / kLevelsPerChapter;
-              final pts = game.table.paintings[s.level.painting];
+              final pts = game.table.paintingOf(s.level);
               if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail, still: grow >= 1);
               _escaped.paint(c, Offset(-240, -86));
               _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Glass.textSoft));
@@ -1367,7 +1379,7 @@ class _Hud extends Component {
       _celebrate.paint(canvas, Offset(540 - _celebrate.width / 2, 430));
       final art = const Rect.fromLTWH(170, 540, 740, 740);
       canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(40)), Paint()..color = Palette.canvasPaper);
-      final pts = game.table.paintings[s.level.painting];
+      final pts = game.table.paintingOf(s.level);
       // the finished painting draws itself in, stroke by stroke
       final k = math.min(1.0, (v.nowMs - s.celebrateAt) / 1600);
       if (pts != null) drawPainting(canvas, art.deflate(70), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.03, still: k >= 1);

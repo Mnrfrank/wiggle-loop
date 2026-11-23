@@ -118,7 +118,13 @@ class Pace {
   }
 
   /// The designed (Normal mode) speed scale of campaign level [i]: ≤ 1.
-  static double curve(int i) => _curve[i];
+  /// H-1: an endless chapter (already ordered easy → hard) climbs gently
+  /// from 0.80 to the chapter speed; its finale runs as made.
+  static double curve(int i) {
+    if (i < kLevelCount) return _curve[i];
+    final k = i % kLevelsPerChapter;
+    return k == kLevelsPerChapter - 1 ? 1 : 0.80 + 0.20 * k / (kLevelsPerChapter - 2);
+  }
 
   /// Pressure of campaign level [i] at its designed pace.
   static double designed(int i) => pressure(effortAt(i).$1, effortAt(i).$2, _curve[i]);
@@ -142,6 +148,7 @@ class Pace {
   /// Easy mode for its Easy and Medium slots, Normal for the Easy slots,
   /// Hard never (the original boards).
   static bool little(GameMode mode, int i) {
+    if (i >= kLevelCount) return false; // H-1: endless chapters have no little twins
     if (i % kLevelsPerChapter == kLevelsPerChapter - 1) return false;
     final t = tier(i);
     return switch (mode) {

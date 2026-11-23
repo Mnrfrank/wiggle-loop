@@ -169,6 +169,13 @@ check('zen NEXT -> another random level', s.scene === 'game' && s.zen === true &
 await tap(108, 180); await wait(500); s = await st(); check('zen game button -> zen page', s.scene === 'zen');
 await tap(108, 156); s = await st(); check('zen page home button -> home', s.scene === 'home');
 
+// ---- H-1: past the designed 500, chapter 21 is made from its own seeds ----
+await p.evaluate(() => window.wiggle2goto(500)); s = await until(x => x.scene === 'game' && x.level === 500, 30000);
+check('endless: chapter 21 opens', s.scene === 'game' && s.level === 500, JSON.stringify([s.scene, s.level]));
+await cmd('solve3'); s = await until(x => x.phase === 'escaped' || x.phase === 'failed', 90000);
+check('endless: level 501 escapes 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`); await shot('18-endless');
+await cmd('home'); await wait(800);
+
 // ---- home map scroll ----
 await swipe(540, 600, 540, 1300); await shot('16-home-scrolled');
 console.log(results.join('\n')); console.log(`${results.length - fails}/${results.length} pass`);

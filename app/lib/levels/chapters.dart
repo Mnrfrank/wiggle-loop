@@ -4,8 +4,14 @@
 // re-running the 500-escape battery (CLAUDE.md, V2-6).
 import '../board/edges.dart';
 
+/// The DESIGNED levels (chapters 1-20, pinned to the web build).
 const int kLevelCount = 500;
 const int kLevelsPerChapter = 25;
+
+/// H-1: the whole campaign — the 500 designed levels + endless chapters
+/// 21-1000 (lib/levels/endless.dart): 1000 chapters × 25 = 25,000 levels.
+const int kCampaignChapters = 1000;
+const int kCampaignLevels = kCampaignChapters * kLevelsPerChapter;
 
 const _t3 = [TileType.corner, TileType.straight, TileType.tee];
 const _t4 = [TileType.corner, TileType.straight, TileType.tee, TileType.cross];

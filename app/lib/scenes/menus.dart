@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show TextPainter;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../levels/chapters.dart';
+import '../levels/endless.dart' show chapterSpec;
 import '../meta/events.dart';
 import '../meta/skins.dart';
 import '../ui/snake_art.dart';
@@ -27,15 +28,19 @@ class GalleryScene extends MenuScreen {
   static const double _cw = 470, _ch = 560, _gap = 40;
   final Map<int, (TextPainter, TextPainter)> _labels = {};
 
+  // H-1: the 20 designed paintings, then the endless chapters' own up to
+  // the one after the player's (the gallery grows as they climb)
+  int get _shown => math.min(kCampaignChapters, math.max(kChapters.length, game.progress.nextLevel ~/ kLevelsPerChapter + 2));
+
   @override
-  double get contentHeight => (kChapters.length / 2).ceil() * (_ch + _gap) + 60;
+  double get contentHeight => (_shown / 2).ceil() * (_ch + _gap) + 60;
 
   Rect _card(int c) => Rect.fromLTWH(c.isEven ? 50 : 560, (c ~/ 2) * (_ch + _gap) + 10, _cw, _ch);
 
   @override
   void paintContent(Canvas canvas) {
     final p = game.progress;
-    for (var c = 0; c < kChapters.length; c++) {
+    for (var c = 0; c < _shown; c++) {
       final r = _card(c);
       if (!onScreen(r.top, r.bottom)) continue;
       final open = p.chapterUnlocked(c);
@@ -43,7 +48,7 @@ class GalleryScene extends MenuScreen {
       frostCard(canvas, r, radius: 40, alpha: 0.78); // C-3: frosted, on the calm sky
       final art = Rect.fromLTWH(r.left + 24, r.top + 24, r.width - 48, 360);
       canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(28)), Paint()..color = Palette.canvasPaper);
-      final pts = game.table.paintings[kChapters[c].painting];
+      final pts = game.table.chapterPainting(c);
       if (pts != null) drawPainting(canvas, art.deflate(34), pts, done / kLevelsPerChapter, game.skin.trail);
       if (done == kLevelsPerChapter) {
         // finished: a gold frame
@@ -62,7 +67,7 @@ class GalleryScene extends MenuScreen {
       final (a, b) = _labels.putIfAbsent(
           c,
           () => (
-                textPainter('${c + 1}. ${kChapters[c].painting}', Fonts.display(50, color: harmony.ink), maxWidth: _cw - 48),
+                textPainter('${c + 1}. ${chapterSpec(c).painting}', Fonts.display(50, color: harmony.ink), maxWidth: _cw - 48),
                 // E-13: say how a painting opens (it just said "locked")
                 textPainter(open ? '$done/25 painted  ·  ${p.chapterStars(c)} stars' : 'Opens after chapter $c', Fonts.body(34, color: harmony.inkSoft),
                     maxWidth: _cw - 48),
@@ -74,7 +79,7 @@ class GalleryScene extends MenuScreen {
 
   @override
   void tapContent(Offset p) {
-    for (var c = 0; c < kChapters.length; c++) {
+    for (var c = 0; c < _shown; c++) {
       if (_card(c).contains(p) && game.progress.chapterUnlocked(c)) {
         game.haptic(HapticFeedback.selectionClick);
         final first = c * kLevelsPerChapter;

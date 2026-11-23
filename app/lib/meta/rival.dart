@@ -11,11 +11,12 @@
 import 'dart:ui';
 
 import '../board/level_def.dart';
+import '../levels/chapters.dart' show kCampaignLevels;
 import 'medals.dart';
 
 const String kRivalName = 'Beetle';
 
-bool isBossLevel(LevelDef l) => (l.meta?.picture ?? false) && l.index >= 0 && l.index < 500;
+bool isBossLevel(LevelDef l) => (l.meta?.picture ?? false) && l.index >= 0 && l.index < kCampaignLevels; // H-1: endless finales too
 
 Medal rivalPace(int chapter) => chapter <= 5
     ? Medal.bronze

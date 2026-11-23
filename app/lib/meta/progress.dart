@@ -126,11 +126,11 @@ class Progress {
       if (b is Map) {
         for (final e in b.entries) {
           final i = int.tryParse('${e.key}'), s = e.value;
-          if (i != null && i >= 0 && i < kLevelCount && s is num) p.best[i] = s.toInt().clamp(0, 3);
+          if (i != null && i >= 0 && i < kCampaignLevels && s is num) p.best[i] = s.toInt().clamp(0, 3);
         }
       }
       final u = j['unlocked'];
-      if (u is num) p.unlocked = u.toInt().clamp(1, kLevelCount);
+      if (u is num) p.unlocked = u.toInt().clamp(1, kCampaignLevels);
       if (j['skin'] is String) p.skin = j['skin'] as String;
       final pu = j['purchased'];
       if (pu is List) p.purchased.addAll(pu.whereType<String>());
@@ -155,7 +155,7 @@ class Progress {
         if (m is! Map) return;
         for (final e in m.entries) {
           final i = int.tryParse('${e.key}'), v = e.value;
-          if (i != null && i >= 0 && i < kLevelCount && v is num) into[i] = v.toInt().clamp(0, hi);
+          if (i != null && i >= 0 && i < kCampaignLevels && v is num) into[i] = v.toInt().clamp(0, hi);
         }
       }
 
@@ -171,7 +171,7 @@ class Progress {
       if (zp is List) p.zenPlayed.addAll(zp.whereType<num>().map((n) => n.toInt()).where((i) => i >= 0 && i < kZenPool)); // E-9: the pool's real size
       if (j['zenSize'] is num) p.zenSize = const [0, 5, 6, 7, 8].contains((j['zenSize'] as num).toInt()) ? (j['zenSize'] as num).toInt() : 0;
       final tr = j['trophies'];
-      if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kChapters.length));
+      if (tr is List) p.trophies.addAll(tr.whereType<num>().map((n) => n.toInt()).where((c) => c >= 0 && c < kCampaignChapters));
       final eb = j['eventBest'];
       if (eb is Map) {
         for (final e in eb.entries) {
@@ -194,7 +194,7 @@ class Progress {
   /// slot holding a level already cleared stays open; a level not yet cleared
   /// that moved below them is simply next to play.
   void _toEasyToHardOrder() {
-    Map<int, int> moved(Map<int, int> m) => {for (final e in m.entries) kCampaignSlot[e.key]: e.value};
+    Map<int, int> moved(Map<int, int> m) => {for (final e in m.entries) e.key < kLevelCount ? kCampaignSlot[e.key] : e.key: e.value};
     final b = moved(best), t = moved(bestMs), md = moved(medal);
     best
       ..clear()
@@ -210,7 +210,7 @@ class Progress {
       ..clear()
       ..addAll(z);
     for (final i in best.keys) {
-      unlocked = math.max(unlocked, math.min(kLevelCount, i + 1));
+      unlocked = math.max(unlocked, math.min(kCampaignLevels, i + 1));
     }
   }
 
@@ -331,10 +331,10 @@ class Progress {
 
   /// First level the player hasn't completed yet (CONTINUE target).
   int get nextLevel {
-    for (var i = 0; i < unlocked && i < kLevelCount; i++) {
+    for (var i = 0; i < unlocked && i < kCampaignLevels; i++) {
       if (!best.containsKey(i)) return i;
     }
-    return (unlocked - 1).clamp(0, kLevelCount - 1);
+    return (unlocked - 1).clamp(0, kCampaignLevels - 1);
   }
 
   /// F-10: the daily puzzle opens after [kDailyUnlockAfter] campaign clears.
@@ -353,7 +353,7 @@ class Progress {
     final chapter = level ~/ kLevelsPerChapter;
     final doneBefore = chapterDone(chapter);
     if (stars > prev) best[level] = stars;
-    unlocked = math.min(kLevelCount, math.max(unlocked, level + 2)); // E-9: clamp() threw if unlocked > kLevelCount
+    unlocked = math.min(kCampaignLevels, math.max(unlocked, level + 2)); // E-9: clamp() threw if unlocked > the campaign
     final gained = kSkins.where((s) => owns(s) && !ownedBefore.contains(s.id));
     return CompleteResult(
       firstClear: first,

@@ -217,9 +217,9 @@ void main() {
     expect(eventById('no-such-event').id, kEvents.first.id);
     final p = Progress.fromJson({...Progress().toJson(), 'wins': -5, 'unlocked': 999});
     expect(p.wins, 0);
-    p.unlocked = kLevelCount + 10; // a broken save
+    p.unlocked = kCampaignLevels + 10; // a broken save (H-1: the campaign is 25,000)
     p.complete(3, 2); // never throws
-    expect(p.unlocked, kLevelCount);
+    expect(p.unlocked, kCampaignLevels);
   });
 
   // 3.5 — medals: only the snake's motion scales with its pace
