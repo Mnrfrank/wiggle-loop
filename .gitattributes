@@ -1,0 +1,6 @@
+# J-2: scripts that run on Linux (CI, the Oracle server, the local gate) keep
+# Linux line endings even when checked out on Windows (a CRLF script fails
+# with "set: pipefail: invalid option")
+*.sh text eol=lf
+*.mjs text eol=lf
+.github/workflows/*.yml text eol=lf
