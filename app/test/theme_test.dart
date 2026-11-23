@@ -135,18 +135,55 @@ void main() {
     expect(atlas.resolve('star'), 'star');
   });
 
-  testWithGame<WiggleGame>('picking a look switches the objects everywhere at once', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('picking a look switches the objects everywhere (E-13: the sheet trimmed to that look)', WiggleGame.new,
+      (game) async {
     await game.ready();
-    final sp = game.sprites;
-    if (sp == null) return; // no atlas in this test run
+    if (game.sprites == null) return; // no atlas in this test run
+    Future<SpriteAtlas> settle() async {
+      for (var i = 0; i < 200 && !game.sprites!.covers(SpriteLook(game.boardTheme.objectSet, game.boardTheme.tubeKind)); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      return game.sprites!;
+    }
+
     game.progress.board.pick('glass');
     game.boardStyleChanged(save: false);
+    var sp = await settle();
     expect(sp.resolve('burrow'), 'glass_burrow');
+    expect(sp.frames.keys.where((n) => n.startsWith('clay_') || n.startsWith('stone_')), isEmpty, reason: 'only the glass set in memory');
     game.progress.board.look = TubeLook.soft;
     game.boardStyleChanged(save: false);
+    sp = await settle();
     expect(sp.resolve('burrow'), 'clay_burrow', reason: 'the texture is the material');
+    expect(sp.has('tube_corner_matte'), isTrue);
     game.progress.board.pick('candy');
     game.boardStyleChanged(save: false);
+    sp = await settle();
     expect(sp.resolve('burrow'), 'burrow');
+    expect(sp.frames.keys.where((n) => n.startsWith('tube_') || n.contains('_burrow')), isEmpty);
+  });
+
+  test('E-13: each look keeps exactly its own sprites (and much less texture)', () {
+    final frames = (jsonDecode(File('assets/sprites/atlas.json').readAsStringSync()) as Map<String, dynamic>)['frames'] as Map<String, dynamic>;
+    final all = frames.keys.toList();
+    for (final (look, set, tube) in [(TubeLook.candy, null, null), (TubeLook.glass, 'glass', 'matte'), (TubeLook.soft, 'clay', 'matte'), (TubeLook.stone, 'stone', 'stone')]) {
+      expect(tubeKindOf(look), tube);
+      final l = SpriteLook(set, tube);
+      final kept = all.where(l.keeps).toList();
+      for (final n in all) {
+        final other = (n.startsWith('glass_') && set != 'glass') ||
+            (n.startsWith('clay_') && set != 'clay') ||
+            (n.startsWith('stone_') && set != 'stone') ||
+            (n.startsWith('tube_') && !n.endsWith('_$tube'));
+        expect(kept.contains(n), !other, reason: '$look: $n');
+      }
+      // every sprite the board can ask for in this look is kept
+      for (final n in ['star', 'flag', 'burrow', 'track_corner_lit', 'slab_cream', 'medal_gold', if (set != null) '${set}_star', if (tube != null) 'tube_tee_$tube']) {
+        expect(l.keeps(n), isTrue, reason: '$look keeps $n');
+      }
+      // ignore: avoid_print
+      print('$look: ${kept.length}/${all.length} sprites');
+      expect(kept.length, lessThanOrEqualTo(65));
+    }
   });
 }

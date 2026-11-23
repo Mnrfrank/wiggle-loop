@@ -12,3 +12,4 @@ android/capacitor-cordova-android-plugins/
 !android/app/debug.keystore
 /tools/out/
 __pycache__/
+/playtest-shots/

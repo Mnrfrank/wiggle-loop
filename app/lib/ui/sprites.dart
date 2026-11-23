@@ -2,7 +2,8 @@
 // Sprites baked by tools/blender/bake_sprites.py (headless Blender, Cycles):
 // one 256 px tile-sized frame per piece in assets/sprites/atlas.webp, rects in
 // atlas.json. Every frame is drawn at tile size, centred on its tile.
-import 'dart:convert';
+import 'dart:convert' show jsonDecode;
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -15,12 +16,54 @@ class SpriteAtlas {
 
   /// [hd]: the 360 px set (E-6) for sharp screens and zoom; falls back to the
   /// 256 px set when it is missing.
-  static Future<SpriteAtlas?> load({bool hd = false}) async {
+  ///
+  /// E-13 [look]: keep only what one board look draws — the shared sprites
+  /// plus that look's object set and tube kind (the full sheet holds all four
+  /// looks: 29.7 MB of texture at 256 px; one look needs 11-17 MB). Null keeps
+  /// everything.
+  static Future<SpriteAtlas?> load({bool hd = false, SpriteLook? look}) async {
+    SpriteAtlas? a;
     if (hd) {
-      final a = await _load('atlas_hd');
-      if (a != null) return a..hd = true;
+      a = await _load('atlas_hd');
+      a?.hd = true;
     }
-    return _load('atlas');
+    a ??= await _load('atlas');
+    if (a == null || look == null) return a;
+    return a._trimmedTo(look);
+  }
+
+  /// The look this sheet was trimmed for (null: it holds every look).
+  SpriteLook? look;
+
+  /// Whether this sheet has the sprites [l] draws.
+  bool covers(SpriteLook l) => look == null || look == l;
+
+  SpriteAtlas _trimmedTo(SpriteLook l) {
+    final keep = [for (final n in frames.keys) if (l.keeps(n)) n]..sort();
+    if (keep.length == frames.length) return this..look = l;
+    var cell = 0.0;
+    for (final n in keep) {
+      cell = math.max(cell, math.max(frames[n]!.width, frames[n]!.height));
+    }
+    const pad = 2.0;
+    final cols = math.sqrt(keep.length).ceil(), rows = (keep.length / cols).ceil();
+    final step = cell + pad * 2;
+    final rec = PictureRecorder();
+    final c = Canvas(rec);
+    final paint = Paint()..filterQuality = FilterQuality.none; // 1:1 copies
+    final out = <String, Rect>{};
+    for (var i = 0; i < keep.length; i++) {
+      final src = frames[keep[i]]!;
+      final dst = Rect.fromLTWH((i % cols) * step + pad, (i ~/ cols) * step + pad, src.width, src.height);
+      c.drawImageRect(image, src, dst, paint);
+      out[keep[i]] = dst;
+    }
+    final img = rec.endRecording().toImageSync((cols * step).ceil(), (rows * step).ceil());
+    image.dispose(); // the full sheet goes
+    return SpriteAtlas(img, out)
+      ..hd = hd
+      ..decodeScale = decodeScale
+      ..look = l;
   }
 
   /// E-8: any other sprite sheet by name (e.g. 'snake', the UHD snake set).
@@ -38,16 +81,24 @@ class SpriteAtlas {
     try {
       final json = jsonDecode(await rootBundle.loadString('assets/sprites/$name.json')) as Map<String, dynamic>;
       final bytes = await rootBundle.load('assets/sprites/$name.webp'); // E-9: WebP (smaller APK)
-      // E-13: decode straight at the size needed (a 0.5 scale is a quarter of the memory)
-      final buffer = await ImmutableBuffer.fromUint8List(bytes.buffer.asUint8List());
-      final desc = await ImageDescriptor.encoded(buffer);
+      // E-13: decode straight at the size needed (a 0.5 scale is a quarter of
+      // the memory). instantiateImageCodecWithSize works on every platform
+      // (ImageDescriptor doesn't exist on the web)
       final k = scale.clamp(0.1, 1.0);
-      final codec = await desc.instantiateCodec(
-          targetWidth: k < 1 ? (desc.width * k).round() : null, targetHeight: k < 1 ? (desc.height * k).round() : null);
+      var w0 = 0, h0 = 0;
+      final Codec codec;
+      if (k < 1) {
+        final buffer = await ImmutableBuffer.fromUint8List(bytes.buffer.asUint8List());
+        codec = await instantiateImageCodecWithSize(buffer, getTargetSize: (w, h) {
+          w0 = w;
+          h0 = h;
+          return TargetImageSize(width: (w * k).round(), height: (h * k).round());
+        });
+      } else {
+        codec = await instantiateImageCodec(bytes.buffer.asUint8List());
+      }
       final image = (await codec.getNextFrame()).image;
-      final sx = image.width / desc.width, sy = image.height / desc.height;
-      desc.dispose();
-      buffer.dispose();
+      final sx = k < 1 && w0 > 0 ? image.width / w0 : 1.0, sy = k < 1 && h0 > 0 ? image.height / h0 : 1.0;
       final frames = <String, Rect>{
         for (final e in (json['frames'] as Map<String, dynamic>).entries)
           e.key: () {
@@ -133,4 +184,34 @@ class SpriteBatch {
     _src.clear();
     _tint.clear();
   }
+}
+
+// ===== E-13: ONE LOOK AT A TIME =====
+/// What one board look draws from the sprite sheet: the shared sprites (candy
+/// objects, slabs, candy track, medals, emblems, the snake ball...), its own
+/// object set ('glass_' / 'clay_' / 'stone_' prefixed) and its tube kind
+/// (`tube_SHAPE_KIND`).
+class SpriteLook {
+  const SpriteLook(this.objectSet, this.tubeKind);
+  final String? objectSet, tubeKind;
+
+  static const _sets = ['glass_', 'clay_', 'stone_'];
+  static const _tubes = ['_matte', '_stone', '_gloss'];
+
+  bool keeps(String name) {
+    for (final p in _sets) {
+      if (name.startsWith(p)) return objectSet != null && p == '${objectSet}_';
+    }
+    if (name.startsWith('tube_')) {
+      for (final t in _tubes) {
+        if (name.endsWith(t)) return tubeKind != null && t == '_$tubeKind';
+      }
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) => other is SpriteLook && other.objectSet == objectSet && other.tubeKind == tubeKind;
+  @override
+  int get hashCode => Object.hash(objectSet, tubeKind);
 }
