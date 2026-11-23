@@ -210,6 +210,9 @@ jobs:
 
   ios:
     needs: test
+    # K-1: the owner can stand the iPhone check aside (variable RUN_IOS = 'false')
+    # while GitHub's Mac machines are out of reach (billing); stable then says so
+    if: vars.RUN_IOS != 'false'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -308,13 +311,55 @@ jobs:
   # passed becomes the "stable" release, the build it replaces is kept beside it
   # as "previous", and the "stable" git tag moves to this commit (plus a
   # numbered stable-N tag, so any stable version's code can be checked out).
+  # ===== K-1: THE PLAY-THROUGH ON THE ORACLE SERVER =====
+  # The local gate's real-tap play-through of every screen (web build, headless
+  # Chromium) and the 300-action UI monkey, run automatically on the
+  # self-hosted Oracle runner (set up with --with-playtest). Skipped when the
+  # tests run on GitHub's machines (ORACLE_TESTS unset).
+  playtest:
+    needs: test
+    if: vars.ORACLE_TESTS == 'true'
+    runs-on: [self-hosted, oracle]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter on the Oracle runner (J-2)
+        run: bash ../tools/oracle/ensure-flutter.sh "$FLUTTER_VERSION"
+      - name: Web build
+        run: |
+          flutter pub get >/dev/null
+          flutter build web --release --no-web-resources-cdn
+      - name: Real-tap play-through + UI monkey
+        working-directory: .
+        run: |
+          set -euo pipefail
+          (cd tools/playtest && [ -f package.json ] || npm init -y >/dev/null; npm install --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null; npx playwright install chromium >/dev/null)
+          PORT=8799
+          (cd app/build/web && python3 -m http.server $PORT >/dev/null 2>&1) &
+          SERVER=$!
+          trap 'kill $SERVER 2>/dev/null || true' EXIT
+          sleep 2
+          PLAYTEST_PORT=$PORT PLAYTEST_SHOTS=playtest-shots node tools/playtest/web-playtest.mjs | tail -6
+          PLAYTEST_PORT=$PORT node tools/playtest/web-monkey.mjs 300 ${{ github.run_number }} | tail -4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiggle-loop-playtest-shots-${{ github.run_number }}
+          path: playtest-shots
+          retention-days: 14
+          if-no-files-found: ignore
+
   promote:
-    needs: [test, android, ios, smoke]
-    # every check that RAN must be green; the emulator may be skipped while paused
+    needs: [test, android, ios, smoke, playtest]
+    # every check that RAN must be green; the emulator may be skipped while
+    # paused, the iPhone check while the owner stands it aside (RUN_IOS), the
+    # play-through when the tests run on GitHub's machines
     if: >-
       always() && github.ref == 'refs/heads/main' &&
-      needs.test.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' &&
-      (needs.smoke.result == 'success' || needs.smoke.result == 'skipped')
+      needs.test.result == 'success' && needs.android.result == 'success' &&
+      (needs.ios.result == 'success' || (needs.ios.result == 'skipped' && vars.RUN_IOS == 'false')) &&
+      (needs.smoke.result == 'success' || needs.smoke.result == 'skipped') &&
+      (needs.playtest.result == 'success' || needs.playtest.result == 'skipped')
     runs-on: ${{ vars.ORACLE_TESTS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }} # J-2: needs only git + gh
     timeout-minutes: 10
     defaults:
@@ -336,6 +381,12 @@ jobs:
             CHECKS="tests, the Android and iOS builds, and a real play-through on an Android emulator"
           else
             CHECKS="tests (incl. all 500-level batteries) and the Android and iOS builds. The emulator play-test is paused to save Actions minutes, so it did not run"
+          fi
+          if [ "${{ needs.playtest.result }}" = success ]; then
+            CHECKS="$CHECKS; a real-tap play-through of every screen and a 300-action UI monkey (web build)"
+          fi
+          if [ "${{ needs.ios.result }}" = skipped ]; then
+            CHECKS="$CHECKS. The iPhone compile check was stood aside by the owner (RUN_IOS = false: GitHub's Mac machines were out of reach), so it did not run"
           fi
           cp dist/wiggle-loop-flutter.apk dist/wiggle-loop-stable.apk
           FILES="dist/wiggle-loop-stable.apk"
