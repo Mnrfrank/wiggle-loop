@@ -1,6 +1,4 @@
 // ===== E-13: LAYOUT FIXES (the owner's checklist, seen on a 1080x2400 phone) =====
-import 'dart:ui';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wiggle_loop/levels/chapters.dart';
 import 'package:wiggle_loop/scenes/board_view.dart';
