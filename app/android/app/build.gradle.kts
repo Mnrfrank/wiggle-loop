@@ -4,6 +4,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// ===== E-13: STORE BUILD =====
+// WIGGLE_PLAY_STORE=true marks the Google Play build (CI's bundle job): it
+// needs your AdMob app id in WIGGLE_ADMOB_APP_ID and refuses to build without
+// it, so a store build can never ship Google's test ids.
+val playStore = System.getenv("WIGGLE_PLAY_STORE") == "true"
+val storeAdmobAppId: String? = System.getenv("WIGGLE_ADMOB_APP_ID")?.takeIf { it.isNotBlank() }
+if (playStore && storeAdmobAppId == null) {
+    throw GradleException("WIGGLE_PLAY_STORE=true needs WIGGLE_ADMOB_APP_ID (your AdMob app id, ca-app-pub-…~…)")
+}
+
 android {
     namespace = "com.wiggle.loop"
     compileSdk = flutter.compileSdkVersion
@@ -27,6 +37,15 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // E-13: Google's TEST AdMob app id unless this is the store build
+        manifestPlaceholders["admobAppId"] = if (playStore) storeAdmobAppId!! else "ca-app-pub-3940256099942544~3347511713"
+    }
+
+    // E-13: the store build (WIGGLE_PLAY_STORE=true) drops the Firebase Test Lab
+    // game-loop hooks from its manifest (src/playStore/AndroidManifest.xml);
+    // beta APKs keep them so Test Lab can still play them
+    if (playStore) {
+        sourceSets.getByName("release").manifest.srcFile("src/playStore/AndroidManifest.xml")
     }
 
     // Two keys:

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- E-13: merged over the main manifest in the store build only
+     (WIGGLE_PLAY_STORE=true, build.gradle.kts): the Firebase Test Lab game loop
+     hooks are removed there; beta APKs keep them. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity android:name=".MainActivity">
+            <intent-filter tools:node="remove">
+                <action android:name="com.google.intent.action.TEST_LOOP"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/javascript"/>
+            </intent-filter>
+        </activity>
+        <meta-data android:name="com.google.test.loops" tools:node="remove"/>
+        <meta-data android:name="com.google.test.loops.tour" tools:node="remove"/>
+        <meta-data android:name="com.google.test.loops.looks" tools:node="remove"/>
+        <meta-data android:name="com.google.test.loops.stress" tools:node="remove"/>
+    </application>
+</manifest>

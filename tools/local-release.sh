@@ -47,13 +47,19 @@ echo "monkey seed $BUILD:"
 PLAYTEST_PORT=$PORT node tools/playtest/web-monkey.mjs "${MONKEY_ACTIONS:-300}" "$BUILD" | tail -4
 
 step "3/4 release APK (build $BUILD)"
-(cd app && flutter build apk --release --build-number=$BUILD >/dev/null)
+(cd app && flutter build apk --release --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD >/dev/null)
 APK="$OUT/wiggle-loop-beta.apk"
 cp app/build/app/outputs/flutter-apk/app-release.apk "$APK"
 cp "$APK" "$OUT/wiggle-loop-flutter.apk"
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 "$BT/apksigner" verify --print-certs "$APK" | head -2
 du -h "$APK"
+# E-13: also an arm64-only APK (~half the size: every phone from the last
+# years is arm64). Same version code, so it installs over the universal one
+# and back; the universal APK stays the published beta.
+(cd app && flutter build apk --release --target-platform android-arm64 --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD >/dev/null)
+cp app/build/app/outputs/flutter-apk/app-release.apk "$OUT/wiggle-loop-beta-arm64.apk"
+du -h "$OUT/wiggle-loop-beta-arm64.apk"
 
 if [ $PUBLISH = 1 ]; then
   step "4/4 publish to BETA (flutter-apk)"

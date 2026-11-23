@@ -2,6 +2,7 @@
 export 'settings_scene.dart' show SettingsScene;
 export 'zen_scene.dart' show ZenScene;
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show TextPainter;
@@ -62,7 +63,9 @@ class GalleryScene extends MenuScreen {
           c,
           () => (
                 textPainter('${c + 1}. ${kChapters[c].painting}', Fonts.display(50, color: harmony.ink), maxWidth: _cw - 48),
-                textPainter(open ? '$done/25 painted  ·  ${p.chapterStars(c)} stars' : 'locked', Fonts.body(34, color: harmony.inkSoft)),
+                // E-13: say how a painting opens (it just said "locked")
+                textPainter(open ? '$done/25 painted  ·  ${p.chapterStars(c)} stars' : 'Opens after chapter $c', Fonts.body(34, color: harmony.inkSoft),
+                    maxWidth: _cw - 48),
               ));
       a.paint(canvas, Offset(r.left + 28, r.top + 400));
       b.paint(canvas, Offset(r.left + 28, r.top + 470));
@@ -157,10 +160,21 @@ class SkinsScene extends MenuScreen {
       }
       // E-8: the studio snake, tail → head (the head is the big one, with the eyes)
       SnakeArt.preview(canvas, game, s, Offset(r.left + 70, r.top + 170), step: 34, t: t, opacity: owned ? 1 : 0.55);
-      canvas.drawLine(Offset(r.left + 40, r.top + 290), Offset(r.right - 40, r.top + 290), Paint()
+      // E-13: the bar wears the snake's own colour (the owner: Pumpkin's purple
+      // trail colour under an orange snake looked wrong); a skin still earned
+      // with stars shows how far the player has come instead
+      final a = Offset(r.left + 40, r.top + 290), b = Offset(r.right - 40, r.top + 290);
+      final bar = Paint()
         ..strokeWidth = 16
-        ..strokeCap = StrokeCap.round
-        ..color = s.trail);
+        ..strokeCap = StrokeCap.round;
+      final toEarn = !owned && !s.premium && s.event == null && s.stars > 0;
+      if (toEarn) {
+        canvas.drawLine(a, b, bar..color = harmony.ink.withValues(alpha: 0.12));
+        final f = (p.totalStars / s.stars).clamp(0.0, 1.0);
+        if (f > 0) canvas.drawLine(a, Offset.lerp(a, b, f)!, bar..color = s.body);
+      } else {
+        canvas.drawLine(a, b, bar..color = s.body);
+      }
       cachedText(s.name, Fonts.display(54, color: harmony.ink)).paint(canvas, Offset(r.left + 36, r.top + 320));
       final status = equipped
           ? 'Equipped'
@@ -169,8 +183,8 @@ class SkinsScene extends MenuScreen {
               : s.event != null
                   ? '${eventById(s.event!).name} event'
                   : s.premium
-                      ? 'Supporter · ${s.price}'
-                      : '${s.stars} stars needed (${p.totalStars})';
+                      ? (game.iap.prices[s.sku] != null ? 'Supporter · ${game.iap.prices[s.sku]}' : 'Supporter skin')
+                      : '${math.min(p.totalStars, s.stars)} / ${s.stars} stars';
       cachedText(status, Fonts.body(36, color: equipped ? harmony.nodeDoneLip : harmony.inkSoft)).paint(canvas, Offset(r.left + 36, r.top + 392));
       if (!owned) {
         canvas.save();
