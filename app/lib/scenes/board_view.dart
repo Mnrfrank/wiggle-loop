@@ -115,10 +115,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _bakedTheme = game.themeVersion;
   }
 
-  static const Map<TubeLook, String> _tubeKind = {TubeLook.soft: 'matte', TubeLook.stone: 'stone', TubeLook.glass: 'matte'};
   static final Map<(TileType, TubeLook), String> _tubeNames = {};
   static String _tubeSprite(TileType t, TubeLook look) =>
-      _tubeNames.putIfAbsent((t, look), () => _trackSprite(t, false).replaceFirst('track_', 'tube_').replaceFirst('_off', '_${_tubeKind[look]}'));
+      _tubeNames.putIfAbsent((t, look), () => _trackSprite(t, false).replaceFirst('track_', 'tube_').replaceFirst('_off', '_${tubeKindOf(look)}'));
   final List<(Offset, double, TileType)> _cores = []; // joined pipes that get a white core stripe after the batch
   double get tile => kBoardPx / board.grid;
 

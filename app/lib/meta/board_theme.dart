@@ -66,6 +66,11 @@ class BoardTheme {
         TubeLook.glass => 'glass',
       };
 
+  /// E-13: which baked tube sprites this look draws its pipes with
+  /// (`tube_SHAPE_KIND`; null = the candy track sprites). Glass uses the
+  /// matte tubes (tinted milky); the gloss set is never drawn.
+  String? get tubeKind => tubeKindOf(look);
+
   /// Joined track shows a white core stripe (shape, not hue alone) when there
   /// is no neon glow to tell it apart.
   bool get coreStripe => !glow || look != TubeLook.candy;
@@ -241,3 +246,10 @@ class BoardStyle {
     glow = o.glow;
   }
 }
+
+/// E-13: [BoardTheme.tubeKind] for a look.
+String? tubeKindOf(TubeLook look) => switch (look) {
+      TubeLook.candy => null,
+      TubeLook.soft || TubeLook.glass => 'matte',
+      TubeLook.stone => 'stone',
+    };

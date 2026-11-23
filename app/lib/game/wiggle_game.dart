@@ -113,7 +113,27 @@ class WiggleGame extends FlameGame {
     harmony = Harmony.of(t);
     sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
     snakeArt?.objectSet = t.objectSet; // E-8: and so does the snake's material
+    final sp = sprites;
+    if (sp != null && !sp.covers(_spriteLook(t))) _retrimSprites(t); // E-13
     return t;
+  }
+
+  // ===== E-13: ONE LOOK'S SPRITES IN MEMORY =====
+  static SpriteLook _spriteLook(BoardTheme t) => SpriteLook(t.objectSet, t.tubeKind);
+  int _trimGen = 0;
+
+  /// The board look changed: load the sheet trimmed to it in the background
+  /// and swap it in (until then a missing piece draws its candy version).
+  void _retrimSprites(BoardTheme t) {
+    final gen = ++_trimGen;
+    final hd = sprites?.hd ?? false;
+    SpriteAtlas.load(hd: hd, look: _spriteLook(t)).then((a) {
+      if (a == null || gen != _trimGen) return; // a newer look won
+      a.objectSet = t.objectSet;
+      sprites = a;
+      themeVersion++; // baked layers re-bake with the new sheet
+      gameLog('E-13: sprites for ${t.objectSet ?? 'candy'} (${a.frames.length} frames)');
+    }).catchError((Object e) => gameLog('E-13: sprite sheet for the new look failed: $e'));
   }
 
   /// Bumped whenever the look changes: baked board and backdrop layers re-bake.
@@ -146,7 +166,6 @@ class WiggleGame extends FlameGame {
       ..anchor = Anchor.center
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
-    sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale)); // E-6
     // E-8: the UHD studio snake — E-13: at half size on ordinary phones (a
     // snake piece is at most ~240 px there; 12.8 → 3.2 MB of texture), full
     // size on sharp screens and once focus zoom asks for sharp sprites
@@ -155,6 +174,9 @@ class WiggleGame extends FlameGame {
       LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
     );
     await _loadProgress();
+    // E-6 + E-13: the sprite sheet, trimmed to the player's board look
+    sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale), look: _spriteLook(boardTheme));
+    sprites?.objectSet = boardTheme.objectSet;
     // audio loads in the background: preparing ~40 sound players takes seconds
     // on a slow phone and must never hold back the first screen
     audio.init().then((_) => audio.applyMusic());
@@ -204,6 +226,7 @@ class WiggleGame extends FlameGame {
       'unlocked': progress.unlocked,
       'mode': progress.mode.name,
       'modePicker': _scene is HomeScene && (_scene as HomeScene).modes.open, // E-4
+      'sprites': {'set': sprites?.objectSet, 'frames': sprites?.frames.length, 'w': sprites?.image.width, 'trimmed': sprites?.look != null}, // E-13
       if (g != null) ...{
         'level': g.index,
         'grid': g.board.grid,
@@ -544,7 +567,7 @@ class WiggleGame extends FlameGame {
     final sp = sprites;
     if (sp == null || sp.hd || _hdLoading || lowFx || !wantsHdSprites(effectiveScale)) return;
     _hdLoading = true;
-    SpriteAtlas.load(hd: true).then((a) async {
+    SpriteAtlas.load(hd: true, look: _spriteLook(boardTheme)).then((a) async {
       if (a == null || !a.hd) return;
       a.objectSet = sprites?.objectSet; // E-9: the look as it is NOW (not when the load began)
       sprites = a;

@@ -42,6 +42,12 @@ const gridOf = async () => (await st()).grid;
 
 await p.goto(`http://127.0.0.1:${PORT}/`); await wait(7000);
 let s = await st(); check('boots to home', s.scene === 'home', s.scene); await shot('01-home');
+// E-13: the Blender sprite sheet really loads (a failed load silently falls
+// back to procedural art — it happened once on the web), trimmed to the look
+check('sprite sheet loaded (trimmed to the look)', (s.sprites?.frames ?? 0) > 30 && s.sprites.trimmed === true, JSON.stringify(s.sprites));
+await cmd('theme:stone'); await wait(4000); s = await st();
+check('another look loads its own sheet', s.sprites?.set === 'stone' && s.sprites.frames > 40, JSON.stringify(s.sprites));
+await cmd('theme:candy'); await wait(3000); s = await st();
 
 // ---- settings: toggle every row, music track, back ----
 // C-3 calm settings (screen y = 330 + row centre): switches Music 478, Sound 854,
