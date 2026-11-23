@@ -25,6 +25,7 @@ import '../board/routes.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
+import '../meta/crash_reports.dart';
 import '../meta/feel.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
@@ -50,6 +51,7 @@ import 'fixed_clock.dart';
 /// One-line game events in the device log (`adb logcat -s flutter`), read by
 /// the emulator play-test driver.
 void gameLog(String msg) {
+  CrashReports.log(msg); // J-1: the last game events ride along with a crash report
   // E-9: quiet in release phones (logcat stays clean); Test Lab runs and
   // debug/profile builds still log
   if (kReleaseMode && !kIsWeb && !gameLogLoud) return;
@@ -394,7 +396,10 @@ class WiggleGame extends FlameGame {
     _prefetchBusy = true;
     final (key, job) = _prefetchQueue.removeAt(0);
     job()
-        .catchError((Object e) => gameLog('prefetch $key failed: $e'))
+        .catchError((Object e, StackTrace st) {
+          gameLog('prefetch $key failed: $e');
+          CrashReports.caught(e, st, reason: 'prefetch $key'); // J-1
+        })
         .whenComplete(() {
           _prefetching.remove(key);
           _prefetchBusy = false;

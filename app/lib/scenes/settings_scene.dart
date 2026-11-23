@@ -16,6 +16,7 @@ import 'dart:ui';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../meta/app_info.dart';
+import '../meta/crash_reports.dart';
 import '../meta/audio.dart';
 import '../meta/board_theme.dart' show themeById;
 import '../meta/pace.dart';
@@ -102,6 +103,10 @@ class SettingsScene extends MenuScreen {
 
   Progress get _p => game.progress;
   String? _note;
+
+  // J-1: the hidden crash-report test on the version line
+  int _footTaps = 0;
+  String? _footNote;
 
   // sections: (label, rows) — each section's rows sit on one frosted card
   late final List<(String, List<_Row>)> _sections = [
@@ -288,7 +293,7 @@ class SettingsScene extends MenuScreen {
       }
     }
     // E-13: the app's real name and its version (it said "Wiggle Loop 2", no version)
-    final foot = cachedText('$kAppName · $appVersionLabel · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
+    final foot = cachedText(_footNote ?? '$kAppName · $appVersionLabel · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
     foot.paint(canvas, Offset(540 - foot.width / 2, _height - 90));
   }
 
@@ -561,6 +566,19 @@ class SettingsScene extends MenuScreen {
 
   @override
   void tapContent(Offset p) {
+    // J-1: tapping the version line 7 times sends a test crash report (a
+    // non-fatal one: the game keeps running) — proves Crashlytics is connected
+    if (p.dy > _height - 150) {
+      if (++_footTaps >= 7) {
+        _footTaps = 0;
+        _footNote = CrashReports.on
+            ? 'Test report sent — it shows in Firebase → Crashlytics within minutes'
+            : 'Crash reports are off (Firebase not connected, or a debug build)';
+        CrashReports.caught(StateError('Test report from Settings (not a real crash)'), StackTrace.current, reason: 'J-1 test');
+        game.uiFeedback();
+      }
+      return;
+    }
     for (final (_, rows) in _sections) {
       for (final r in rows) {
         if (p.dy < r.y || p.dy >= r.y + r.h || p.dx < _x || p.dx > _x + _w) continue;

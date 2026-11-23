@@ -21,6 +21,7 @@ import '../levels/campaign_order.dart';
 import '../levels/chapters.dart';
 import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
+import '../meta/crash_reports.dart';
 import '../meta/daily.dart';
 import '../meta/events.dart';
 import '../meta/feel.dart';
@@ -363,6 +364,7 @@ class GameScene extends Screen {
         _pendingToast ??= 'Hard level — build ahead, join the den last';
       }
     }
+    CrashReports.key('level', daily ? 'daily $dailyDay' : event != null ? 'event ${event!.id} ${eventLevel + 1}' : '${zen ? 'zen ' : ''}${index + 1}'); // J-1
     gameLog(daily
         ? 'daily $dailyDay start'
         : event != null

@@ -8,6 +8,9 @@ name: Flutter app (Android + iOS)
 #  ios      compile check for iPhone (unsigned; signing needs an Apple account)
 #  testlab  Firebase Test Lab game loop (3 self-playing scenarios) on phones,
 #           when FIREBASE_PROJECT + GCP_SA_KEY are set; reports, never blocks
+#  J-2: test/promote (ORACLE_TESTS='true') and android/bundle (ORACLE_BUILDS='true')
+#       run on the self-hosted Oracle Cloud runner (docs/oracle-runner.md): no
+#       GitHub minutes; GitHub's machines when the variables are not set
 #  smoke    plays a real session on an Android 14 emulator (taps, escape, save
 #           across a cold restart), records it, fails on a failed check or crash.
 #           PAUSED to save Actions minutes (the owner's call, 2026-11-16): it runs
@@ -50,11 +53,17 @@ defaults:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # J-2: on your Oracle Cloud server when the variable ORACLE_TESTS is 'true'
+    # (docs/oracle-runner.md) — no GitHub minutes used; GitHub's machine otherwise
+    runs-on: ${{ vars.ORACLE_TESTS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Flutter on the Oracle runner (J-2)
+        if: runner.environment == 'self-hosted'
+        run: bash ../tools/oracle/ensure-flutter.sh "$FLUTTER_VERSION"
       - uses: subosito/flutter-action@v2
+        if: runner.environment == 'github-hosted'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -65,16 +74,23 @@ jobs:
 
   android:
     needs: test
-    runs-on: ubuntu-latest
+    # J-2: on the Oracle server when ORACLE_BUILDS is 'true' (it must be able to
+    # build Android: see docs/oracle-runner.md, step 7)
+    runs-on: ${{ vars.ORACLE_BUILDS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Flutter on the Oracle runner (J-2)
+        if: runner.environment == 'self-hosted'
+        run: bash ../tools/oracle/ensure-flutter.sh "$FLUTTER_VERSION"
       - uses: actions/setup-java@v4
+        if: runner.environment == 'github-hosted'
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
       - uses: subosito/flutter-action@v2
+        if: runner.environment == 'github-hosted'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -122,21 +138,24 @@ jobs:
   bundle:
     needs: test
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ORACLE_BUILDS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       UPLOAD_KEYSTORE_BASE64: ${{ secrets.WIGGLE_UPLOAD_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
         if: env.UPLOAD_KEYSTORE_BASE64 != ''
+      - name: Flutter on the Oracle runner (J-2)
+        if: env.UPLOAD_KEYSTORE_BASE64 != '' && runner.environment == 'self-hosted'
+        run: bash ../tools/oracle/ensure-flutter.sh "$FLUTTER_VERSION"
       - uses: actions/setup-java@v4
-        if: env.UPLOAD_KEYSTORE_BASE64 != ''
+        if: env.UPLOAD_KEYSTORE_BASE64 != '' && runner.environment == 'github-hosted'
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
       - uses: subosito/flutter-action@v2
-        if: env.UPLOAD_KEYSTORE_BASE64 != ''
+        if: env.UPLOAD_KEYSTORE_BASE64 != '' && runner.environment == 'github-hosted'
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -296,7 +315,7 @@ jobs:
       always() && github.ref == 'refs/heads/main' &&
       needs.test.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' &&
       (needs.smoke.result == 'success' || needs.smoke.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ORACLE_TESTS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }} # J-2: needs only git + gh
     timeout-minutes: 10
     defaults:
       run:
