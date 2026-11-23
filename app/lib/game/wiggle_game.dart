@@ -3,12 +3,14 @@
 // (no letterbox bars: the backdrop bleeds past the design rect to fill tall
 // phones and tablets), a fixed-step logic clock, and the current scene.
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, kReleaseMode;
+import 'package:in_app_review/in_app_review.dart';
 import 'package:flutter/services.dart' show HapticFeedback, MethodChannel, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -145,7 +147,10 @@ class WiggleGame extends FlameGame {
       ..position = Vector2(kDesignW / 2, kDesignH / 2);
     _fit(size);
     sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale)); // E-6
-    snakeArt = await SpriteAtlas.loadNamed('snake'); // E-8: the UHD studio snake
+    // E-8: the UHD studio snake — E-13: at half size on ordinary phones (a
+    // snake piece is at most ~240 px there; 12.8 → 3.2 MB of texture), full
+    // size on sharp screens and once focus zoom asks for sharp sprites
+    snakeArt = await SpriteAtlas.loadNamed('snake', scale: wantsHdSprites(pixelScale) ? 1 : 0.5);
     table = LevelTable(
       LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
     );
@@ -160,9 +165,12 @@ class WiggleGame extends FlameGame {
     showHome();
     installBridge(debugState, debugOpen, debugCommand);
     // Firebase Test Lab: a TEST_LOOP launch plays itself, then closes
-    gameLoopScenario().then((n) {
-      if (n > 0) startGameLoop(n);
-    });
+    // (E-13: never in the store build, whose manifest drops the hook too)
+    if (!kPlayStore) {
+      gameLoopScenario().then((n) {
+        if (n > 0) startGameLoop(n);
+      });
+    }
   }
 
   // ---- play-test driver (web bridge + Firebase Test Lab game loop) ----------
@@ -536,13 +544,38 @@ class WiggleGame extends FlameGame {
     final sp = sprites;
     if (sp == null || sp.hd || _hdLoading || lowFx || !wantsHdSprites(effectiveScale)) return;
     _hdLoading = true;
-    SpriteAtlas.load(hd: true).then((a) {
+    SpriteAtlas.load(hd: true).then((a) async {
       if (a == null || !a.hd) return;
       a.objectSet = sprites?.objectSet; // E-9: the look as it is NOW (not when the load began)
       sprites = a;
+      if ((snakeArt?.decodeScale ?? 1) < 1) {
+        final full = await SpriteAtlas.loadNamed('snake'); // E-13: the full-size snake for the zoom
+        if (full != null) {
+          full.objectSet = snakeArt?.objectSet;
+          snakeArt = full;
+        }
+      }
       themeVersion++; // every baked layer re-bakes with the new sprites
       gameLog('E-6: HD sprites in (zoom ${effectiveScale.toStringAsFixed(2)})');
     }).whenComplete(() => _hdLoading = false); // E-9: a failed load may be tried again
+  }
+
+  // ===== E-13: IN-APP REVIEW =====
+  /// After the first, third and sixth chapters (a happy moment, never mid-
+  /// play), once each, ask Google Play / the App Store for its review card.
+  /// The store decides whether it really shows (it limits how often), so this
+  /// can never nag; nothing at all in tests, on the web or in a Test Lab run.
+  static const Set<int> kReviewAfterChapters = {1, 3, 6};
+
+  void maybeAskForReview(int chapter) {
+    if (!kReviewAfterChapters.contains(chapter) || kIsWeb || gameLoop != null) return;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (!progress.seen.add('review:$chapter')) return;
+    saveProgress();
+    final r = InAppReview.instance;
+    r.isAvailable().then((ok) {
+      if (ok) r.requestReview();
+    }).catchError((Object e) => debugPrint('[review] $e'));
   }
 
   static const _display = MethodChannel('wiggle/display');

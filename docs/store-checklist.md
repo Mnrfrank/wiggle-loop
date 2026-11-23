@@ -6,11 +6,25 @@ accounts, keys and decisions. Work through them in order.
 ## 1. AdMob (ads)
 1. Create an AdMob account at admob.google.com, and add two apps: **Wiggle Loop (Android)** and **Wiggle Loop (iOS)**.
 2. In each app, create two ad units: **Rewarded** and **Interstitial**.
-3. Replace Google's **test** ids with yours:
-   - `app/lib/meta/monetization_config.dart`: the 4 ad unit ids (Android/iOS × rewarded/interstitial);
-   - `app/android/app/src/main/AndroidManifest.xml`: `com.google.android.gms.ads.APPLICATION_ID`;
-   - `app/ios/Runner/Info.plist`: `GADApplicationIdentifier`.
-4. Until you do, the app shows Google's test ads. These are safe and never pay out. **Never ship to the store with test ids, and never tap your own real ads.**
+3. Give the **store build** your ids. Nothing in the code needs editing: the ids go into the build, and only the store build uses them (E-13). Every other build, including the beta APKs you sideload and Test Lab runs, keeps Google's test ids. That way you can never tap your own real ads.
+   - **Android:** in GitHub → Settings → Secrets and variables → Actions → **Variables**, add:
+     - `ADMOB_APP_ID_ANDROID`: the app id, `ca-app-pub-…~…`;
+     - `ADMOB_REWARDED_ANDROID`: the rewarded unit, `ca-app-pub-…/…`;
+     - `ADMOB_INTERSTITIAL_ANDROID`: the interstitial unit, `ca-app-pub-…/…`.
+
+     CI's `bundle` job builds with them (`WIGGLE_PLAY_STORE=true`). It refuses to build if any id is missing, so a store build can never ship test ids.
+   - **iOS (when you ship there):** put the app id in `app/ios/Runner/Info.plist` (`GADApplicationIdentifier`), and pass `--dart-define=PLAY_STORE=true --dart-define=ADMOB_REWARDED_IOS=… --dart-define=ADMOB_INTERSTITIAL_IOS=…` to the release build.
+4. Building the store bundle by hand:
+   ```
+   WIGGLE_PLAY_STORE=true WIGGLE_ADMOB_APP_ID=ca-app-pub-…~… \
+   flutter build appbundle --release --dart-define=PLAY_STORE=true \
+     --dart-define=ADMOB_REWARDED_ANDROID=… --dart-define=ADMOB_INTERSTITIAL_ANDROID=… \
+     --dart-define=PRIVACY_POLICY_URL=https://… --dart-define=SUPPORT_EMAIL=… \
+     --obfuscate --split-debug-info=build/debug-info
+   ```
+   - **What the store build changes:** it drops the Firebase Test Lab game-loop hooks from the manifest and the code. Its Dart code is obfuscated. Keep `build/debug-info`: CI saves it as the `wiggle-loop-play-symbols-N` artifact, and you need it to read crash stack traces (`flutter symbolize`).
+   - **Help links:** add the repository variables `PRIVACY_POLICY_URL` and `SUPPORT_EMAIL` too. Settings → Help then shows "Privacy policy" and "Contact support" rows; Google Play wants both in apps with ads and purchases.
+5. **Never ship to the store with test ids, and never tap your own real ads.**
 
 ## 2. Google Play
 1. Create a Play Console developer account (one-time $25).

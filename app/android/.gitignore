@@ -15,3 +15,4 @@ key.properties
 
 # stable test signing key (non-secret, see app/build.gradle.kts)
 !app/debug.keystore
+/build/

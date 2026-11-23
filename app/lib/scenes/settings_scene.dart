@@ -13,10 +13,13 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../meta/app_info.dart';
 import '../meta/audio.dart';
 import '../meta/board_theme.dart' show themeById;
 import '../meta/pace.dart';
-import '../meta/monetization_config.dart' show Sku;
+import '../meta/monetization_config.dart' show Sku, kPrivacyPolicyUrl, kSupportEmail;
 import '../meta/progress.dart';
 import '../meta/sky_mode.dart';
 import '../ui/snake_art.dart';
@@ -138,16 +141,27 @@ class SettingsScene extends MenuScreen {
             _privacyNote = shown ? 'your choices are saved' : 'no choices needed in your region';
           });
         }),
+        // E-13: the privacy policy and a way to reach us (Google Play asks for
+        // both in apps with ads + purchases); shown once they are configured
+        if (kPrivacyPolicyUrl.isNotEmpty)
+          _Link('policy', 'Privacy policy', () => _policyNote ?? 'what the game and its ads collect', _policyIcon, () {
+            _open(Uri.parse(kPrivacyPolicyUrl), (ok) => _policyNote = ok ? null : 'opens at $kPrivacyPolicyUrl');
+          }),
+        if (kSupportEmail.isNotEmpty)
+          _Link('support', 'Contact support', () => _supportNote ?? 'questions, bugs, ideas — $kSupportEmail', _mailIcon, () {
+            _open(Uri(scheme: 'mailto', queryParameters: {'subject': '$kAppName $appVersionLabel'}, path: kSupportEmail),
+                (ok) => _supportNote = ok ? null : 'write to $kSupportEmail');
+          }),
       ]
     ),
     (
       'Shop',
       [
         _Shop('removeAds', 'Remove ads', () => _p.adsRemoved ? 'thank you — no more ad breaks' : 'no ad breaks between levels',
-            () => _p.adsRemoved ? 'owned' : game.iap.prices[Sku.removeAds] ?? r'$2.99', () {
+            () => _p.adsRemoved ? 'owned' : game.iap.prices[Sku.removeAds] ?? 'Buy', () {
           if (!_p.adsRemoved) game.iap.purchase(Sku.removeAds, () {}, onError: (m) => _note = m);
         }),
-        _Shop('hints', '10 hints', () => 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? r'$0.99',
+        _Shop('hints', '10 hints', () => 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? 'Buy',
             () => game.iap.purchase(Sku.hints10, () {}, onError: (m) => _note = m)),
         _Shop('restore', 'Restore purchases', () => _note ?? 'after reinstalling or on a new phone', () => '', () {
           _note = 'restoring…';
@@ -249,7 +263,8 @@ class SettingsScene extends MenuScreen {
         }
       }
     }
-    final foot = cachedText('Wiggle Loop 2 · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
+    // E-13: the app's real name and its version (it said "Wiggle Loop 2", no version)
+    final foot = cachedText('$kAppName · $appVersionLabel · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
     foot.paint(canvas, Offset(540 - foot.width / 2, _height - 90));
   }
 
@@ -365,7 +380,8 @@ class SettingsScene extends MenuScreen {
     }
   }
 
-  Offset _dot(int i, double y, double h) => Offset(_x + _w - 470 + i * 108.0, y + h / 2);
+  // E-13: the loudest (biggest) dot sits ~60 px inside the card (it touched the border)
+  Offset _dot(int i, double y, double h) => Offset(_x + _w - 490 + i * 100.0, y + h / 2);
 
   void _level(Canvas c, _Level l) {
     _title(c, l.title, null, l.y, l.h);
@@ -389,8 +405,12 @@ class SettingsScene extends MenuScreen {
     final tt = cachedText(l.title, Fonts.display(46, color: harmony.ink));
     tt.paint(c, Offset(_x + 170, l.y + l.h / 2 - 44));
     cachedText(l.sub(), Fonts.body(30, color: harmony.inkSoft), maxWidth: 620).paint(c, Offset(_x + 170, l.y + l.h / 2 + 8));
-    // a soft chevron: this row opens a page
-    final o = Offset(_x + _w - 70, l.y + l.h / 2);
+    _chevron(c, l.y, l.h);
+  }
+
+  /// A soft chevron at the row's right end: the row does something when tapped.
+  void _chevron(Canvas c, double y, double h) {
+    final o = Offset(_x + _w - 70, y + h / 2);
     c.drawPath(Path()
       ..moveTo(o.dx - 10, o.dy - 18)
       ..lineTo(o.dx + 8, o.dy)
@@ -425,7 +445,39 @@ class SettingsScene extends MenuScreen {
     SnakeArt.preview(c, game, game.skin, o.translate(-34, 0), n: 3, step: 28, amp: 6, tailR: 15, headR: 26);
   }
 
-  String? _privacyNote;
+  String? _privacyNote, _policyNote, _supportNote;
+
+  /// Opens [uri] outside the game (browser / mail app); [done] hears whether it could.
+  void _open(Uri uri, void Function(bool ok) done) {
+    launchUrl(uri, mode: LaunchMode.externalApplication).then(done, onError: (Object _) => done(false));
+  }
+
+  void _policyIcon(Canvas c, Offset o) {
+    frostPebble(c, o, 46);
+    final p = Paint()..color = harmony.play.withValues(alpha: 0.9);
+    // a little page with three lines
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: 40, height: 50), const Radius.circular(8)), p);
+    for (var k = 0; k < 3; k++) {
+      c.drawLine(o.translate(-11, -12.0 + k * 12), o.translate(11, -12.0 + k * 12), Paint()
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round
+        ..color = Palette.white);
+    }
+  }
+
+  void _mailIcon(Canvas c, Offset o) {
+    frostPebble(c, o, 46);
+    final r = Rect.fromCenter(center: o, width: 52, height: 38);
+    c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(8)), Paint()..color = harmony.play.withValues(alpha: 0.9));
+    c.drawPath(Path()
+      ..moveTo(r.left + 6, r.top + 7)
+      ..lineTo(o.dx, o.dy + 4)
+      ..lineTo(r.right - 6, r.top + 7), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeJoin = StrokeJoin.round
+      ..color = Palette.white);
+  }
 
   void _privacyIcon(Canvas c, Offset o) {
     frostPebble(c, o, 46);
@@ -447,7 +499,10 @@ class SettingsScene extends MenuScreen {
   void _shop(Canvas c, _Shop s) {
     _title(c, s.title, s.sub(), s.y, s.h);
     final price = s.price();
-    if (price.isEmpty) return;
+    if (price.isEmpty) {
+      _chevron(c, s.y, s.h); // E-13: a tappable row without a price (Restore purchases)
+      return;
+    }
     final tp = cachedText(price, Fonts.display(40, color: harmony.playText));
     final r = Rect.fromCenter(center: Offset(_x + _w - 40 - (tp.width + 56) / 2, s.y + s.h / 2), width: tp.width + 56, height: 74);
     c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(37)), Paint()..color = harmony.play);

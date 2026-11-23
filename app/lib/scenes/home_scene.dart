@@ -27,7 +27,7 @@ import 'event_panel.dart';
 import 'mode_panel.dart';
 
 const double _step = 165; // content distance between nodes
-const double _section = 300; // extra space for each chapter header
+const double _section = 380; // extra space for each chapter header (E-13: level 1's stars clear the card)
 // ===== E-10: DOCK SPACING =====
 // The owner found the dock cramped (15 px between PLAY and the nav keys, 38 px
 // between PLAY and each badge). Now: a taller dock, PLAY 70 px clear of the
@@ -35,7 +35,8 @@ const double _section = 300; // extra space for each chapter header
 const double kDockTop = 1520;
 const Rect kPlayRect = Rect.fromLTWH(300, 1556, 480, 140);
 const double kNavY = 1802; // nav keys 240 × 112, centred at x 180 / 540 / 900
-const double _mapBottom = 1500; // E-10: the dock is taller (more room between its keys) // screen y where content y = scroll
+// screen y where content y = scroll: E-13 keeps the lowest chapter card ~70 px clear of the dock
+const double kMapBottom = 1450;
 
 double nodeContentY(int i) => (i ~/ kLevelsPerChapter) * (kLevelsPerChapter * _step + _section) + _section + (i % kLevelsPerChapter) * _step;
 double headerContentY(int c) => c * (kLevelsPerChapter * _step + _section) + 110;
@@ -115,7 +116,7 @@ class HomeScene extends Screen {
           look: ButtonLook.key,
           onTap: go);
 
-  double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
+  double _screenY(double contentY) => kMapBottom - (contentY - _scroll.offset);
 
   /// Where on the climb the view is (0 = chapter 1, 1 = chapter 20): the sky's time of day.
   double get _journey => (_scroll.offset / (nodeContentY(kLevelCount - 1) - 900)).clamp(0.0, 1.0);
@@ -261,7 +262,7 @@ class HomeScene extends Screen {
   }
 
   Iterable<int> _visibleNodes() sync* {
-    final top = _scroll.offset + _mapBottom - 150, bottom = _scroll.offset - 500;
+    final top = _scroll.offset + kMapBottom - 150, bottom = _scroll.offset - 500;
     for (var i = 0; i < kLevelCount; i++) {
       final y = nodeContentY(i);
       if (y < bottom) continue;
@@ -286,7 +287,7 @@ class HomeScene extends Screen {
   void _paint(Canvas canvas) {
     final v = game.visibleDesign;
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, 1560));
+    canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, kDockTop + 30)); // E-13: nothing drawn deep under the dock
     final nodes = _visibleNodes().toList(); // once per frame
     _road(canvas, nodes);
     for (var c = 0; c < kChapters.length; c++) {
@@ -368,7 +369,8 @@ class HomeScene extends Screen {
       canvas.restore();
     }
     final x = r.left + 210;
-    cachedText('Chapter ${c + 1}', Fonts.body(30, color: harmony.inkSoft, weight: 800)).paint(canvas, Offset(x, r.top + 24));
+    // E-13: a stronger label (it was light grey on frost)
+    cachedText('Chapter ${c + 1}', Fonts.body(32, color: harmony.ink.withValues(alpha: 0.78), weight: 900)).paint(canvas, Offset(x, r.top + 22));
     cachedText(spec.painting, Fonts.display(56, color: open ? harmony.ink : harmony.inkSoft)).paint(canvas, Offset(x, r.top + 62));
     if (open) {
       // progress as a soft bar, not numbers to read

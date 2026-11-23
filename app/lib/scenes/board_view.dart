@@ -553,7 +553,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     // the doorway in the rim: a bright bar across the gap + a chevron pointing out
     final out = Offset(Dir.dx[side].toDouble(), Dir.dy[side].toDouble());
     final across = Offset(-out.dy, out.dx);
-    final bob = _calmFx ? math.sin(nowMs / 260) * T * 0.035 : 0.0;
+    // E-13: the doorway and chevron keep one size on every board (sized by the
+    // tile they poked past the screen edge on 4x4 boards: tiles are 240 px there)
+    final dT = exitDoorSize(T);
+    final bob = _calmFx ? math.sin(nowMs / 260) * dT * 0.035 : 0.0;
     final door = o + out * (T * 0.5 + 14);
     c.drawLine(door - across * (T * 0.3), door + across * (T * 0.3), _bs
       ..strokeWidth = 16
@@ -563,18 +566,18 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       ..strokeWidth = 6
       ..color = Palette.white.withValues(alpha: 0.9));
     _bs.strokeCap = StrokeCap.butt;
-    final tip = door + out * (T * 0.2 + bob);
+    final tip = door + out * (dT * 0.2 + bob);
     final chev = Path()
-      ..moveTo((tip - out * (T * 0.12) - across * (T * 0.13)).dx, (tip - out * (T * 0.12) - across * (T * 0.13)).dy)
+      ..moveTo((tip - out * (dT * 0.12) - across * (dT * 0.13)).dx, (tip - out * (dT * 0.12) - across * (dT * 0.13)).dy)
       ..lineTo(tip.dx, tip.dy)
-      ..lineTo((tip - out * (T * 0.12) + across * (T * 0.13)).dx, (tip - out * (T * 0.12) + across * (T * 0.13)).dy);
+      ..lineTo((tip - out * (dT * 0.12) + across * (dT * 0.13)).dx, (tip - out * (dT * 0.12) + across * (dT * 0.13)).dy);
     c.drawPath(chev, _bs
-      ..strokeWidth = T * 0.07
+      ..strokeWidth = dT * 0.07
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round
       ..color = Palette.white);
     c.drawPath(chev, _bs
-      ..strokeWidth = T * 0.04
+      ..strokeWidth = dT * 0.04
       ..color = col);
     _bs
       ..strokeCap = StrokeCap.butt
@@ -1461,6 +1464,17 @@ int? exitSideOfOrNull(int x, int y, int g) => y == 0
                 : null;
 
 int exitSideOf(int x, int y, int g) => exitSideOfOrNull(x, y, g) ?? Dir.n;
+
+/// E-13: the doorway/chevron size for tile size [T] (capped: on 4x4 boards
+/// the tile-sized chevron poked past the screen edge).
+double exitDoorSize(double T) => math.min(T, 150.0);
+
+/// E-13: how far the exit chevron reaches out from the exit tile's centre,
+/// stroke and bob included (board units).
+double exitChevronReach(double T) {
+  final d = exitDoorSize(T);
+  return T * 0.5 + 14 + d * (0.2 + 0.035) + d * 0.035;
+}
 
 /// E-6: the resolution the board's baked layer is rendered at: the physical
 /// pixels it covers ([pixelScale] x the board's own [viewScale]), rounded up to

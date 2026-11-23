@@ -24,25 +24,38 @@ class SpriteAtlas {
   }
 
   /// E-8: any other sprite sheet by name (e.g. 'snake', the UHD snake set).
-  static Future<SpriteAtlas?> loadNamed(String name) => _load(name);
+  /// [scale] < 1 decodes it smaller (E-13: less memory where the full size
+  /// would never be seen); every frame rect follows.
+  static Future<SpriteAtlas?> loadNamed(String name, {double scale = 1}) => _load(name, scale: scale);
 
   /// Whether this is the 360 px HD set.
   bool hd = false;
 
-  static Future<SpriteAtlas?> _load(String name) async {
+  /// E-13: how this sheet was decoded (1 = full size).
+  double decodeScale = 1;
+
+  static Future<SpriteAtlas?> _load(String name, {double scale = 1}) async {
     try {
       final json = jsonDecode(await rootBundle.loadString('assets/sprites/$name.json')) as Map<String, dynamic>;
       final bytes = await rootBundle.load('assets/sprites/$name.webp'); // E-9: WebP (smaller APK)
-      final codec = await instantiateImageCodec(bytes.buffer.asUint8List());
+      // E-13: decode straight at the size needed (a 0.5 scale is a quarter of the memory)
+      final buffer = await ImmutableBuffer.fromUint8List(bytes.buffer.asUint8List());
+      final desc = await ImageDescriptor.encoded(buffer);
+      final k = scale.clamp(0.1, 1.0);
+      final codec = await desc.instantiateCodec(
+          targetWidth: k < 1 ? (desc.width * k).round() : null, targetHeight: k < 1 ? (desc.height * k).round() : null);
       final image = (await codec.getNextFrame()).image;
+      final sx = image.width / desc.width, sy = image.height / desc.height;
+      desc.dispose();
+      buffer.dispose();
       final frames = <String, Rect>{
         for (final e in (json['frames'] as Map<String, dynamic>).entries)
           e.key: () {
             final r = (e.value as List).cast<num>();
-            return Rect.fromLTWH(r[0].toDouble(), r[1].toDouble(), r[2].toDouble(), r[3].toDouble());
+            return Rect.fromLTWH(r[0] * sx, r[1] * sy, r[2] * sx, r[3] * sy);
           }(),
       };
-      return SpriteAtlas(image, frames);
+      return SpriteAtlas(image, frames)..decodeScale = sx;
     } catch (_) {
       return null; // procedural fallback (e.g. a test without the asset)
     }

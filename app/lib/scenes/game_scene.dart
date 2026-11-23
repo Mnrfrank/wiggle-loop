@@ -437,6 +437,7 @@ class GameScene extends Screen {
     celebrating = false;
     final n = math.min(index + 1, kLevelCount - 1);
     game.showHome(focus: n);
+    game.maybeAskForReview(index ~/ kLevelsPerChapter + 1); // E-13: a chapter painted: maybe ask for a review
   }
 
   void pause() {
@@ -1035,6 +1036,7 @@ class _Hud extends Component {
   final GameScene scene;
   late TextPainter _title, _sub, _escaped, _trapped, _trappedSub, _tapNext, _zenDone, _paused, _tip, _celebrate;
   late List<TextPainter> _hints;
+  bool _darkHints = false;
   TextPainter? _painted, _skinToast, _dailyDone, _dailyLine, _timeLine, _rivalLine;
   late final TextPainter _stamp = textPainter('3 STARS!', Fonts.display(132, color: Palette.star)),
       _stampLip = textPainter('3 STARS!', Fonts.display(132, color: Palette.starLip));
@@ -1056,6 +1058,7 @@ class _Hud extends Component {
     final finale = l.meta?.picture ?? false;
     // E-6: on the AMOLED sky the text under the board turns white
     final ink = skyMode == SkyMode.amoled ? Palette.white.withValues(alpha: 0.85) : harmony.ink;
+    _darkHints = skyMode == SkyMode.amoled; // E-13: white hints sit on smoked glass there
     final ds = scene.daily ? dailySpec(scene.dailyDay!) : null;
     final ev = scene.event;
     _title = textPainter(
@@ -1089,7 +1092,7 @@ class _Hud extends Component {
             : ev != null
                 ? [ev.tagline, 'Finish all $kEventLevels for the ${skinById(ev.skin).name} skin']
                 : l.hints;
-    _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(34, color: ink, weight: 700), maxWidth: 980)];
+    _hints = [for (final h in hints) textPainter(plainCopy(h), Fonts.body(31, color: ink, weight: 700), maxWidth: 940)];
     _escaped = textPainter('Escaped!', Fonts.display(76, color: Glass.text));
     _tapNext = textPainter('tap anywhere to continue', Fonts.body(32, color: Glass.textSoft));
     _zenDone = textPainter('zen — nothing to prove', Fonts.body(34, color: Glass.textSoft));
@@ -1183,10 +1186,18 @@ class _Hud extends Component {
           glassRect(canvas, r, radius: 40, lift: 8);
           _tip.paint(canvas, Offset(540 - _tip.width / 2, r.top + 22));
         } else {
-          var y = 1576.0;
-          for (final h in _hints) {
-            h.paint(canvas, Offset(540 - h.width / 2, y));
-            y += h.height + 6;
+          // E-13: the hints sit on a soft frosted pill, clear of the dock and
+          // of the scenery behind them (they ran into the candy hill)
+          if (_hints.isNotEmpty) {
+            final hh = _hints.fold<double>(0, (a, h) => a + h.height) + 4.0 * (_hints.length - 1);
+            final hw = _hints.fold<double>(0, (a, h) => math.max(a, h.width));
+            final pill = Rect.fromCenter(center: Offset(540, 1580 + hh / 2 + 14), width: hw + 64, height: hh + 28);
+            _darkHints ? glassRect(canvas, pill, radius: 36) : frostCard(canvas, pill, radius: 36, alpha: 0.55);
+            var y = pill.top + 14;
+            for (final h in _hints) {
+              h.paint(canvas, Offset(540 - h.width / 2, y));
+              y += h.height + 4;
+            }
           }
         }
       case RunPhase.escaped:
