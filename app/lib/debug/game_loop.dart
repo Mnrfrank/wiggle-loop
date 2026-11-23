@@ -115,6 +115,12 @@ class GameLoop {
   /// Builds the level's [stars]-star route by real taps (a hold = one turn back).
   Future<void> playRoute(int stars) async {
     final s = game.gameScene!;
+    if (s.welcome != null) {
+      // I-1: a chapter's first level and finale open with its welcome; a tap begins
+      await wait(900);
+      await tap(const Offset(540, 1000));
+      await until(() => s.welcome == null, maxMs: 3000);
+    }
     for (final step in tapPlan(s.board, stars)) {
       final p = _tile(s, step['x']! as int, step['y']! as int);
       if (step['hold'] == true) {

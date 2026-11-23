@@ -361,6 +361,9 @@ void main() {
     game.startGame(0);
     await game.ready();
     final scene = game.gameScene!;
+    expect(scene.welcome, isNotNull, reason: 'I-1: chapter 1 opens with its welcome');
+    expect(scene.guide, isNotNull, reason: 'I-2: and level 1 guides the player');
+    scene.welcome = null;
     final board = scene.board;
     final T = kBoardPx / board.grid;
     var ts = 1000.0;
@@ -393,7 +396,7 @@ void main() {
     expect(scene.buttons.firstWhere((b) => b.id == 'next').visible, isTrue);
     expect(game.progress.starsOf(0), 3);
     expect(game.progress.isUnlocked(1), isTrue);
-    expect(game.progress.coached, isTrue); // the tap coach retires after the first rotation
+    expect(game.progress.coached, isTrue); // I-2: the guide retires after the first escape
 
     // a hold rotates counter-clockwise
     game.startGame(1);

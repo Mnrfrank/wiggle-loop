@@ -30,7 +30,9 @@ class GalleryScene extends MenuScreen {
 
   // H-1: the 20 designed paintings, then the endless chapters' own up to
   // the one after the player's (the gallery grows as they climb)
-  int get _shown => math.min(kCampaignChapters, math.max(kChapters.length, game.progress.nextLevel ~/ kLevelsPerChapter + 2));
+  // I-3: from the furthest level open (not the first unfinished one)
+  int get _shown => math.min(
+      kCampaignChapters, math.max(kChapters.length, math.max(game.progress.unlocked - 1, game.progress.nextLevel) ~/ kLevelsPerChapter + 2));
 
   @override
   double get contentHeight => (_shown / 2).ceil() * (_ch + _gap) + 60;

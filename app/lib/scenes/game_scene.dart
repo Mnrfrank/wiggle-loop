@@ -17,6 +17,7 @@ import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/press.dart';
 import '../board/snake.dart';
+import '../levels/campaign_order.dart';
 import '../levels/chapters.dart';
 import '../game/wiggle_game.dart' show gameLog;
 import '../meta/ad_rules.dart';
@@ -39,6 +40,7 @@ import '../ui/theme.dart';
 import 'board_view.dart';
 import 'chapter_welcome.dart';
 import 'focus_camera.dart';
+import 'level_guide.dart';
 
 /// Levels whose den-first start is very tight (F-4 report): they open with a
 /// "build ahead" tip.
@@ -366,11 +368,39 @@ class GameScene extends Screen {
         : event != null
             ? 'event ${event!.id} ${eventLevel + 1} start'
             : 'level ${index + 1} start${zen ? ' (zen)' : ''}');
-    tip = !zen && (kTightStarts.contains(index) || (_earlyFails[index] ?? 0) > 0);
-    if (!zen && !daily && event == null && index == 0 && !game.progress.coached) {
-      final p = level.meta!.path;
-      view.coachTile = board.at(p[1].x, p[1].y);
-    }
+    // I-3: kTightStarts holds GENERATED level numbers (F-4, before E-11 put the
+    // chapters in easy → hard order): look the slot's own level up (not its
+    // little twin or a fresh layout, which aren't the measured board)
+    final design = !zen && !daily && event == null && index < kLevelCount && fresh == null && !little ? kCampaignOrder[index] : -1;
+    tip = !zen && (kTightStarts.contains(design) || (_earlyFails[index] ?? 0) > 0);
+    // I-2: level 1 guides the player all the way to the exit (until the first escape)
+    view.coachTile = null;
+    final turnsSoFar = guide?.turns ?? 0; // a retry keeps the guide's place in its tips
+    guide = !zen && !daily && event == null && index == 0 && !game.progress.coached ? (LevelGuide(board)..turns = turnsSoFar) : null;
+  }
+
+  // ===== I-2: LEVEL 1 GUIDE =====
+  LevelGuide? guide;
+
+  /// The guide card under the board and its Skip chip.
+  static const Rect guideCard = Rect.fromLTWH(60, 1560, 960, 160);
+  static const Rect guideSkip = Rect.fromLTWH(856, 1596, 132, 88);
+
+  void _skipGuide() {
+    guide = null;
+    view.coachTile = null;
+    game.progress.coached = true;
+    game.saveProgress();
+  }
+
+  /// Points the board's hand at the guide's next tile.
+  void _steerGuide() {
+    final g = guide;
+    if (g == null) return;
+    final live = run.phase == RunPhase.build || run.phase == RunPhase.run;
+    final step = welcome == null && live && !paused ? g.next() : null;
+    view.coachTile = step?.tile;
+    view.coachLabel = step?.label ?? '';
   }
 
   /// [draw]: opened anew (NEXT, Restart) — with fresh levels on, a new
@@ -379,20 +409,24 @@ class GameScene extends Screen {
   /// The welcome into a new chapter, playing over the board (null: none).
   ChapterWelcome? welcome;
 
-  /// The first time a chapter's first level is opened (chapter 2 onward,
-  /// before it is cleared), its welcome plays once.
+  /// I-1: a chapter's welcome plays twice — the first time its first level
+  /// opens, and again (as "The finale") the first time its finale opens —
+  /// each before that level is cleared. Chapter 1 too.
   void _maybeWelcome() {
     welcome = null;
-    if (zen || daily || event != null || index % kLevelsPerChapter != 0 || index == 0) return;
-    final c = index ~/ kLevelsPerChapter, key = 'welcome.$c';
+    final li = index % kLevelsPerChapter;
+    if (zen || daily || event != null || (li != 0 && li != kLevelsPerChapter - 1)) return;
+    final finale = li != 0;
+    final c = index ~/ kLevelsPerChapter, key = finale ? 'welcome.$c.end' : 'welcome.$c';
     final p = game.progress;
     if (p.isDone(index) || p.seen.contains(key)) return;
     p.seen.add(key);
     game.saveProgress();
-    welcome = ChapterWelcome(c, game.table.chapterPainting(c), calm: p.reduceFx || game.lowFx);
+    welcome = ChapterWelcome(c, game.table.chapterPainting(c),
+        calm: p.reduceFx || game.lowFx, finale: finale, painted: p.chapterDone(c));
     game.audio.chapter();
     game.haptic(HapticFeedback.mediumImpact);
-    gameLog('chapter ${c + 1} welcome');
+    gameLog('chapter ${c + 1} ${finale ? 'finale' : 'welcome'}');
   }
 
   void _load(int i, {bool draw = false}) {
@@ -401,7 +435,9 @@ class GameScene extends Screen {
     final other = i != index;
     index = i;
     if (!zen && !daily && event == null) game.currentLevel = i;
-    if (!daily && event == null) game.prefetchAround(i);
+    // I-3: campaign only — a Zen pool index (500-999 are Zen-only levels) is no campaign slot:
+    // prefetching from it built a whole endless chapter in the background for nothing
+    if (!zen && !daily && event == null) game.prefetchAround(i);
     _pickBoard(draw: draw || other);
     board = BoardState(level);
     run = SnakeRun(board, zen: zen, pace: _pace);
@@ -475,7 +511,11 @@ class GameScene extends Screen {
   /// chapter isn't made yet (made off the UI thread first), else right here.
   // H-2: and through the game when its fresh layout isn't made yet.
   void _openNext(int i) {
-    if (game.backgroundPrep && !kIsWeb && ((i >= kLevelCount && !game.table.isEndlessCached(i ~/ kLevelsPerChapter)) || !game.freshReadyFor(i))) {
+    // I-3: and a little twin not made yet (it froze NEXT for up to ~1 s on a phone)
+    final littleMissing = Pace.little(game.progress.mode, i) && !game.table.isSmallCached(i);
+    if (game.backgroundPrep &&
+        !kIsWeb &&
+        ((i >= kLevelCount && !game.table.isEndlessCached(i ~/ kLevelsPerChapter)) || !game.freshReadyFor(i) || littleMissing)) {
       game.startGame(i);
       return;
     }
@@ -633,6 +673,10 @@ class GameScene extends Screen {
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
     result = game.progress.complete(index, run.starsCollected, latest: fresh != null); // H-2: latest result counts
+    if (guide != null) {
+      game.progress.coached = true; // I-2: guided all the way out
+      _pendingToast = 'You made it! Shortcuts are quicker · the long way holds the stars';
+    }
     game.progress.wins++;
     game.adRules.noteWin(); // E-9: only campaign wins count toward an ad break
     final m = medals;
@@ -776,10 +820,7 @@ class GameScene extends Screen {
           final (r, fresh) = board.rotate(t, k, view.nowMs, view.renderTurns(t));
           if (r == RotateResult.rotated) {
             view.ripple(t);
-            if (view.coachTile != null) {
-              view.coachTile = null;
-              game.progress.coached = true;
-            }
+            guide?.turns++; // I-2
             if (fresh.isNotEmpty) view.onFreshJoints(fresh);
             return (t, k, fresh.isNotEmpty);
           }
@@ -901,6 +942,12 @@ class GameScene extends Screen {
       if (welcome!.tap()) game.uiFeedback(); // H-3: the first tap begins the chapter
       return;
     }
+    if (guide != null && !paused && !cam.on && guideSkip.inflate(10).contains(p) &&
+        (run.phase == RunPhase.build || run.phase == RunPhase.run)) {
+      game.uiFeedback();
+      _skipGuide();
+      return;
+    }
     for (final b in _activeButtons) {
       if (b.hit(p) && _buttonPointer == null) {
         _pressedButton = b..down = true;
@@ -1016,11 +1063,7 @@ class GameScene extends Screen {
     }
     _rotationFeel(t, turns, before, solvedBefore, fresh.isNotEmpty);
     view.ripple(t);
-    if (view.coachTile != null) {
-      view.coachTile = null;
-      game.progress.coached = true;
-      game.saveProgress();
-    }
+    guide?.turns++; // I-2
     if (fresh.isNotEmpty) {
       view.onFreshJoints(fresh);
       _combo = view.nowMs - _lastJointAt < 1100 ? _combo + 1 : 1;
@@ -1047,6 +1090,7 @@ class GameScene extends Screen {
       w.update(dt);
       if (w.done) welcome = null;
     }
+    _steerGuide();
     if (!paused && !celebrating && welcome == null) {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
@@ -1240,11 +1284,14 @@ class _Hud extends Component {
     if (s.medals != null && live) {
       _timerChip(canvas, s, focus ? const Offset(712, 175) : const Offset(724, 345));
     }
+    if (!focus && (live || run.phase == RunPhase.escaped)) _livePainting(canvas, s);
     switch (run.phase) {
       case RunPhase.build:
       case RunPhase.run:
         if (focus) {
           // nothing under the board in focus mode
+        } else if (s.guide != null) {
+          _guideCard(canvas, s);
         } else if (s.tip && run.phase == RunPhase.build) {
           final r = Rect.fromCenter(center: const Offset(540, 1648), width: _tip.width + 90, height: _tip.height + 44);
           glassRect(canvas, r, radius: 40, lift: 8);
@@ -1443,6 +1490,60 @@ class _Hud extends Component {
     }
     s.welcome?.render(canvas, vis); // H-3: over everything while it plays
   }
+
+  /// I-2: the guide's tip card under the board, with a Skip chip.
+  void _guideCard(Canvas canvas, GameScene s) {
+    final (head, line) = s.guide!.tip(s.run);
+    const r = GameScene.guideCard;
+    glassRect(canvas, r, radius: 50, lift: 10);
+    // a small lit dot: the guide is speaking
+    final pulse = 0.6 + 0.4 * math.sin(s.view.nowMs / 300);
+    canvas.drawCircle(Offset(r.left + 52, r.top + 52), 16, Paint()..color = harmony.next.withValues(alpha: pulse));
+    cachedText(head, Fonts.display(44, color: Glass.text), maxWidth: 700).paint(canvas, Offset(r.left + 86, r.top + 28));
+    cachedText(line, Fonts.body(30, color: Glass.text.withValues(alpha: 0.85), weight: 700), maxWidth: 720)
+        .paint(canvas, Offset(r.left + 86, r.top + 86));
+    const k = GameScene.guideSkip;
+    canvas.drawRRect(RRect.fromRectAndRadius(k, const Radius.circular(44)), Paint()..color = Palette.white.withValues(alpha: 0.16));
+    canvas.drawRRect(RRect.fromRectAndRadius(k, const Radius.circular(44)), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..color = Palette.white.withValues(alpha: 0.5));
+    final t = cachedText('Skip', Fonts.body(32, color: Glass.text, weight: 800));
+    t.paint(canvas, k.center - Offset(t.width / 2, t.height / 2));
+  }
+
+  // ===== I-1: THE CHAPTER PAINTING, LIVE =====
+  /// On the levels between a chapter's welcome and its finale, a small round
+  /// window beside the stars draws the chapter painting as it grows: the
+  /// levels already painted, plus this one stroke by stroke as the snake
+  /// paints its trail.
+  void _livePainting(Canvas canvas, GameScene s) {
+    final li = s.index % kLevelsPerChapter;
+    if (s.zen || s.daily || s.event != null || li == 0 || li == kLevelsPerChapter - 1) return;
+    final game = s.game, c = s.index ~/ kLevelsPerChapter;
+    final pts = game.table.chapterPainting(c);
+    if (pts == null) return;
+    final p = game.progress;
+    final before = p.chapterDone(c) - (p.isDone(s.index) ? 1 : 0);
+    final run = s.run, path = s.level.meta!.path.length;
+    final now = run.phase == RunPhase.escaped ? 1.0 : (run.dist / math.max(1, path)).clamp(0.0, 1.0);
+    final f = (before + now) / kLevelsPerChapter;
+    const o = Offset(146, 345);
+    frostPebble(canvas, o, 60);
+    canvas.drawCircle(o, 50, _paperPaint);
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: o, radius: 50)));
+    drawPainting(canvas, Rect.fromCircle(center: o, radius: 40), pts, f, game.skin.trail, width: 0.06, still: now >= 1 || run.dist == 0);
+    canvas.restore();
+    // a thin ring fills round the window with the chapter's progress
+    canvas.drawArc(Rect.fromCircle(center: o, radius: 56), -math.pi / 2, math.pi * 2 * f, false, _ringPaint..color = harmony.next);
+  }
+
+  final Paint _paperPaint = Paint()..color = Palette.canvasPaper;
+  final Paint _ringPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 6
+    ..strokeCap = StrokeCap.round;
 
   /// F-11: the live speed clock beside the star slots, led by the best medal
   /// still within reach (it drops gold -> silver -> bronze as time runs).

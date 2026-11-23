@@ -17,7 +17,7 @@ import 'package:flutter/painting.dart' show HSLColor, TextStyle;
 import '../levels/chapters.dart';
 import '../levels/endless.dart';
 import '../levels/rng.dart';
-import '../ui/candy.dart' show cachedText;
+import '../ui/candy.dart' show cachedText, plainCopy;
 import '../ui/kit.dart' show drawPainting;
 import '../ui/theme.dart';
 
@@ -75,18 +75,26 @@ class WelcomeTheme {
 
   String get title => 'Chapter ${chapter + 1}';
   String get name => chapterSpec(chapter).painting;
-  String get idea => chapterSpec(chapter).hints.first;
+  String get idea => plainCopy(chapterSpec(chapter).hints.first); // the bundled fonts have no ⟳ ⟲ glyphs
   String get detail {
     final s = chapterSpec(chapter);
     return '${s.grid}×${s.grid} boards · $kLevelsPerChapter levels · easy to hard';
   }
 }
 
+/// What every finale asks of the player.
+const kFinaleIdea = 'Trace the painting · race the Beetle round the rim';
+
 /// A welcome being shown: [t] seconds since it opened.
 class ChapterWelcome {
-  ChapterWelcome(int chapter, this.painting, {required this.calm})
+  ChapterWelcome(int chapter, this.painting, {required this.calm, this.finale = false, this.painted = 0})
       : theme = WelcomeTheme(chapter),
         _bits = _scatter(WelcomeTheme(chapter));
+
+  /// I-1: the second play, before the chapter's finale ("The finale"), with
+  /// [painted] of its 24 levels already painted.
+  final bool finale;
+  final int painted;
 
   final WelcomeTheme theme;
 
@@ -380,12 +388,14 @@ class ChapterWelcome {
         ..strokeWidth = 2
         ..color = Palette.white.withValues(alpha: 0.16 * pk));
     }
-    final ideaSize = cachedText(th.idea, Fonts.body(44, weight: 800)).width > 860 ? 34.0 : 44.0;
-    line('WELCOME TO', Fonts.body(34, color: Palette.white.withValues(alpha: 0.8), weight: 900), 250, 0.25);
+    final idea = finale ? kFinaleIdea : th.idea;
+    final detail = finale ? '$painted / ${kLevelsPerChapter - 1} levels painted · the last stroke is yours' : th.detail;
+    final ideaSize = cachedText(idea, Fonts.body(44, weight: 800)).width > 860 ? 34.0 : 44.0;
+    line(finale ? 'THE FINALE OF' : 'WELCOME TO', Fonts.body(34, color: Palette.white.withValues(alpha: 0.8), weight: 900), 250, 0.25);
     line(th.title, Fonts.display(96, color: th.warm), 300, 0.4);
     line(th.name, Fonts.display(76), 1112, 0.9);
-    line(th.idea, Fonts.body(ideaSize, color: th.glow, weight: 800), 1222, 1.15);
-    line(th.detail, Fonts.body(34, color: Palette.white.withValues(alpha: 0.78)), 1302, 1.35);
+    line(idea, Fonts.body(ideaSize, color: th.glow, weight: 800), 1222, 1.15);
+    line(detail, Fonts.body(34, color: Palette.white.withValues(alpha: 0.78)), 1302, 1.35);
     if (t >= tapAfter && !closing) {
       final pulse = 0.55 + 0.45 * math.sin((t - tapAfter) * 3.2);
       final tp = cachedText('Tap to begin', Fonts.body(40, color: Palette.white, weight: 800));

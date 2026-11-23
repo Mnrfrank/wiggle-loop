@@ -563,9 +563,31 @@ class LevelTable {
 
   /// Endless chapter [c]'s 25 levels in map order (made here when not made
   /// ahead on a background isolate — tests, the web).
-  List<LevelDef> endlessChapter(int c) => _endless[c] ??= generateEndlessChapter(c);
+  List<LevelDef> endlessChapter(int c) {
+    // I-3: kept most-recently-used last; only the last few chapters stay in
+    // memory (a long session climbing hundreds of chapters grew without bound)
+    final made = _endless.remove(c) ?? generateEndlessChapter(c);
+    _endless[c] = made;
+    _trimEndless();
+    return made;
+  }
+
   bool isEndlessCached(int c) => _endless.containsKey(c);
-  void storeEndless(int c, List<LevelDef> levels) => _endless[c] ??= levels;
+  void storeEndless(int c, List<LevelDef> levels) {
+    if (_endless.containsKey(c)) return;
+    _endless[c] = levels;
+    _trimEndless();
+  }
+
+  /// Endless chapters kept in memory at most (the one in play, its
+  /// neighbours, and the next one made ahead fit easily).
+  static const int kEndlessKept = 8;
+
+  void _trimEndless() {
+    while (_endless.length > kEndlessKept) {
+      _endless.remove(_endless.keys.first);
+    }
+  }
 
   /// The painting level [l] paints (its chapter's: designed or generated).
   List<(double, double)?>? paintingOf(LevelDef l) => l.chapter > kChapters.length ? endlessPainting(l.chapter - 1) : paintings[l.painting];

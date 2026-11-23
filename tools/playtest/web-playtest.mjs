@@ -33,7 +33,13 @@ async function playPlan(stars) {
   return s.plan;
 }
 async function tapTile(grid, x, y, hold) { const T = 960 / grid; await tap(60 + (x + 0.5) * T, 560 + (y + 0.5) * T, hold ? 650 : 0); }
+// I-1: a chapter's first level and finale open with its welcome — a real tap begins
+async function skipWelcome() {
+  if (!(await st()).welcome) return;
+  await wait(900); await tap(540, 1000); await until(x => !x.welcome, 3000);
+}
 async function build(stars, grid) {
+  await skipWelcome();
   await cmd(`plan:${stars}`); const plan = (await st()).plan;
   for (const s of plan) { if (s.hold) await tapTile(grid, s.x, s.y, true); else for (let k = 0; k < s.taps; k++) await tapTile(grid, s.x, s.y); }
   return plan.length;
@@ -82,6 +88,10 @@ await tap(108, 156); s = await st(); check('ZEN HOME BUTTON -> home (bug fix)', 
 await tap(540, 1626); s = await st(); check('first PLAY asks for a pace (E-4)', s.scene === 'home' && s.modePicker === true);
 await wait(400); await shot('04b-pace-picker');
 await tap(540, 1029); s = await st(); check('Medium picked -> level 1 opens', s.scene === 'game' && s.level === 0 && s.mode === 'normal');
+s = await st(); check('level 1 opens with chapter 1\'s welcome (I-1)', s.welcome === true);
+await wait(1300); await shot('04c-chapter1-welcome'); await skipWelcome();
+s = await st(); check('level 1 guide points at a tile (I-2)', s.guide !== null && s.guide !== undefined, JSON.stringify(s.guide));
+await shot('04d-level1-guide');
 let grid = await gridOf();
 await build(3, grid);
 s = await until(x => x.phase === 'escaped' || x.phase === 'failed'); check('level 1: real taps -> escaped with 3 stars', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}★`);
