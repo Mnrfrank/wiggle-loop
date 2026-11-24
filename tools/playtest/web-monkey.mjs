@@ -14,7 +14,7 @@ let seed = Number(process.argv[3] || 1);
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 
-const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--lang=en-US'] });
 const p = await b.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 });
 const errs = [];
 p.on('pageerror', (e) => errs.push(`pageerror: ${e.message}`));

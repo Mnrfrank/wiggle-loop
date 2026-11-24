@@ -36,6 +36,7 @@ class ModePanel {
   double _t = 0, _openAt = 0;
 
   void show(int level) {
+    gameLog('pace picker open');
     open = true;
     _level = level;
     _openAt = _t;
@@ -79,6 +80,7 @@ class ModePanel {
       ..modeChosen = true;
     game.saveProgress();
     game.switchFeedback(true);
+    gameLog('pace picked: ${mode.name}');
     open = false;
     game.startGame(_level);
   }

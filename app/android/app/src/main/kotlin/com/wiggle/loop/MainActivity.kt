@@ -27,6 +27,9 @@ class MainActivity : FlutterActivity() {
                     val i = intent
                     result.success(if (i?.action == TEST_LOOP) i.getIntExtra("scenario", 1) else 0)
                 }
+                // K-3: the emulator play-test launches with --ez wiggle_log true to
+                // read the game's '[wiggle]' log lines (quiet otherwise, E-9)
+                "loud" -> result.success(intent?.getBooleanExtra("wiggle_log", false) == true)
                 "finish" -> {
                     val report = call.argument<String>("results") ?: "{}"
                     try {

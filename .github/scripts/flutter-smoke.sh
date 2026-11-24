@@ -32,9 +32,9 @@ adb install -r dist/wiggle-loop-flutter.apk || exit 1
 session() {
   RESULT=0
   adb logcat -c
-  adb shell screenrecord --time-limit 170 --size 540x1200 /sdcard/playtest.mp4 &
+  adb shell screenrecord --time-limit 180 --size 540x1200 /sdcard/playtest.mp4 &
   REC=$!
-  adb shell am start -W -n com.wiggle.loop/.MainActivity | tee "$OUT/launch.txt"
+  adb shell am start -W -n com.wiggle.loop/.MainActivity --ez wiggle_log true | tee "$OUT/launch.txt"
   node .github/scripts/flutter-playtest.mjs "$OUT" || RESULT=1
   kill $REC 2>/dev/null; sleep 3
 }

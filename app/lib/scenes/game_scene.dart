@@ -1090,7 +1090,10 @@ class GameScene extends Screen {
     final w = welcome;
     if (w != null) {
       w.update(dt);
-      if (w.done) welcome = null;
+      if (w.done) {
+        welcome = null;
+        gameLog('welcome closed'); // K-3: the Android play-test taps the board after this
+      }
     }
     _steerGuide();
     if (!paused && !celebrating && welcome == null) {

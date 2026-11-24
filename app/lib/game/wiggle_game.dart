@@ -825,7 +825,12 @@ class WiggleGame extends FlameGame {
   /// loading (a quick double tap on a menu) must not reach its late fields.
   Screen? get _input => (_scene?.isLoaded ?? false) ? _scene : null;
 
-  void pointerDown(int pointer, Offset screen, Duration ts) => _input?.pointerDown(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
+  void pointerDown(int pointer, Offset screen, Duration ts) {
+    final p = _toDesign(screen);
+    // K-3: with the play-test's log on, every touch says where it landed
+    if (gameLogLoud) gameLog('touch ${p.dx.round()},${p.dy.round()} on ${_scene?.id ?? 'loading'}');
+    _input?.pointerDown(pointer, p, ts.inMicroseconds / 1000);
+  }
   void pointerMove(int pointer, Offset screen, Duration ts) => _input?.pointerMove(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerUp(int pointer, Offset screen, Duration ts) => _input?.pointerUp(pointer, _toDesign(screen), ts.inMicroseconds / 1000);
   void pointerCancel(int pointer) => _input?.pointerCancel(pointer);

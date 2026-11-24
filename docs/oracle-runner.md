@@ -15,7 +15,7 @@ project's CI.
 | `promote`: moves the **stable** release + tags | Oracle server | same `ORACLE_TESTS` |
 | `android` + `bundle`: beta APK, Play bundle | Oracle server **if it can build Android** (step 7), else GitHub | variable `ORACLE_BUILDS` = `true` |
 | `ios`: iPhone compile check | GitHub (needs a Mac; Oracle has none) | — |
-| `smoke`: Android emulator (paused) | GitHub | — |
+| `smoke`: Android 14 play-test (real taps, 3★ escape, save across a restart) | Oracle server: Android in a container (K-3, `.github/scripts/redroid.sh`) | same `ORACLE_TESTS`; on GitHub only with `RUN_EMULATOR` = `true` |
 
 Delete a variable (or set it to anything but `true`) and that job goes back to
 GitHub's machines at once, so nothing is lost if the server is down.

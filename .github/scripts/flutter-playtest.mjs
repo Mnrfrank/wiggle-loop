@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = { checks: [], log: [] };
 const check = (name, ok, detail = '') => { summary.checks.push({ name, ok: !!ok, detail }); console.log(ok ? 'PASS' : 'FAIL', name, detail); };
 const shot = (n) => { try { execSync(`adb exec-out screencap -p > ${OUT}/${n}.png`); } catch { console.log('screencap failed', n); } };
-const launch = () => sh('adb shell am start -n com.wiggle.loop/.MainActivity');
+const launch = () => sh('adb shell am start -n com.wiggle.loop/.MainActivity --ez wiggle_log true');
 const wiggleLines = () => sh('adb logcat -d -s flutter:I').split('\n').filter((l) => l.includes('[wiggle]')).map((l) => l.slice(l.indexOf('[wiggle]') + 9).trim());
 async function waitLog(re, ms) {
   const t0 = Date.now();
@@ -57,17 +57,38 @@ dismissSystemDialogs();
 await sleep(800);
 shot('01-home');
 
-await tap(540, 1626, 1200); // PLAY (E-10 dock)
-await tap(540, 1029, 1200); // E-4 pace picker: Medium (level 1 then plays its little board, E-3/E-11)
-let started = await waitLog(/level 1 start/, 8000);
-if (!started) { // a system dialog may have eaten the tap: close it, tap once more
-  dismissSystemDialogs();
-  await sleep(1500);
-  await tap(540, 1626, 1200);
-  await tap(540, 1029, 1200);
-  started = await waitLog(/level 1 start/, 8000);
+// K-3: every step waits for the game's own log line before the next tap, and
+// repeats a tap that did not land (the first touch after launch can go to the
+// system, and Android in a container on the Oracle server draws in software
+// at ~10 fps). The touches the game received are in the log ("touch x,y on").
+const count = (re) => wiggleLines().filter((l) => re.test(l)).length;
+async function tapUntil(dx, dy, re, tries = 4, ms = 10000) {
+  const before = count(re);
+  for (let t = 0; t < tries; t++) {
+    await tap(dx, dy, 300);
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (count(re) > before) return true;
+      await sleep(400);
+    }
+    dismissSystemDialogs();
+  }
+  return false;
 }
+const picker = await tapUntil(540, 1626, /pace picker open|level 1 start/); // PLAY (E-10 dock)
+if (picker && !count(/level 1 start/)) {
+  await sleep(1200); // the card slides in
+  await tapUntil(540, 1029, /pace picked/); // E-4 pace picker: Medium (level 1 then plays its little board, E-3/E-11)
+}
+const started = await waitLog(/level 1 start/, 30000);
 check('PLAY opens level 1', started);
+// I-1: chapter 1's welcome plays over level 1 the first time (snake + clock
+// wait) and closes by itself; a tap would only close it, so wait for the game
+// to say it is gone before the route taps reach the board
+if (await waitLog(/chapter 1 welcome/, 8000)) {
+  check('chapter 1 welcome plays and closes', await waitLog(/welcome closed/, 60000));
+}
+await sleep(1500);
 shot('02-level1');
 
 for (const p of plan.steps) {
@@ -77,13 +98,12 @@ for (const p of plan.steps) {
 }
 await sleep(2500);
 shot('03-level1-running');
-const esc = await waitLog(/level 1 escaped/, 90000);
+const esc = await waitLog(/level 1 escaped/, 240000);
 check('level 1 solved by real taps escapes with 3 stars', esc && /stars=3/.test(esc), esc || 'no escape');
 await sleep(2500);
 shot('04-escaped');
 
-await tap(770, 1852, 1500); // NEXT
-check('NEXT opens level 2', await waitLog(/level 2 start/, 8000));
+check('NEXT opens level 2', await tapUntil(770, 1852, /level 2 start/, 3, 15000)); // NEXT
 shot('05-level2');
 
 sh('adb shell input keyevent KEYCODE_HOME');

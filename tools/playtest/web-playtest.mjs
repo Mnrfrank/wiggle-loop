@@ -12,7 +12,7 @@ const PORT = process.env.PLAYTEST_PORT || '8767';
 const SHOTS = process.env.PLAYTEST_SHOTS || 'playtest-shots';
 import { mkdirSync } from 'node:fs';
 mkdirSync(SHOTS, { recursive: true });
-const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const b = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--lang=en-US'] });
 const W = 412, H = 915, Z = Math.min(W / 1080, H / 1920), OY = (H / Z - 1920) / 2, OX = (W / Z - 1080) / 2;
 const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
 const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });

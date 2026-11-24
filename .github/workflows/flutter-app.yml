@@ -11,8 +11,10 @@ name: Flutter app (Android + iOS)
 #  J-2: test/promote (ORACLE_TESTS='true') and android/bundle (ORACLE_BUILDS='true')
 #       run on the self-hosted Oracle Cloud runner (docs/oracle-runner.md): no
 #       GitHub minutes; GitHub's machines when the variables are not set
-#  smoke    plays a real session on an Android 14 emulator (taps, escape, save
-#           across a cold restart), records it, fails on a failed check or crash.
+#  smoke    plays a real session on Android 14 (taps, escape, save across a
+#           cold restart), records it, fails on a failed check or crash.
+#           K-3: on the Oracle server (ORACLE_TESTS) on every build, Android in a
+#           container (.github/scripts/redroid.sh). On GitHub's machines it is
 #           PAUSED to save Actions minutes (the owner's call, 2026-11-16): it runs
 #           only when the repository variable RUN_EMULATOR is 'true' (Settings ->
 #           Secrets and variables -> Actions -> Variables) or when a manual run
@@ -107,7 +109,17 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK" | head -3
           "$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|application-label:|launchable-activity|native-code"
           du -h "$APK"
+      # K-3: jobs on the Oracle server hand the APK over through a folder there
+      # (GitHub's artifact storage can be full while billing is blocked)
+      - name: Keep the APK on the Oracle runner (K-3)
+        if: runner.environment == 'self-hosted'
+        run: |
+          KEEP="$HOME/wiggle-apk"
+          mkdir -p "$KEEP/${{ github.run_number }}"
+          cp ../dist/wiggle-loop-flutter.apk "$KEEP/${{ github.run_number }}/"
+          ls -1dt "$KEEP"/*/ | tail -n +11 | xargs -r rm -rf   # keep the last 10 builds
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # K-3: the beta release + the runner folder carry it too
         with:
           name: wiggle-loop-flutter-apk-${{ github.run_number }}
           path: dist/wiggle-loop-flutter.apk
@@ -190,6 +202,7 @@ jobs:
             --obfuscate --split-debug-info=build/debug-info
           rm -f "$RUNNER_TEMP/upload.jks"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: env.UPLOAD_KEYSTORE_BASE64 != ''
         with:
           name: wiggle-loop-play-bundle-${{ github.run_number }}
@@ -198,6 +211,7 @@ jobs:
       # E-13: the obfuscated build's symbols — keep them to read crash reports
       # (Play Console → App bundle explorer → upload, or `flutter symbolize`)
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: env.UPLOAD_KEYSTORE_BASE64 != ''
         with:
           name: wiggle-loop-play-symbols-${{ github.run_number }}
@@ -229,6 +243,7 @@ jobs:
           cd build/ios/iphoneos && zip -qry ../../../../wiggle-loop-ios-unsigned.zip Runner.app
           ls -la ../../../../wiggle-loop-ios-unsigned.zip
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: wiggle-loop-ios-unsigned-${{ github.run_number }}
           path: wiggle-loop-ios-unsigned.zip
@@ -236,8 +251,11 @@ jobs:
 
   smoke:
     needs: android
-    if: vars.RUN_EMULATOR == 'true' || inputs.emulator
-    runs-on: ubuntu-latest
+    # K-3: on the Oracle server (ORACLE_TESTS) it runs on every build: Android 14
+    # in a container (.github/scripts/redroid.sh), no GitHub minutes. On
+    # GitHub's machines (an x86 emulator) only with RUN_EMULATOR / the manual tick.
+    if: vars.ORACLE_TESTS == 'true' || vars.RUN_EMULATOR == 'true' || inputs.emulator
+    runs-on: ${{ vars.ORACLE_TESTS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:
@@ -245,18 +263,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
         with:
           node-version: 22
+      - name: The APK from the Oracle runner (K-3)
+        id: local
+        if: runner.environment == 'self-hosted'
+        run: |
+          F="$HOME/wiggle-apk/${{ github.run_number }}/wiggle-loop-flutter.apk"
+          if [ -f "$F" ]; then mkdir -p dist && cp "$F" dist/ && echo "found=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
+        if: steps.local.outputs.found != 'true'
         with:
           name: wiggle-loop-flutter-apk-${{ github.run_number }}
           path: dist
       - name: Enable KVM
+        if: runner.environment == 'github-hosted'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Play-test on Android 14
+      - name: Play-test on Android 14 (emulator)
+        if: runner.environment == 'github-hosted'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -268,6 +296,16 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/flutter-smoke.sh smoke
+      - name: Play-test on Android 14 (container on the Oracle server)
+        if: runner.environment == 'self-hosted'
+        env:
+          ANDROID_SERIAL: 127.0.0.1:5555
+        run: |
+          bash .github/scripts/redroid.sh start
+          bash .github/scripts/flutter-smoke.sh smoke
+      - name: Stop Android
+        if: always() && runner.environment == 'self-hosted'
+        run: bash .github/scripts/redroid.sh stop
       - name: Publish the smoke report
         if: always()
         env:
@@ -331,6 +369,8 @@ jobs:
           flutter build web --release --no-web-resources-cdn
       - name: Real-tap play-through + UI monkey
         working-directory: .
+        env:
+          LANG: en_US.UTF-8 # K-2: the runner service has no language; the web build needs one
         run: |
           set -euo pipefail
           (cd tools/playtest && [ -f package.json ] || npm init -y >/dev/null; npm install --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null; npx playwright install chromium >/dev/null)
@@ -342,6 +382,7 @@ jobs:
           PLAYTEST_PORT=$PORT PLAYTEST_SHOTS=playtest-shots node tools/playtest/web-playtest.mjs | tail -6
           PLAYTEST_PORT=$PORT node tools/playtest/web-monkey.mjs 300 ${{ github.run_number }} | tail -4
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: always()
         with:
           name: wiggle-loop-playtest-shots-${{ github.run_number }}
@@ -367,7 +408,14 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@v4
+      - name: The APK from the Oracle runner (K-3)
+        id: local
+        if: runner.environment == 'self-hosted'
+        run: |
+          F="$HOME/wiggle-apk/${{ github.run_number }}/wiggle-loop-flutter.apk"
+          if [ -f "$F" ]; then mkdir -p dist && cp "$F" dist/ && echo "found=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
+        if: steps.local.outputs.found != 'true'
         with:
           name: wiggle-loop-flutter-apk-${{ github.run_number }}
           path: dist
@@ -378,9 +426,9 @@ jobs:
           set -euo pipefail
           N=${{ github.run_number }}
           if [ "${{ needs.smoke.result }}" = success ]; then
-            CHECKS="tests, the Android and iOS builds, and a real play-through on an Android emulator"
+            CHECKS="tests, the Android and iOS builds, and a real play-through on Android 14 (taps, escape, save across a cold restart)"
           else
-            CHECKS="tests (incl. all 500-level batteries) and the Android and iOS builds. The emulator play-test is paused to save Actions minutes, so it did not run"
+            CHECKS="tests (incl. all 500-level batteries) and the Android and iOS builds. The Android play-test (emulator) did not run"
           fi
           if [ "${{ needs.playtest.result }}" = success ]; then
             CHECKS="$CHECKS; a real-tap play-through of every screen and a 300-action UI monkey (web build)"
