@@ -16,7 +16,8 @@ enum TubeLook {
   soft('Soft'),
   stone('Stone'),
   glass('Glass'),
-  classic('Classic'); // L-1: the v1 web build's flat neon track, drawn in code
+  classic('Classic'), // L-1: the v1 web build's flat neon track, drawn in code
+  real('Real'); // M-1: photoreal brass / gold pipes (their own sprites, not tinted)
 
   const TubeLook(this.label);
   final String label;
@@ -26,7 +27,8 @@ enum TubeLook {
 enum Scenery {
   sky('Sky'),
   studio('Studio'),
-  night('Night'); // L-1: the v1 web build's navy night
+  night('Night'), // L-1: the v1 web build's navy night
+  salon('Salon'); // M-1: a warm, dim room (the Real look's)
 
   const Scenery(this.label);
   final String label;
@@ -59,7 +61,7 @@ class BoardTheme {
 
   /// The snake's painted trail fills the whole pipe on tube looks, a thinner
   /// stripe on candy.
-  double get trailWidth => look == TubeLook.candy || look == TubeLook.classic ? 0.19 : 0.27;
+  double get trailWidth => look == TubeLook.candy || look == TubeLook.classic || look == TubeLook.real ? 0.19 : 0.27;
 
   /// L-1: Classic tiles have a lighter rim (v1: #1e2749 tile, #2c3768 edge).
   Color get tileEdge => Color.lerp(tile, const Color(0xFF4B5BA0), 0.3)!;
@@ -73,6 +75,7 @@ class BoardTheme {
         TubeLook.stone => 'stone',
         TubeLook.glass => 'glass',
         TubeLook.classic => null, // L-1: the original objects
+        TubeLook.real => 'real', // M-1: atlas_real (photoreal, merged in only for this look)
       };
 
   /// E-13: which baked tube sprites this look draws its pipes with
@@ -82,7 +85,11 @@ class BoardTheme {
 
   /// Joined track shows a white core stripe (shape, not hue alone) when there
   /// is no neon glow to tell it apart.
-  bool get coreStripe => !glow || (look != TubeLook.candy && look != TubeLook.classic);
+  bool get coreStripe => !glow || (look != TubeLook.candy && look != TubeLook.classic && look != TubeLook.real);
+
+  /// M-1: the Real look draws its own photoreal sprites as they are (their
+  /// colour is their material); every other look tints white bakes.
+  bool get photoreal => look == TubeLook.real;
 
   BoardTheme copyWith({Color? tray, Color? tile, Color? tileFixed, Color? off, Color? lit, TubeLook? look, Scenery? scenery, bool? glow}) =>
       BoardTheme(
@@ -151,6 +158,7 @@ const List<BoardTheme> kBoardThemes = [
     glow: false,
   ),
   kClassicTheme,
+  kRealTheme,
 ];
 
 /// L-1: the v1 web build's colours (index.html `C`).
@@ -164,6 +172,24 @@ const BoardTheme kClassicTheme = BoardTheme(
   lit: Color(0xFF45E0C0),
   look: TubeLook.classic,
   scenery: Scenery.night,
+  glow: true,
+);
+
+// ===== M-1: REAL =====
+/// M-1: polished marble on oiled walnut, antique brass track that turns polished
+/// gold when joined (Blender Cycles + Poly Haven CC0 scans: tools/blender/bake_real.py).
+/// Its tiles and track are photoreal sprites; these colours drive the menus,
+/// the tray fallback and the warm glow.
+const BoardTheme kRealTheme = BoardTheme(
+  id: 'real',
+  name: 'Real',
+  tray: Color(0xFF4A2E1E),
+  tile: Color(0xFFE9E6DF),
+  tileFixed: Color(0xFFB9B4AA),
+  off: Color(0xFF8A6E48),
+  lit: Color(0xFFF1B64B),
+  look: TubeLook.real,
+  scenery: Scenery.salon,
   glow: true,
 );
 
@@ -221,7 +247,7 @@ class BoardStyle {
       look: l,
       scenery: scenery,
       // picking a texture brings its natural glow unless the player set one
-      glow: glow ?? (look == null ? b.glow : (l == TubeLook.candy || l == TubeLook.glass || l == TubeLook.classic)),
+      glow: glow ?? (look == null ? b.glow : (l == TubeLook.candy || l == TubeLook.glass || l == TubeLook.classic || l == TubeLook.real)),
     );
   }
 
@@ -277,4 +303,5 @@ String? tubeKindOf(TubeLook look) => switch (look) {
       TubeLook.soft || TubeLook.glass => 'matte',
       TubeLook.stone => 'stone',
       TubeLook.classic => null, // L-1: drawn in code, no tube sprites
+      TubeLook.real => null, // M-1: real_track_* (resolved through the object set)
     };

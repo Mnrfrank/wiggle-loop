@@ -68,6 +68,20 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
 
   bool get _studio => game.boardTheme.scenery == Scenery.studio;
   bool get _night => game.boardTheme.scenery == Scenery.night;
+  bool get _salon => game.boardTheme.scenery == Scenery.salon;
+
+  // ===== M-1: SALON =====
+  // a warm, dim room for the Real look: a lamp-lit wall fading to dark
+  // panelling at the edges, a soft floor shadow under the board; baked once
+  late final Paint _salonWall = Paint()
+    ..shader = Gradient.radial(const Offset(540, 820), 1300, [const Color(0xFF6B4E39), const Color(0xFF3A281D), const Color(0xFF1C130E)], [0, 0.55, 1]);
+  late final Paint _salonFloor = Paint()
+    ..shader = Gradient.radial(const Offset(540, 1020), 760, [const Color(0x59000000), const Color(0x00000000)]);
+
+  void _paintSalon(Canvas c) {
+    c.drawRect(game.visibleDesign, _salonWall);
+    c.drawRect(game.visibleDesign, _salonFloor);
+  }
 
   // ===== L-1: CLASSIC NIGHT =====
   // the v1 web build's navy night (index.html paintBackground) with a few
@@ -91,6 +105,7 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
 
   void _paintStatic(Canvas c) {
     if (_night) return _paintNight(c);
+    if (_salon) return _paintSalon(c);
     if (_studio) {
       c.drawRect(game.visibleDesign, _wall);
       c.save();
@@ -117,7 +132,7 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
       _baked.invalidate();
     }
     _baked.draw(canvas, v, game.pixelScale, _paintStatic);
-    if (_studio || _night) return; // no clouds indoors or at night
+    if (_studio || _night || _salon) return; // no clouds indoors or at night
     final w = v.width + 400;
     _drawCloud(canvas, v.left + (120 + _t * 14) % w - 200, 120, 1.0);
     _drawCloud(canvas, v.left + (700 + _t * 9) % w - 200, 560, 0.75);

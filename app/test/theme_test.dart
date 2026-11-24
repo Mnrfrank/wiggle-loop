@@ -16,8 +16,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('themes: five ready-made looks (L-1 Classic joined); a player mix resolves on its base and survives the save', () {
-    expect(kBoardThemes.map((t) => t.id), ['candy', 'glass', 'clay', 'stone', 'classic']);
+  test('themes: six ready-made looks (L-1 Classic, M-1 Real joined); a player mix resolves on its base and survives the save', () {
+    expect(kBoardThemes.map((t) => t.id), ['candy', 'glass', 'clay', 'stone', 'classic', 'real']);
     expect({for (final t in kBoardThemes) t.look}, TubeLook.values.toSet());
     final s = BoardStyle();
     expect(s.resolve().id, 'candy');
@@ -61,11 +61,11 @@ void main() {
     }
 
     final v0 = game.themeVersion;
-    tapContent(const Offset(44 + 2 * 200 + 96, 56 + 125)); // the Clay card (L-1: five in a row)
+    tapContent(const Offset(40 + 2 * 167 + 80, 56 + 125)); // the Clay card (M-1: six in a row)
     expect(game.progress.board.base, 'clay');
     expect(game.boardTheme.look, TubeLook.soft);
     expect(game.themeVersion, greaterThan(v0));
-    tapContent(const Offset(44 + 2 * 200 + 96, 390 + 52)); // texture: Stone
+    tapContent(const Offset(40 + 2 * 167 + 80, 390 + 52)); // texture: Stone
     expect(game.boardTheme.look, TubeLook.stone);
     tapContent(const Offset(50 + 61 + 3 * 122, 530 + 2 * 170 + 104)); // track colour, 4th swatch
     expect(game.boardTheme.off, kThemeSwatches['off']![3]);
@@ -111,11 +111,15 @@ void main() {
 
   // ===== G-3b: THEMED BOARD OBJECTS =====
   test('every look has its own complete set of board objects (the candy set stays as it was)', () {
-    final frames = (jsonDecode(File('assets/sprites/atlas.json').readAsStringSync()) as Map)['frames'] as Map;
+    final frames = {
+      ...(jsonDecode(File('assets/sprites/atlas.json').readAsStringSync()) as Map)['frames'] as Map,
+      // M-1: the Real look's photoreal set lives in its own sheet
+      ...(jsonDecode(File('assets/sprites/atlas_real.json').readAsStringSync()) as Map)['frames'] as Map,
+    };
     const objects = ['snake_ball', 'burrow', 'flag', 'star', 'key', 'lock', 'portal', 'restpad', 'pickup_apple', 'pickup_hourglass',
         'pickup_bubble', 'rock', 'critter', 'signpost'];
     final sets = {for (final t in kBoardThemes) t.objectSet};
-    expect(sets, {null, 'glass', 'clay', 'stone'}, reason: 'each ready-made look brings its own set');
+    expect(sets, {null, 'glass', 'clay', 'stone', 'real'}, reason: 'each ready-made look brings its own set');
     for (final o in objects) {
       expect(frames.containsKey(o), isTrue, reason: 'candy $o');
       for (final s in sets.whereType<String>()) {

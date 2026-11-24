@@ -1,0 +1,41 @@
+{
+ "frames": {
+  "real_pickup_bubble": [
+   2,
+   2,
+   256,
+   256
+  ],
+  "real_slab_cream": [
+   262,
+   2,
+   256,
+   256
+  ],
+  "real_star": [
+   522,
+   2,
+   256,
+   256
+  ],
+  "real_track_corner_lit": [
+   2,
+   262,
+   256,
+   256
+  ],
+  "real_track_corner_off": [
+   262,
+   262,
+   256,
+   256
+  ],
+  "real_tray": [
+   522,
+   262,
+   256,
+   256
+  ]
+ },
+ "tile": 256
+}

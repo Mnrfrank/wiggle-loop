@@ -63,7 +63,7 @@ void main() {
       e.pointerUp(1, p, 40);
     }
 
-    tapContent(const Offset(44 + 4 * 200 + 96, 56 + 125)); // the 5th card: Classic
+    tapContent(const Offset(40 + 4 * 167 + 80, 56 + 125)); // the 5th card: Classic
     expect(game.progress.board.base, 'classic');
     expect(game.boardTheme.look, TubeLook.classic);
     expect(game.boardTheme.scenery, Scenery.night);
@@ -76,11 +76,11 @@ void main() {
     game.boardStyleChanged(save: false);
     expect(skyBoardNight, isFalse, reason: 'a day board gives the day sky back');
     expect(skyHourFor(SkyMode.calm, 0.1), 0.1);
-    tapContent(const Offset(44 + 4 * 200 + 96, 390 + 52)); // texture: Classic on the candy board
+    tapContent(const Offset(40 + 4 * 167 + 80, 390 + 52)); // texture: Classic on the candy board
     expect(game.boardTheme.look, TubeLook.classic);
     expect(game.boardTheme.glow, isTrue, reason: 'the neon comes with it');
     e.scroll.jumpTo(e.scroll.max);
-    tapContent(const Offset(44 + 2 * 200 + 96, 1264 + 52)); // background: Night
+    tapContent(const Offset(40 + 2 * 167 + 80, 1264 + 52)); // background: Night
     expect(game.boardTheme.scenery, Scenery.night);
   });
 

@@ -95,12 +95,12 @@ class BoardStyleScene extends MenuScreen {
   @override
   double get contentHeight => _resetY + 200;
 
-  // L-1: five themes / textures in a row (Classic joined Candy, Glass, Clay, Stone)
-  Rect _preset(int i) => Rect.fromLTWH(44 + i * 200.0, _presetY, 192, _presetH);
-  Rect _look(int i) => Rect.fromLTWH(44 + i * 200.0, _lookY, 192, _chipH);
+  // L-1 / M-1: six themes / textures in a row (Candy, Glass, Clay, Stone, Classic, Real)
+  Rect _preset(int i) => Rect.fromLTWH(40 + i * 167.0, _presetY, 159, _presetH);
+  Rect _look(int i) => Rect.fromLTWH(40 + i * 167.0, _lookY, 159, _chipH);
   Offset _swatch(int row, int i) => Offset(50 + 61 + i * 122.0, _rowY(row));
-  Rect _scene(int i) => Rect.fromLTWH(44 + i * 200.0, _sceneY, 192, _chipH);
-  Rect get _glowChip => Rect.fromLTWH(644, _sceneY, 392, _chipH);
+  Rect _scene(int i) => Rect.fromLTWH(40 + i * 167.0, _sceneY, 159, _chipH);
+  Rect get _glowChip => Rect.fromLTWH(708, _sceneY, 332, _chipH);
   Rect get _reset => Rect.fromLTWH(290, _resetY, 500, 120);
 
   Color _rowColour(String k) => switch (k) {
@@ -136,7 +136,7 @@ class BoardStyleScene extends MenuScreen {
       final on = _style.base == p.id;
       _card(canvas, r, on);
       _mini(canvas, Rect.fromLTWH(r.left + 22, r.top + 20, r.width - 44, 148), p);
-      final n = cachedText(p.name, Fonts.display(40, color: harmony.ink));
+      final n = cachedText(p.name, Fonts.display(36, color: harmony.ink));
       n.paint(canvas, Offset(r.center.dx - n.width / 2, r.bottom - 66));
     }
     if (_style.customised) {
@@ -201,7 +201,7 @@ class BoardStyleScene extends MenuScreen {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
       ..color = Palette.white.withValues(alpha: on ? 0.25 : 0.85));
-    final t = cachedText(text, Fonts.display(38, color: on ? Palette.white : harmony.ink));
+    final t = cachedText(text, Fonts.display(34, color: on ? Palette.white : harmony.ink));
     t.paint(c, r.center - Offset(t.width / 2, t.height / 2 + 3));
   }
 
