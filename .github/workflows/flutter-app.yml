@@ -322,15 +322,25 @@ jobs:
   # blocks stable (Test Lab quotas and device queues are outside our control).
   testlab:
     needs: android
+    # K-4: real Google devices on Android 14/15/16 (3 virtual phones + the newest
+    # physical phone, from Test Lab's live catalog), driven from the Oracle
+    # server so no GitHub minutes; reports, never blocks stable
     if: github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.ORACLE_TESTS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
     defaults:
       run:
         working-directory: .
     steps:
       - uses: actions/checkout@v4
+      - name: The APK from the Oracle runner (K-3)
+        id: local
+        if: runner.environment == 'self-hosted'
+        run: |
+          F="$HOME/wiggle-apk/${{ github.run_number }}/wiggle-loop-flutter.apk"
+          if [ -f "$F" ]; then mkdir -p dist && cp "$F" dist/ && echo "found=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/download-artifact@v4
+        if: steps.local.outputs.found != 'true'
         with:
           name: wiggle-loop-flutter-apk-${{ github.run_number }}
           path: dist
@@ -338,10 +348,11 @@ jobs:
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: google-github-actions/setup-gcloud@v2
-      - name: Game loop on Test Lab
+      - name: Game loop on Test Lab (Android 14 / 15 / 16)
         env:
           FIREBASE_PROJECT: ${{ vars.FIREBASE_PROJECT }}
-          TESTLAB_DEVICES: ${{ vars.TESTLAB_DEVICES }}
+          TESTLAB_DEVICES: ${{ vars.TESTLAB_DEVICES || 'auto' }}
+          TESTLAB_SCENARIOS: ${{ vars.TESTLAB_SCENARIOS || '1' }}
         run: bash tools/testlab/run-testlab.sh dist/wiggle-loop-flutter.apk
 
   # STABLE channel. Runs only on main and only when every other job is green
