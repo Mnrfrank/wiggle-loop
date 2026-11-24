@@ -1303,7 +1303,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final age = (nowMs - j.born).clamp(0.0, 400.0) / 400;
       final pop = age < 1 ? (1 + 0.8 * math.sin(age * math.pi)) : 1.0;
       final th = theme;
-      if (lit && th.look != TubeLook.candy && th.look != TubeLook.real && !th.glow) {
+      if (lit && th.photoreal) {
+        // M-1: a polished gold rivet where two joined pipes meet (no candy neon)
+        canvas.drawCircle(p.translate(0, T * 0.012), T * 0.062 * pop, Paint()..color = const Color(0x55000000));
+        canvas.drawCircle(p, T * 0.058 * pop, Paint()..color = const Color(0xFFB07A2A));
+        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = th.lit);
+        canvas.drawCircle(p.translate(-T * 0.014, -T * 0.016), T * 0.016 * pop, Paint()..color = const Color(0xCCFFF3D6));
+      } else if (lit && th.look != TubeLook.candy && !th.glow) {
         // a white ring where two joined pipes meet (the toy look)
         canvas.drawCircle(p, T * 0.075 * pop, Paint()..color = Palette.white);
         canvas.drawCircle(p, T * 0.048 * pop, Paint()..color = th.lit);

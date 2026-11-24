@@ -1,44 +1,188 @@
 {
  "frames": {
+  "real_burrow": [
+   2,
+   2,
+   256,
+   256
+  ],
+  "real_critter": [
+   262,
+   2,
+   256,
+   256
+  ],
   "real_flag": [
+   522,
    2,
+   256,
+   256
+  ],
+  "real_key": [
+   782,
    2,
+   256,
+   256
+  ],
+  "real_lock": [
+   1042,
+   2,
+   256,
+   256
+  ],
+  "real_pickup_apple": [
+   1302,
+   2,
+   256,
+   256
+  ],
+  "real_pickup_bubble": [
+   2,
+   262,
+   256,
+   256
+  ],
+  "real_pickup_hourglass": [
+   262,
+   262,
+   256,
+   256
+  ],
+  "real_pickup_shell": [
+   522,
+   262,
+   256,
+   256
+  ],
+  "real_portal": [
+   782,
+   262,
+   256,
+   256
+  ],
+  "real_restpad": [
+   1042,
+   262,
+   256,
+   256
+  ],
+  "real_rock": [
+   1302,
+   262,
+   256,
+   256
+  ],
+  "real_signpost": [
+   2,
+   522,
    256,
    256
   ],
   "real_slab_cream": [
    262,
-   2,
+   522,
+   256,
+   256
+  ],
+  "real_slab_fixed": [
+   522,
+   522,
    256,
    256
   ],
   "real_slab_moss": [
+   782,
    522,
-   2,
+   256,
+   256
+  ],
+  "real_snake_ball": [
+   1042,
+   522,
    256,
    256
   ],
   "real_star": [
+   1302,
+   522,
+   256,
+   256
+  ],
+  "real_track_corner_lit": [
    2,
+   782,
+   256,
+   256
+  ],
+  "real_track_corner_off": [
    262,
+   782,
+   256,
+   256
+  ],
+  "real_track_cross_lit": [
+   522,
+   782,
+   256,
+   256
+  ],
+  "real_track_cross_off": [
+   782,
+   782,
+   256,
+   256
+  ],
+  "real_track_exitstub_lit": [
+   1042,
+   782,
+   256,
+   256
+  ],
+  "real_track_exitstub_off": [
+   1302,
+   782,
+   256,
+   256
+  ],
+  "real_track_straight_lit": [
+   2,
+   1042,
+   256,
+   256
+  ],
+  "real_track_straight_off": [
+   262,
+   1042,
+   256,
+   256
+  ],
+  "real_track_stub_lit": [
+   522,
+   1042,
+   256,
+   256
+  ],
+  "real_track_stub_off": [
+   782,
+   1042,
    256,
    256
   ],
   "real_track_tee_lit": [
-   262,
-   262,
+   1042,
+   1042,
    256,
    256
   ],
   "real_track_tee_off": [
-   522,
-   262,
+   1302,
+   1042,
    256,
    256
   ],
   "real_tray": [
    2,
-   522,
+   1302,
    256,
    256
   ]

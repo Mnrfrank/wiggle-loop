@@ -1,0 +1,191 @@
+{
+ "frames": {
+  "real_burrow": [
+   2,
+   2,
+   360,
+   360
+  ],
+  "real_critter": [
+   366,
+   2,
+   360,
+   360
+  ],
+  "real_flag": [
+   730,
+   2,
+   360,
+   360
+  ],
+  "real_key": [
+   1094,
+   2,
+   360,
+   360
+  ],
+  "real_lock": [
+   1458,
+   2,
+   360,
+   360
+  ],
+  "real_pickup_apple": [
+   1822,
+   2,
+   360,
+   360
+  ],
+  "real_pickup_bubble": [
+   2,
+   366,
+   360,
+   360
+  ],
+  "real_pickup_hourglass": [
+   366,
+   366,
+   360,
+   360
+  ],
+  "real_pickup_shell": [
+   730,
+   366,
+   360,
+   360
+  ],
+  "real_portal": [
+   1094,
+   366,
+   360,
+   360
+  ],
+  "real_restpad": [
+   1458,
+   366,
+   360,
+   360
+  ],
+  "real_rock": [
+   1822,
+   366,
+   360,
+   360
+  ],
+  "real_signpost": [
+   2,
+   730,
+   360,
+   360
+  ],
+  "real_slab_cream": [
+   366,
+   730,
+   360,
+   360
+  ],
+  "real_slab_fixed": [
+   730,
+   730,
+   360,
+   360
+  ],
+  "real_slab_moss": [
+   1094,
+   730,
+   360,
+   360
+  ],
+  "real_snake_ball": [
+   1458,
+   730,
+   360,
+   360
+  ],
+  "real_star": [
+   1822,
+   730,
+   360,
+   360
+  ],
+  "real_track_corner_lit": [
+   2,
+   1094,
+   360,
+   360
+  ],
+  "real_track_corner_off": [
+   366,
+   1094,
+   360,
+   360
+  ],
+  "real_track_cross_lit": [
+   730,
+   1094,
+   360,
+   360
+  ],
+  "real_track_cross_off": [
+   1094,
+   1094,
+   360,
+   360
+  ],
+  "real_track_exitstub_lit": [
+   1458,
+   1094,
+   360,
+   360
+  ],
+  "real_track_exitstub_off": [
+   1822,
+   1094,
+   360,
+   360
+  ],
+  "real_track_straight_lit": [
+   2,
+   1458,
+   360,
+   360
+  ],
+  "real_track_straight_off": [
+   366,
+   1458,
+   360,
+   360
+  ],
+  "real_track_stub_lit": [
+   730,
+   1458,
+   360,
+   360
+  ],
+  "real_track_stub_off": [
+   1094,
+   1458,
+   360,
+   360
+  ],
+  "real_track_tee_lit": [
+   1458,
+   1458,
+   360,
+   360
+  ],
+  "real_track_tee_off": [
+   1822,
+   1458,
+   360,
+   360
+  ],
+  "real_tray": [
+   2,
+   1822,
+   360,
+   360
+  ]
+ },
+ "tile": 360
+}
