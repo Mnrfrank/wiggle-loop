@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const summary = { checks: [], log: [] };
 const check = (name, ok, detail = '') => { summary.checks.push({ name, ok: !!ok, detail }); console.log(ok ? 'PASS' : 'FAIL', name, detail); };
 const shot = (n) => { try { execSync(`adb exec-out screencap -p > ${OUT}/${n}.png`); } catch { console.log('screencap failed', n); } };
-const launch = () => sh('adb shell am start -n com.wiggle.loop/.MainActivity');
+const launch = () => sh('adb shell am start -n com.wiggle.loop/.MainActivity --ez wiggle_log true');
 const wiggleLines = () => sh('adb logcat -d -s flutter:I').split('\n').filter((l) => l.includes('[wiggle]')).map((l) => l.slice(l.indexOf('[wiggle]') + 9).trim());
 async function waitLog(re, ms) {
   const t0 = Date.now();

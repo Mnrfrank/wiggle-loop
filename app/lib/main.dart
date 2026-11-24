@@ -5,14 +5,18 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'debug/game_loop.dart' show gameLoopLoud;
 import 'game/wiggle_game.dart';
 import 'meta/crash_reports.dart';
+import 'meta/monetization_config.dart' show kPlayStore;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   await CrashReports.init(); // J-1: Firebase Crashlytics (off until the project is connected)
+  // K-3: the emulator play-test asks for the '[wiggle]' log (never in the store build)
+  if (!kPlayStore && await gameLoopLoud()) gameLogLoud = true;
   runApp(const WiggleApp());
 }
 

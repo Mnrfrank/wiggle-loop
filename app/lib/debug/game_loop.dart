@@ -42,6 +42,17 @@ Future<int> gameLoopScenario() async {
   }
 }
 
+/// K-3: launched by the emulator play-test with the `wiggle_log` extra, so the
+/// release build prints its '[wiggle]' log lines for the driver to read.
+Future<bool> gameLoopLoud() async {
+  if (kIsWeb) return false;
+  try {
+    return (await _channel.invokeMethod<bool>('loud')) ?? false;
+  } catch (_) {
+    return false;
+  }
+}
+
 class GameLoop {
   GameLoop(this.game, this.scenario);
 
