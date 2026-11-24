@@ -3,8 +3,9 @@
 # Oracle's Ampere (ARM) VMs have no KVM, and Google ships no Android emulator
 # for ARM Linux, so the emulator play-test can't run there. The kernel has the
 # binder driver though, so Android itself runs natively in a container
-# (redroid, Android 14 arm64): no emulation, booted in ~15 s. adb sees it at
-# 127.0.0.1:5555 — a 540×1200 phone: software drawing cost grows with the pixels (it also lists it as emulator-5554: set
+# (redroid, Android 14 arm64): no emulation, booted in ~15 s. It draws in
+# software, whose cost grows with the pixels, so it is a small 540×1200 phone.
+# adb sees it at 127.0.0.1:5555 (it also lists it as emulator-5554: set
 # ANDROID_SERIAL=127.0.0.1:5555). Usage: redroid.sh start | stop
 set -euo pipefail
 NAME=wiggle-android
