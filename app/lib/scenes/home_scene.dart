@@ -99,10 +99,16 @@ class HomeScene extends Screen {
 
   /// Starts campaign level [i] — after the pace picker, the first time.
   void _start(int i) => game.progress.modeChosen ? game.startGame(i) : modes.show(i);
+
+  /// Tests: what tapping map level [i] does.
+  void openLevelForTest(int i) => _start(i);
   bool _badgeDown = false;
 
   final Scroller _scroll = Scroller(upward: true); // F-8: content follows the finger
   late final List<CandyButton> _buttons;
+
+  /// The map's keys (tests drive them).
+  List<CandyButton> get buttonsForTest => _buttons;
   CandyButton? _pressed;
   int? _btnPointer;
   double _t = 0;

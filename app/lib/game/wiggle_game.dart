@@ -424,7 +424,11 @@ class WiggleGame extends FlameGame {
     if (_prefetchBusy || _prefetchQueue.isEmpty) return;
     _prefetchBusy = true;
     final (key, job) = _prefetchQueue.removeAt(0);
+    // P-9: a job that never finishes must not stop every later one (levels,
+    // little boards, chapters): after 90 s the queue moves on (the job itself
+    // still finishes and stores its result)
     job()
+        .timeout(const Duration(seconds: 90))
         .catchError((Object e, StackTrace st) {
           gameLog('prefetch $key failed: $e');
           CrashReports.caught(e, st, reason: 'prefetch $key'); // J-1
@@ -500,7 +504,13 @@ class WiggleGame extends FlameGame {
       if (_freshReady.containsKey(key)) return;
       _freshReady[key] = await prepareFreshInBackground(_askFor(i));
     }()
-        .whenComplete(() => _freshJobs.remove(key));
+        // P-9: a BLOCK body — `() => _freshJobs.remove(key)` returned this very
+        // future, and whenComplete waits for what its callback returns: the job
+        // waited for itself forever, `_preparing` stayed set and NEXT, PLAY and
+        // every map level stopped opening (Fresh levels on)
+        .whenComplete(() {
+      _freshJobs.remove(key);
+    });
   }
 
   /// Makes slot [i]'s next fresh layout ahead (background isolate).
@@ -552,7 +562,27 @@ class WiggleGame extends FlameGame {
     if (!back && from != null && from != scene.id && scene is MenuScreen) _cameFrom[scene.id] = from;
     _scene?.removeFromParent();
     _scene = scene;
+    _shownAt = _clockSec;
     world.add(scene);
+  }
+
+  // ===== P-9: A SCREEN THAT NEVER LOADS =====
+  // Taps are ignored until a screen has loaded (P-5). If a screen's loading
+  // ever failed, every tap would be ignored for good — the app would look
+  // frozen. After [kLoadPatience] seconds the player is taken back to the map
+  // (or, if the map itself won't load, it is tried once more).
+  static const double kLoadPatience = 10;
+  double _shownAt = 0;
+  int _loadRescues = 0;
+
+  void _loadWatchdog() {
+    final sc = _scene;
+    if (sc == null || sc.isLoaded || _clockSec - _shownAt < kLoadPatience || _loadRescues >= 3) return;
+    _loadRescues++;
+    final err = StateError('screen ${sc.id} did not load in ${kLoadPatience.toInt()} s');
+    gameLog('P-9: ${err.message}: back to the map');
+    CrashReports.caught(err, StackTrace.current, reason: 'screen load watchdog');
+    showHome();
   }
 
   // ===== E-1: NAVIGATION =====
@@ -607,16 +637,40 @@ class WiggleGame extends FlameGame {
   /// isolate (main.dart turns this on); tests make it at once.
   bool backgroundPrep = false;
   bool _preparing = false;
+  double _preparingAt = 0;
+
+  /// P-9: a level being made in the background holds new starts — but never
+  /// for long: after [kPrepPatience] seconds the next tap opens it anyway (its
+  /// own layout if a fresh one isn't ready), so a stalled job can't lock the
+  /// game (NEXT, PLAY and the map all start levels through here).
+  static const double kPrepPatience = 12;
+
+  /// True when a start must wait for the job in flight; false lets it through
+  /// (none in flight, or it has run too long and is released).
+  bool _waitForPrep(int index) {
+    if (!_preparing) return false;
+    if (_clockSec - _preparingAt < kPrepPatience) return true;
+    gameLog('P-9: level prep ran ${(_clockSec - _preparingAt).toStringAsFixed(0)} s: opening level ${index + 1} without it');
+    _preparing = false;
+    if (wantsFresh(index) && !freshReadyFor(index)) _freshReady[_freshKey(index)] = null; // its own layout this time
+    return false;
+  }
+
+  void _startPrep() {
+    _preparing = true;
+    _preparingAt = _clockSec;
+  }
 
   void startGame(int index, {bool zen = false}) {
     // N-1: the screen the tap came from; if the player moves on while the
     // level is made (Settings, Zen, the daily...), it no longer pulls them back
     final from = _scene;
     bool stillThere() => identical(_scene, from);
+    // P-9: one job at a time — released if it has run too long (see _waitForPrep)
+    if (_waitForPrep(index)) return;
     // H-2: a fresh layout not made yet is made off the UI thread first
     if (!zen && backgroundPrep && !kIsWeb && !freshReadyFor(index)) {
-      if (_preparing) return;
-      _preparing = true;
+      _startPrep();
       _makeFresh(index).catchError((Object e) => gameLog('fresh prep ${index + 1} failed: $e')).whenComplete(() {
         _preparing = false;
         if (!freshReadyFor(index)) _freshReady[_freshKey(index)] = null; // never loop: its own level plays
@@ -629,8 +683,7 @@ class WiggleGame extends FlameGame {
     // frame for up to ~1 s on a phone
     // H-1: an endless chapter not made yet is made off the UI thread first
     if (!zen && backgroundPrep && !kIsWeb && index >= kLevelCount && !table.isEndlessCached(index ~/ kLevelsPerChapter)) {
-      if (_preparing) return;
-      _preparing = true;
+      _startPrep();
       final c = index ~/ kLevelsPerChapter;
       _storeChapter(c, prepareChapterInBackground(c))
           .catchError((Object e) => gameLog('chapter prep ${c + 1} failed: $e'))
@@ -641,8 +694,7 @@ class WiggleGame extends FlameGame {
       return;
     }
     if (!zen && backgroundPrep && !kIsWeb && Pace.little(progress.mode, index) && !table.isSmallCached(index)) {
-      if (_preparing) return;
-      _preparing = true;
+      _startPrep();
       prepareLittleInBackground(index)
           .then((r) {
             table.storeSmall(index, r?.$1);
@@ -992,6 +1044,7 @@ class WiggleGame extends FlameGame {
   void update(double dt) {
     gameLoop?.tick(dt);
     _clockSec += dt;
+    _loadWatchdog(); // P-9
     _govern(dt);
     clock.advance(dt, (step) {
       for (final t in List.of(_tickers)) {
