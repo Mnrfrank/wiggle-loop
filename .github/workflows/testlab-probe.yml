@@ -32,6 +32,7 @@ jobs:
           TESTLAB_DEVICES: auto
           TESTLAB_SCENARIOS: '1'
         run: |
+          set -o pipefail
           for i in 1 2 3 4 5; do
             bash tools/testlab/run-testlab.sh dist/wiggle-loop-flutter.apk 2>&1 | tee /tmp/tl.log && exit 0
             grep -q "ResponseError 403" /tmp/tl.log || exit 1
