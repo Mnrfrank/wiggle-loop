@@ -1,6 +1,6 @@
 {
  "frames": {
-  "real_pickup_bubble": [
+  "real_flag": [
    2,
    2,
    256,
@@ -12,27 +12,33 @@
    256,
    256
   ],
-  "real_star": [
+  "real_slab_moss": [
    522,
    2,
    256,
    256
   ],
-  "real_track_corner_lit": [
+  "real_star": [
    2,
    262,
    256,
    256
   ],
-  "real_track_corner_off": [
+  "real_track_tee_lit": [
    262,
+   262,
+   256,
+   256
+  ],
+  "real_track_tee_off": [
+   522,
    262,
    256,
    256
   ],
   "real_tray": [
+   2,
    522,
-   262,
    256,
    256
   ]

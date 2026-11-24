@@ -67,12 +67,25 @@ def studio(tilt=0.0, sun_tilt=0.0, sun=1.6, hdri=0.9):
         pass
     s.view_settings.view_transform = 'AgX'
     s.view_settings.look = 'AgX - Base Contrast'
+    # the studio HDRI is what metals and glazes REFLECT; everything else (and
+    # so the shadow catcher) sees a soft, even white fill: shadows stay small
+    # and crisp, from the key light only, so they never grey out the tiles
     nt = s.world.node_tree
     bg = next(n for n in nt.nodes if n.type == 'BACKGROUND')
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_WORLD')
     env = nt.nodes.new('ShaderNodeTexEnvironment')
     env.image = bpy.data.images.load(ph_file('studio_small_09', 'hdr'))
-    nt.links.new(env.outputs['Color'], bg.inputs['Color'])
-    bg.inputs['Strength'].default_value = hdri
+    refl = nt.nodes.new('ShaderNodeBackground')
+    nt.links.new(env.outputs['Color'], refl.inputs['Color'])
+    refl.inputs['Strength'].default_value = hdri
+    bg.inputs['Color'].default_value = (1, 1, 1, 1)
+    bg.inputs['Strength'].default_value = 0.45 * hdri
+    lp = nt.nodes.new('ShaderNodeLightPath')
+    mix = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(lp.outputs['Is Glossy Ray'], mix.inputs['Fac'])
+    nt.links.new(bg.outputs['Background'], mix.inputs[1])
+    nt.links.new(refl.outputs['Background'], mix.inputs[2])
+    nt.links.new(mix.outputs['Shader'], out.inputs['Surface'])
     return s
 
 
@@ -151,7 +164,7 @@ def scanned(name, asset, scale=1.0, tint=None, rough_mul=1.0):
 
 
 def walnut(name='walnut', scale=1.0, coat=0.25):
-    m, p = scanned(name, 'fine_grained_wood', scale, tint=(0.42, 0.25, 0.15), rough_mul=1.3)
+    m, p = scanned(name, 'fine_grained_wood', scale, tint=(0.62, 0.4, 0.26), rough_mul=1.3)
     p.inputs['Coat Weight'].default_value = coat  # oiled, lightly lacquered
     p.inputs['Coat Roughness'].default_value = 0.3
     return m
@@ -208,7 +221,7 @@ def marble(name, base, vein, seed=0.0, vein_w=0.1, coat=0.8):
     t.links.new(mul.outputs['Result'], p.inputs['Base Color'])
     p.inputs['Roughness'].default_value = 0.22
     p.inputs['Coat Weight'].default_value = coat
-    p.inputs['Coat Roughness'].default_value = 0.04
+    p.inputs['Coat Roughness'].default_value = 0.12
     p.inputs['Subsurface Weight'].default_value = 0.12
     p.inputs['Subsurface Radius'].default_value = (0.3, 0.3, 0.3)
     return m
@@ -250,7 +263,7 @@ def uv_box(o, size):
 
 # ---- the board: slabs, tray, tracks ------------------------------------------------------
 def slab(name, material):
-    studio(sun_tilt=0, sun=0.85, hdri=0.6)
+    studio(sun_tilt=14, sun=1.75, hdri=0.65)
     B.shadow_catcher(0)
     B.box(0.9, 0.9, 0.14, 0.07, material(), bevel=0.06)  # made after the scene reset
     B.render(name)
@@ -259,7 +272,7 @@ def slab(name, material):
 def bake_tray():
     """A seamless square of oiled walnut, seen straight down (the game tiles it
     across the tray)."""
-    studio(sun_tilt=35, sun=1.0, hdri=0.35)  # raking light shows the grain; matte oil, no coat glare
+    studio(sun_tilt=35, sun=1.7, hdri=0.9)  # raking light shows the grain; matte oil, no coat glare
     s = bpy.context.scene
     s.render.film_transparent = False
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0))
@@ -308,9 +321,9 @@ def real_flag():
     B.cyl(0.018, 0.62, (0, 0, 0.34), brass('pole', 0.25))
     B.sphere(0.045, (0, 0, 0.66), gold('knob', 0.1, 0.1))
     silk, p = principled('silk')
-    p.inputs['Base Color'].default_value = (0.55, 0.03, 0.06, 1)
-    p.inputs['Roughness'].default_value = 0.35
-    p.inputs['Sheen Weight'].default_value = 1.0
+    p.inputs['Base Color'].default_value = (0.42, 0.01, 0.025, 1)
+    p.inputs['Roughness'].default_value = 0.4
+    p.inputs['Sheen Weight'].default_value = 0.4
     cl = B.pennant(silk, top=0.63, bottom=0.36, tip=0.42, thick=0.012)
     w = cl.modifiers.new('wave', 'WAVE')
     w.height, w.width, w.speed = 0.02, 0.18, 0
@@ -445,9 +458,9 @@ OBJECTS = ('snake_ball', 'burrow', 'flag', 'star', 'key', 'lock', 'portal', 'res
 
 SPRITES = {
     'real_tray': bake_tray,
-    'real_slab_cream': lambda: slab('real_slab_cream', lambda: marble('m_cream', (0.88, 0.87, 0.84), (0.3, 0.3, 0.33))),
-    'real_slab_fixed': lambda: slab('real_slab_fixed', lambda: marble('m_fixed', (0.72, 0.71, 0.68), (0.25, 0.25, 0.27), seed=5.0)),
-    'real_slab_moss': lambda: slab('real_slab_moss', lambda: marble('m_nero', (0.03, 0.03, 0.035), (0.85, 0.85, 0.82), seed=9.0, vein_w=0.05)),
+    'real_slab_cream': lambda: slab('real_slab_cream', lambda: marble('m_cream', (0.88, 0.87, 0.84), (0.3, 0.3, 0.33), coat=0.45)),
+    'real_slab_fixed': lambda: slab('real_slab_fixed', lambda: marble('m_fixed', (0.66, 0.68, 0.64), (0.22, 0.24, 0.22), seed=5.0, coat=0.45)),
+    'real_slab_moss': lambda: slab('real_slab_moss', lambda: marble('m_nero', (0.035, 0.035, 0.04), (0.8, 0.8, 0.77), seed=9.0, vein_w=0.04, coat=0.45)),
     **{f'real_track_{s}_{v}': (lambda s=s, v=v: bake_track(s, v == 'lit')) for s in B.TRACK_SHAPES for v in ('off', 'lit')},
     **{f'real_{o}': globals()[f'real_{o}'] for o in OBJECTS},
 }
