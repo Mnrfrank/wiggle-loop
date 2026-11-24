@@ -487,14 +487,18 @@ class GameScene extends Screen {
       return;
     }
     // E-9: the next screen opens AFTER an ad break (wins only: never after a fail)
-    if (_advancing) return; // a second tap while the ad is opening
+    // a second tap while the ad is opening waits — P-9: but never for good (an
+    // ad whose close never reached us left NEXT dead until the app restarted)
+    if (_advancing && view.nowMs - _advancingAt < 8000) return;
     _advancing = true;
+    _advancingAt = view.nowMs;
     // N-1: ad breaks follow campaign wins only — never the daily puzzle or an event
     if (daily || event != null) return _afterWin();
     game.maybeInterstitial(_afterWin);
   }
 
   bool _advancing = false;
+  double _advancingAt = 0;
 
   void _afterWin() {
     if (!isMounted) return;
