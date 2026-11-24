@@ -254,8 +254,36 @@ def music():
     loop('music_night', 58, [Am, Em, F, C, Dm, Am, Em, Em], [440.0, 523.25, 587.33, 659.25, 783.99, 880.0], 0.3, 3, bell=True)
 
 
+# ===== O-1: TRAIL PARTY =====
+# Celebration sounds for the tiles the snake crosses. Own random stream (rng6),
+# so every earlier sound and loop stays byte-identical.
+rng6 = np.random.default_rng(20261125)
+SPARKLE = [2093.0, 2349.32, 2637.02, 3135.96]  # a glint on each bar's downbeat, the bars climbing
+
+
+def sfx_party():
+    for i, f in enumerate(SPARKLE):
+        glint = mixp((0, tone(f, 0.35, 0.09, ((1, 1.0), (2.01, 0.25)), attack=0.002)),
+                     (0.03, tone(f * 1.5, 0.3, 0.07, ((1, 1),)) * 0.35),
+                     (0, noise(0.12, 0.03, 0.95, rng6) * 0.12))
+        write_wav(f'sfx_sparkle{i}', glint, 0.3)
+    for k in range(7):  # x2 .. x8: a rising swish + a bright chord a step higher each time
+        root = 523.25 * 2 ** (k * 2 / 12)
+        swish = noise(0.25, 0.12, 0.6 + k * 0.04, rng6) * np.linspace(0.2, 1, int(0.25 * SR)) * 0.25
+        chord = mixp(*[(j * 0.03, tone(root * r, 0.7, 0.3, BELL, attack=0.003)) for j, r in enumerate([1, 1.25, 1.5, 2])])
+        write_wav(f'sfx_combo{k + 2}', mixp((0, swish), (0.16, chord)), 0.42 + k * 0.01)
+    gliss = mixp(*[(j * 0.035, tone(f, 0.5, 0.18, BELL, attack=0.002) * (0.6 + j * 0.05)) for j, f in enumerate(CHIME[5:])],
+                 (0.05, noise(0.6, 0.3, 0.97, rng6) * 0.05))
+    write_wav('sfx_wave', gliss, 0.36)
+
+
 if __name__ == '__main__':
+    import sys as _sys
+    if '--party' in _sys.argv:  # O-1 only (the rest is unchanged)
+        sfx_party()
+        raise SystemExit
     sfx()
     music()
     sfx_touch()
     music_still()
+    sfx_party()

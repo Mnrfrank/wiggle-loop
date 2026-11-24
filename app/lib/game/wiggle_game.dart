@@ -92,6 +92,9 @@ class WiggleGame extends FlameGame {
   /// E-8: the UHD studio snake (head, eyes, scaled beads per board look).
   SpriteAtlas? snakeArt;
 
+  /// O-1: the trail party's Blender pieces (stars, glints, gems, ribbons...).
+  SpriteAtlas? fxArt;
+
   /// Blender-baked sprites (F-5); null -> procedural fallback drawing.
   SpriteAtlas? sprites;
 
@@ -190,6 +193,7 @@ class WiggleGame extends FlameGame {
     // snake piece is at most ~240 px there; 12.8 → 3.2 MB of texture), full
     // size on sharp screens and once focus zoom asks for sharp sprites
     snakeArt = await SpriteAtlas.loadNamed('snake', scale: wantsHdSprites(pixelScale) ? 1 : 0.5);
+    fxArt = await SpriteAtlas.loadNamed('fx'); // O-1 (tiny: 9 sprites, one 780 px sheet)
     table = LevelTable(
       LevelTable.parsePaintings(jsonDecode(await rootBundle.loadString('assets/levels/paintings.json')) as Map<String, dynamic>),
     );

@@ -38,6 +38,7 @@ class Progress {
   bool highRefresh = true; // E-6: 90/120 Hz where the phone has it // E-4: the player picked a pace before their first level
   bool music = true, sound = true, haptics = true, reduceFx = false;
   bool focus = false; // P-8: levels open in focus mode (the player's last choice)
+  bool celebrate = true; // O-1: the trail party on every tile the snake crosses
 
   /// G-3: the board's look (a ready-made theme plus the player's own choices).
   final BoardStyle board = BoardStyle();
@@ -135,6 +136,7 @@ class Progress {
         'haptics': haptics,
         'reduceFx': reduceFx,
         'focus': focus,
+        'celebrate': celebrate,
         'board': board.toJson(),
         'track': track,
         'musicLevel': musicLevel,
@@ -186,6 +188,7 @@ class Progress {
       p.haptics = flag('haptics', true);
       p.reduceFx = flag('reduceFx', false);
       p.focus = flag('focus', false);
+      p.celebrate = flag('celebrate', true);
       p.board.copyFrom(BoardStyle.fromJson(j['board']));
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, kTrackCount - 1);
@@ -285,6 +288,7 @@ class Progress {
     haptics = o.haptics;
     reduceFx = o.reduceFx;
     focus = o.focus;
+    celebrate = o.celebrate;
     board.copyFrom(o.board);
     track = o.track;
     musicLevel = o.musicLevel;
@@ -346,6 +350,7 @@ class Progress {
       ..haptics = haptics
       ..reduceFx = reduceFx
       ..focus = focus
+      ..celebrate = celebrate
       ..highRefresh = highRefresh
       ..track = track
       ..musicLevel = musicLevel

@@ -17,11 +17,13 @@ import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
 import '../meta/board_theme.dart';
+import '../meta/party.dart';
 import '../ui/snake_art.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart' show BakedLayer;
 import '../ui/sprites.dart';
 import '../ui/theme.dart';
+import 'trail_party.dart';
 
 /// Board placement in the 1080x1920 design space (same as the web build).
 const double kBoardX = 60, kBoardY = 560, kBoardPx = 960;
@@ -123,6 +125,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   final List<(Offset, double, TileType)> _cores = []; // joined pipes that get a white core stripe after the batch
   double get tile => kBoardPx / board.grid;
 
+  /// O-1: the little party on every tile the snake crosses.
+  final TrailParty party = TrailParty();
+
   /// Sparks spawned at freshly matched joints.
   final List<_Spark> _sparks = [];
   double solvedAt = -1;
@@ -133,6 +138,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _static.invalidate();
     _sparks.clear();
     _clearedAt.clear();
+    party.clear();
     flyers.clear();
     _ripples.clear();
     _callouts.clear();
@@ -150,12 +156,28 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   void onRunEvent(RunEvent e) {
     final T = tile;
     switch (e) {
-      case TileCleared(:final t):
-        _clearedAt[t] = nowMs;
-        if (!game.lowFx) _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 5, game.skin.trail);
+      case TileCleared(:final t, :final n):
+        _partyLevel();
+        if (party.level == PartyLevel.off) {
+          // the original pop: a white ring + a few sparks
+          _clearedAt[t] = nowMs;
+          if (!game.lowFx) _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 5, game.skin.trail);
+        }
+        final r = run;
+        Seg? seg;
+        if (r != null) {
+          for (var i = r.segs.length - 1; i >= 0; i--) {
+            if (identical(r.segs[i].t, t)) {
+              seg = r.segs[i];
+              break;
+            }
+          }
+        }
+        party.onTile(t, n, seg, nowMs, T, [for (final s in r?.segs ?? const <Seg>[]) s.t]);
       case StarPicked(:final t, :final slot):
         flyers.add(StarFlyer(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), slot, nowMs));
         _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 14, Palette.star);
+        party.starBurst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), nowMs, T); // O-1: golden stars shower out
       case KeyPicked(:final t):
         _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 10, Palette.key);
       case Escaped():
@@ -169,11 +191,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       case SteppedBack():
         // E-7: a soft ripple where the snake now waits
         final r = run;
+        party.stall();
         if (r != null && r.segs.isNotEmpty) {
           ripple(r.segs.last.t);
           callout(r.segs.last.t, 'Step back');
         }
       case Bumped():
+        party.stall(); // O-1: a stall ends the combo chain
       case Rested():
       case Entered():
     }
@@ -776,6 +800,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(t.x * T + T * 0.04, t.y * T + T * 0.04, T * 0.92, T * 0.92), Radius.circular(T * 0.11)), shade);
       }
     }
+    party.drawUnder(canvas, T, nowMs, game.fxArt); // O-1: jelly glaze + shimmer wave, under the pipes
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
     for (final row in board.tiles) {
       for (final t in row) {
@@ -802,6 +827,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.save();
     canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
     _trail(canvas, T);
+    party.drawFlash(canvas, T, nowMs, _pipeShape); // O-1: the fresh tile's pipe flashes in its beat colour
     canvas.restore();
     _joints(canvas, T);
     for (final row in board.tiles) {
@@ -813,6 +839,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.clipRect(const Rect.fromLTWH(-16, -16, kBoardPx + 32, kBoardPx + 32));
     _snake(canvas, T);
     canvas.restore();
+    party.drawOver(canvas, T, nowMs, game.fxArt); // O-1: pop rings, flying pieces, the combo word
     _exitTag(canvas, T); // E-5: the doorway on the rim + the intro tag
     _rings(canvas, T);
     _rivalRace(canvas);
@@ -1195,6 +1222,28 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       canvas.drawPath(starPath(T * 0.2), Paint()..color = Palette.star);
       canvas.restore();
     }
+  }
+
+  // ===== O-1: TRAIL PARTY HOOKS =====
+  void _partyLevel() =>
+      party.level = partyLevelFor(enabled: game.progress.celebrate, reduceFx: game.progress.reduceFx, lowFx: game.lowFx);
+
+  /// The tile's own pipe shape, as drawn now (the party's pipe flash).
+  void _pipeShape(Canvas c, Tile t, Paint p) {
+    final T = tile;
+    c.save();
+    c.translate((t.x + 0.5) * T, (t.y + 0.5) * T);
+    final ports = t.ports;
+    if (ports == null) c.rotate(renderTurns(t) * math.pi / 2);
+    if (ports != null) {
+      // open ends: a stub per open side
+      for (var d = 0; d < 4; d++) {
+        if (ports[d] == 1) c.drawLine(Offset.zero, Offset(Dir.dx[d] * T / 2, Dir.dy[d] * T / 2), p);
+      }
+    } else {
+      _shape(c, t.type, T / 2, p);
+    }
+    c.restore();
   }
 
   void _shape(Canvas c, TileType type, double h, Paint p) {

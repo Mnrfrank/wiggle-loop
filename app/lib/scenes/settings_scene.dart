@@ -145,6 +145,8 @@ class SettingsScene extends MenuScreen {
       [
         _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
         _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
+        // O-1: the trail party (Reduce effects keeps just the tile glow)
+        _Toggle('celebrate', 'Celebrations', 'a little party on every tile the snake crosses', () => _p.celebrate, (v) => _p.celebrate = v),
         _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
         _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off (or Reduce effects) holds 60 Hz', () => _p.highRefresh,
             (v) => _p.highRefresh = v), // E-6

@@ -41,6 +41,8 @@ flutter:
     - assets/sprites/atlas_real_hd.json
     - assets/sprites/snake.webp # E-8: UHD studio snake (512 px; E-9: WebP q95 — white sprites, no visible loss)
     - assets/sprites/snake.json
+    - assets/sprites/fx.webp # O-1: the trail party's pieces (Blender, white, tinted per beat)
+    - assets/sprites/fx.json
     - assets/audio/
   fonts:
     # Both are variable fonts (OFL, see assets/fonts/OFL.txt); weights are
