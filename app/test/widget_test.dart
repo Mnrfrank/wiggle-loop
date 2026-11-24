@@ -34,6 +34,7 @@ void main() {
       ..complete(0, 3)
       ..complete(1, 2)
       ..skin = 'ember'
+      ..keptSkins.add('ember') // N-1: a worn skin must be owned (claimed here)
       ..purchased.add('aurora')
       ..haptics = false
       ..track = 2
