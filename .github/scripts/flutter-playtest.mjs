@@ -68,6 +68,9 @@ if (!started) { // a system dialog may have eaten the tap: close it, tap once mo
   started = await waitLog(/level 1 start/, 8000);
 }
 check('PLAY opens level 1', started);
+// I-1: chapter 1's welcome plays over level 1 the first time (snake + clock
+// wait); it closes by itself after 6.5 s, so the route taps below reach the board
+await sleep(7500);
 shot('02-level1');
 
 for (const p of plan.steps) {

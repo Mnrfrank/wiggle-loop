@@ -1,35 +1,53 @@
 name: Oracle emulator probe
-# K-3: checks what the Oracle runner can do for an Android emulator
-# (KVM, an ARM emulator build, system images). Runs only on the self-hosted
-# runner, so it uses no GitHub minutes.
+# K-3: Oracle's ARM servers have no KVM and Google ships no ARM Linux emulator,
+# but the kernel has the binder driver: Android runs natively in a container
+# (redroid). This probe boots one and plays the emulator session against the
+# current beta APK. Self-hosted only, so it uses no GitHub minutes.
 on:
   workflow_dispatch:
   push:
     branches: ['claude/**']
     paths: ['.github/workflows/oracle-probe.yml']
+permissions:
+  contents: read
 jobs:
   probe:
     runs-on: [self-hosted, oracle]
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
-      - name: Machine
+      - uses: actions/checkout@v4
+      - name: Docker + binder
         run: |
-          uname -a; nproc; free -g; df -h $HOME | tail -1
-          ls -l /dev/kvm || echo "NO /dev/kvm"
-          grep -c -E 'vmx|svm' /proc/cpuinfo || true
-          cat /proc/cpuinfo | grep -m3 -i -E 'Features|CPU implementer|CPU part' || true
-          dmesg 2>/dev/null | grep -i kvm | head || sudo -n dmesg | grep -i kvm | head || true
-          lsmod | grep -i -E 'kvm|binder' || true
-          ls /lib/modules/$(uname -r)/kernel/drivers/android 2>/dev/null || echo "no android drivers dir"
-          command -v docker || echo "no docker"
-          sudo -n true && echo "passwordless sudo OK" || echo "NO passwordless sudo"
-      - name: SDK emulator packages
+          command -v docker || { sudo apt-get update -y && sudo apt-get install -y docker.io; }
+          sudo systemctl enable --now docker
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+          ls -l /dev/binder* || ls /dev | grep -i binder || true
+      - name: Boot Android 14 (redroid)
         run: |
-          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-          sdkmanager --list --channel=3 2>/dev/null | grep -i -E '^ *emulator|system-images;android-3[0-5];(google_apis|default);arm64' | sort -u | head -40
-          ls $ANDROID_HOME
-      - name: Emulator download index
+          sudo docker rm -f wiggle-android 2>/dev/null || true
+          sudo docker run -d --name wiggle-android --privileged -p 127.0.0.1:5555:5555 \
+            redroid/redroid:14.0.0-latest \
+            androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 \
+            androidboot.redroid_gpu_mode=guest
+          for i in $(seq 1 90); do
+            adb connect 127.0.0.1:5555 >/dev/null 2>&1
+            [ "$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && { echo "booted after $((i*5)) s"; break; }
+            sleep 5
+          done
+          adb devices; adb shell getprop ro.product.cpu.abi; adb shell wm size
+      - name: Smoke session on the current beta
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL https://dl.google.com/android/repository/repository2-3.xml -o /tmp/repo.xml
-          grep -o 'emulator-linux_aarch64-[0-9]*\.zip' /tmp/repo.xml | sort -u | tail -5 || true
-          grep -o 'emulator-linux_x64-[0-9]*\.zip' /tmp/repo.xml | sort -u | tail -3 || true
+          mkdir -p dist
+          gh release download flutter-apk -p wiggle-loop-flutter.apk -D dist --clobber
+          ANDROID_SERIAL=127.0.0.1:5555 bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
+          ls smoke; cat smoke/*.json 2>/dev/null | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redroid-probe
+          path: smoke
+      - name: Stop Android
+        if: always()
+        run: sudo docker logs --tail 30 wiggle-android 2>&1 || true; sudo docker rm -f wiggle-android || true
