@@ -57,7 +57,7 @@ dismissSystemDialogs();
 await sleep(800);
 shot('01-home');
 
-await tap(540, 1626, 1200); // PLAY (E-10 dock)
+await tap(540, 1626, 3000); // PLAY (E-10 dock); K-3: the picker needs a moment on a slow software-drawn screen
 await tap(540, 1029, 1200); // E-4 pace picker: Medium (level 1 then plays its little board, E-3/E-11)
 // K-3: Android in a container on the Oracle server draws in software (~6 fps),
 // so every wait is generous; the game's own log says when each step happened
@@ -65,7 +65,7 @@ let started = await waitLog(/level 1 start/, 30000);
 if (!started) { // a system dialog may have eaten the tap: close it, tap once more
   dismissSystemDialogs();
   await sleep(1500);
-  await tap(540, 1626, 1200);
+  await tap(540, 1626, 3000);
   await tap(540, 1029, 1200);
   started = await waitLog(/level 1 start/, 30000);
 }

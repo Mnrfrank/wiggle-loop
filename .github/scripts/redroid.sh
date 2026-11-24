@@ -4,7 +4,7 @@
 # for ARM Linux, so the emulator play-test can't run there. The kernel has the
 # binder driver though, so Android itself runs natively in a container
 # (redroid, Android 14 arm64): no emulation, booted in ~15 s. adb sees it at
-# 127.0.0.1:5555 (it also lists it as emulator-5554: set
+# 127.0.0.1:5555 — a 540×1200 phone: software drawing cost grows with the pixels (it also lists it as emulator-5554: set
 # ANDROID_SERIAL=127.0.0.1:5555). Usage: redroid.sh start | stop
 set -euo pipefail
 NAME=wiggle-android
@@ -17,7 +17,7 @@ case "${1:-start}" in
     sudo docker rm -f "$NAME" >/dev/null 2>&1 || true
     # a fresh /data every run, like a newly installed phone
     sudo docker run -d --name "$NAME" --privileged -p 127.0.0.1:5555:5555 "$IMAGE" \
-      androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420 \
+      androidboot.redroid_width=540 androidboot.redroid_height=1200 androidboot.redroid_dpi=210 \
       androidboot.redroid_gpu_mode=guest >/dev/null
     for i in $(seq 1 120); do
       adb connect 127.0.0.1:5555 >/dev/null 2>&1 || true
