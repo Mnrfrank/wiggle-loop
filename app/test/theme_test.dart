@@ -16,8 +16,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('themes: four ready-made looks; a player mix resolves on its base and survives the save', () {
-    expect(kBoardThemes.map((t) => t.id), ['candy', 'glass', 'clay', 'stone']);
+  test('themes: five ready-made looks (L-1 Classic joined); a player mix resolves on its base and survives the save', () {
+    expect(kBoardThemes.map((t) => t.id), ['candy', 'glass', 'clay', 'stone', 'classic']);
     expect({for (final t in kBoardThemes) t.look}, TubeLook.values.toSet());
     final s = BoardStyle();
     expect(s.resolve().id, 'candy');
@@ -61,11 +61,11 @@ void main() {
     }
 
     final v0 = game.themeVersion;
-    tapContent(const Offset(50 + 2 * 250 + 115, 56 + 125)); // the Clay card
+    tapContent(const Offset(44 + 2 * 200 + 96, 56 + 125)); // the Clay card (L-1: five in a row)
     expect(game.progress.board.base, 'clay');
     expect(game.boardTheme.look, TubeLook.soft);
     expect(game.themeVersion, greaterThan(v0));
-    tapContent(const Offset(50 + 2 * 250 + 115, 390 + 52)); // texture: Stone
+    tapContent(const Offset(44 + 2 * 200 + 96, 390 + 52)); // texture: Stone
     expect(game.boardTheme.look, TubeLook.stone);
     tapContent(const Offset(50 + 61 + 3 * 122, 530 + 2 * 170 + 104)); // track colour, 4th swatch
     expect(game.boardTheme.off, kThemeSwatches['off']![3]);

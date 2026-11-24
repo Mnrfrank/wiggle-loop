@@ -26,7 +26,13 @@ SkyMode skyMode = SkyMode.calm;
 /// (the clock sky ignores it and follows the time of day).
 double skyHour(double t) => skyHourFor(skyMode, t);
 
+/// L-1: the board is a night one (Classic): the calm / vivid / board skies
+/// sit at the night end of the journey so the menus match it. The clock and
+/// AMOLED skies are the player's own choice and keep theirs.
+bool skyBoardNight = false;
+
 double skyHourFor(SkyMode mode, double t) {
+  if (skyBoardNight && mode != SkyMode.clock && mode != SkyMode.amoled) return 1.0;
   if (mode != SkyMode.clock) return t;
   final n = DateTime.now();
   return clockJourney(n.hour + n.minute / 60);

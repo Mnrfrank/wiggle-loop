@@ -1,4 +1,7 @@
 // ===== G-3: BOARD THEMES =====
+// L-1: a fifth theme, Classic — the original Wiggle Loop look from the v1 web
+// build (index.html): a navy night, dark rounded tiles drawn in code with a
+// lighter edge, slate-blue track and neon teal joined track with a bright core.
 // How the board looks: four ready-made themes (Candy, Glass, Clay, Stone), and
 // a player's own mix on top of any of them — tray, tile, track and connected
 // colours, the track's texture, the scenery and the glow. Pieces are baked
@@ -12,7 +15,8 @@ enum TubeLook {
   candy('Candy'),
   soft('Soft'),
   stone('Stone'),
-  glass('Glass');
+  glass('Glass'),
+  classic('Classic'); // L-1: the v1 web build's flat neon track, drawn in code
 
   const TubeLook(this.label);
   final String label;
@@ -21,7 +25,8 @@ enum TubeLook {
 /// What is behind the board.
 enum Scenery {
   sky('Sky'),
-  studio('Studio');
+  studio('Studio'),
+  night('Night'); // L-1: the v1 web build's navy night
 
   const Scenery(this.label);
   final String label;
@@ -54,7 +59,10 @@ class BoardTheme {
 
   /// The snake's painted trail fills the whole pipe on tube looks, a thinner
   /// stripe on candy.
-  double get trailWidth => look == TubeLook.candy ? 0.19 : 0.27;
+  double get trailWidth => look == TubeLook.candy || look == TubeLook.classic ? 0.19 : 0.27;
+
+  /// L-1: Classic tiles have a lighter rim (v1: #1e2749 tile, #2c3768 edge).
+  Color get tileEdge => Color.lerp(tile, const Color(0xFF4B5BA0), 0.3)!;
 
   /// G-3b: the board's objects (den, flag, stars, keys, portals, power-ups,
   /// obstacles, the snake's bead) are made of the track's material: each
@@ -64,6 +72,7 @@ class BoardTheme {
         TubeLook.soft => 'clay',
         TubeLook.stone => 'stone',
         TubeLook.glass => 'glass',
+        TubeLook.classic => null, // L-1: the original objects
       };
 
   /// E-13: which baked tube sprites this look draws its pipes with
@@ -73,7 +82,7 @@ class BoardTheme {
 
   /// Joined track shows a white core stripe (shape, not hue alone) when there
   /// is no neon glow to tell it apart.
-  bool get coreStripe => !glow || look != TubeLook.candy;
+  bool get coreStripe => !glow || (look != TubeLook.candy && look != TubeLook.classic);
 
   BoardTheme copyWith({Color? tray, Color? tile, Color? tileFixed, Color? off, Color? lit, TubeLook? look, Scenery? scenery, bool? glow}) =>
       BoardTheme(
@@ -141,7 +150,22 @@ const List<BoardTheme> kBoardThemes = [
     scenery: Scenery.studio,
     glow: false,
   ),
+  kClassicTheme,
 ];
+
+/// L-1: the v1 web build's colours (index.html `C`).
+const BoardTheme kClassicTheme = BoardTheme(
+  id: 'classic',
+  name: 'Classic',
+  tray: Color(0xFF141B3C),
+  tile: Color(0xFF1E2749),
+  tileFixed: Color(0xFF171F3E),
+  off: Color(0xFF5B6B9D),
+  lit: Color(0xFF45E0C0),
+  look: TubeLook.classic,
+  scenery: Scenery.night,
+  glow: true,
+);
 
 BoardTheme themeById(String id) => kBoardThemes.firstWhere((t) => t.id == id, orElse: () => kCandyTheme);
 
@@ -150,19 +174,19 @@ BoardTheme themeById(String id) => kBoardThemes.firstWhere((t) => t.id == id, or
 const Map<String, List<Color>> kThemeSwatches = {
   'tray': [
     Color(0xFF2F4E77), Color(0xFFB7A6EC), Color(0xFF2B3457), Color(0xFF5B3F7A),
-    Color(0xFF2F5D4A), Color(0xFF3A3D45), Color(0xFFC9A27E), Color(0xFFE58A6B),
+    Color(0xFF2F5D4A), Color(0xFF3A3D45), Color(0xFFC9A27E), Color(0xFF141B3C),
   ],
   'tile': [
     Color(0xFFF1E9DE), Color(0xFFFFF6E6), Color(0xFFF8F8F6), Color(0xFFDDF1E6),
-    Color(0xFFF8DCCB), Color(0xFFE6DDF6), Color(0xFFDCEBF8), Color(0xFF545A68),
+    Color(0xFFF8DCCB), Color(0xFFE6DDF6), Color(0xFFDCEBF8), Color(0xFF1E2749),
   ],
   'off': [
     Color(0xFFF2899F), Color(0xFFDCCBB4), Color(0xFFC9C3E6), Color(0xFFEAF1FF),
-    Color(0xFFF5B783), Color(0xFF9EDDBE), Color(0xFF9CCBEF), Color(0xFFF2DB8A),
+    Color(0xFFF5B783), Color(0xFF9EDDBE), Color(0xFF5B6B9D), Color(0xFFF2DB8A),
   ],
   'lit': [
     Color(0xFF4FA9E0), Color(0xFF21A9C7), Color(0xFF3CE0A8), Color(0xFFFF9A3C),
-    Color(0xFF9B7BF2), Color(0xFFFF6F7D), Color(0xFF8FD14F), Color(0xFFF2B92E),
+    Color(0xFF9B7BF2), Color(0xFFFF6F7D), Color(0xFF45E0C0), Color(0xFFF2B92E),
   ],
 };
 
@@ -197,7 +221,7 @@ class BoardStyle {
       look: l,
       scenery: scenery,
       // picking a texture brings its natural glow unless the player set one
-      glow: glow ?? (look == null ? b.glow : (l == TubeLook.candy || l == TubeLook.glass)),
+      glow: glow ?? (look == null ? b.glow : (l == TubeLook.candy || l == TubeLook.glass || l == TubeLook.classic)),
     );
   }
 
@@ -252,4 +276,5 @@ String? tubeKindOf(TubeLook look) => switch (look) {
       TubeLook.candy => null,
       TubeLook.soft || TubeLook.glass => 'matte',
       TubeLook.stone => 'stone',
+      TubeLook.classic => null, // L-1: drawn in code, no tube sprites
     };
