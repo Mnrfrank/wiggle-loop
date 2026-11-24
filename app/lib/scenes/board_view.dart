@@ -4,6 +4,7 @@
 // per frame. Connection is shown by SHAPE + glow, never hue alone: connected
 // track gains a bright core line and halos; joints grow a ring.
 import 'dart:math' as math;
+import 'dart:typed_data' show Float64List;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
@@ -260,6 +261,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         ..color = Palette.white.withValues(alpha: 0.28));
     }
     final sp = game.sprites;
+    if (th.photoreal && sp != null) _walnutTray(c, tray, sp, T);
     if (sp != null) {
       _bakeSprites(c, sp, T);
       _ghost(c);
@@ -303,6 +305,41 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         }
       }
     }
+  }
+
+  // ===== M-1: REAL — OILED WALNUT TRAY =====
+  /// The baked walnut patch (real_tray, seamless) tiled across the tray, a
+  /// darker bevel below and a soft sheen along the top edge.
+  void _walnutTray(Canvas c, RRect tray, SpriteAtlas sp, double T) {
+    final shader = _walnutShader(sp, T);
+    if (shader == null) return;
+    c.drawRRect(tray, Paint()..shader = shader);
+    c.drawRRect(tray.deflate(1.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = const Color(0x40FFE9C8));
+    c.drawRRect(tray.deflate(10), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 14
+      ..color = const Color(0x22000000));
+  }
+
+  static Image? _walnut;
+  static SpriteAtlas? _walnutFrom;
+  ImageShader? _walnutShader(SpriteAtlas sp, double T) {
+    final src = sp.frames['real_tray'];
+    if (src == null) return null;
+    if (!identical(_walnutFrom, sp)) {
+      // one patch copied out of the sheet once (a shader repeats a whole image)
+      final rec = PictureRecorder();
+      Canvas(rec).drawImageRect(sp.image, src, Rect.fromLTWH(0, 0, src.width, src.height), Paint()..filterQuality = FilterQuality.medium);
+      _walnut?.dispose();
+      _walnut = rec.endRecording().toImageSync(src.width.round(), src.height.round());
+      _walnutFrom = sp;
+    }
+    final k = T * 1.6 / src.width; // one patch spans ~1.6 tiles: grain reads at any board size
+    return ImageShader(_walnut!, TileMode.repeated, TileMode.repeated, Float64List.fromList([k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+        filterQuality: FilterQuality.medium);
   }
 
   // ===== L-1: CLASSIC BOARD (the v1 web build's look) =====
@@ -360,6 +397,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         final isRock = t.type == TileType.rock;
         switch (th.look) {
           case TubeLook.candy:
+          case TubeLook.real: // M-1: resolves to the photoreal marble slabs (real_slab_*)
             sp.draw(c, isRock ? 'slab_moss' : t.fixed ? 'slab_fixed' : 'slab_cream', o, T);
           case TubeLook.glass:
             _glassSlab(c, o, T, isRock || t.fixed);
@@ -1180,7 +1218,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (sp != null) {
       final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
       final th = theme;
-      if (th.look != TubeLook.candy) {
+      if (th.look != TubeLook.candy && th.look != TubeLook.real) {
         // G-3: a white Blender pipe tinted to the theme (glass: milky, see-through)
         if (lit && th.glow && !game.lowFx) {
           final boost = 1 + solvedPulse * 0.6;
@@ -1196,14 +1234,16 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         if (lit && th.coreStripe) _cores.add((o, angle, t.type));
         return;
       }
-      if (lit && !game.lowFx) {
-        // neon halo under the candy pipe (procedural: it pulses when solved)
+      if (lit && th.glow && !game.lowFx) {
+        // neon halo under the candy pipe (procedural: it pulses when solved);
+        // M-1: a warm gold glow under the Real look's gold pipe
         final boost = 1 + solvedPulse * 0.6;
+        final g = th.photoreal ? th.lit : Palette.neonGlow;
         canvas.save();
         canvas.translate(o.dx, o.dy);
         canvas.rotate(angle);
-        _shape(canvas, t.type, h, _stroke(w * 2.0, Palette.neonGlow.withValues(alpha: 0.13 * boost)));
-        _shape(canvas, t.type, h, _stroke(w * 1.4, Palette.neonGlow.withValues(alpha: 0.22 * boost)));
+        _shape(canvas, t.type, h, _stroke(w * 2.0, g.withValues(alpha: 0.13 * boost)));
+        _shape(canvas, t.type, h, _stroke(w * 1.4, g.withValues(alpha: 0.22 * boost)));
         canvas.restore();
       }
       _batchFor(sp).add(_trackSprite(t.type, lit), o, T, angle: angle);
@@ -1263,7 +1303,13 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final age = (nowMs - j.born).clamp(0.0, 400.0) / 400;
       final pop = age < 1 ? (1 + 0.8 * math.sin(age * math.pi)) : 1.0;
       final th = theme;
-      if (lit && th.look != TubeLook.candy && !th.glow) {
+      if (lit && th.photoreal) {
+        // M-1: a polished gold rivet where two joined pipes meet (no candy neon)
+        canvas.drawCircle(p.translate(0, T * 0.012), T * 0.062 * pop, Paint()..color = const Color(0x55000000));
+        canvas.drawCircle(p, T * 0.058 * pop, Paint()..color = const Color(0xFFB07A2A));
+        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = th.lit);
+        canvas.drawCircle(p.translate(-T * 0.014, -T * 0.016), T * 0.016 * pop, Paint()..color = const Color(0xCCFFF3D6));
+      } else if (lit && th.look != TubeLook.candy && !th.glow) {
         // a white ring where two joined pipes meet (the toy look)
         canvas.drawCircle(p, T * 0.075 * pop, Paint()..color = Palette.white);
         canvas.drawCircle(p, T * 0.048 * pop, Paint()..color = th.lit);

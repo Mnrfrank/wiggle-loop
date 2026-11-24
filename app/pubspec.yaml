@@ -35,6 +35,10 @@ flutter:
     - assets/sprites/atlas.json
     - assets/sprites/atlas_hd.webp # E-6: 360 px set for sharp screens + zoom (E-9: lossless WebP)
     - assets/sprites/atlas_hd.json
+    - assets/sprites/atlas_real.webp # M-1: the Real look (photoreal marble/walnut/brass), loaded only for it
+    - assets/sprites/atlas_real.json
+    - assets/sprites/atlas_real_hd.webp
+    - assets/sprites/atlas_real_hd.json
     - assets/sprites/snake.webp # E-8: UHD studio snake (512 px; E-9: WebP q95 — white sprites, no visible loss)
     - assets/sprites/snake.json
     - assets/audio/

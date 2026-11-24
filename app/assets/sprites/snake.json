@@ -24,38 +24,50 @@
    512,
    512
   ],
-  "snake_body": [
+  "real_snake_body": [
    2,
+   518,
+   512,
+   512
+  ],
+  "real_snake_head": [
+   518,
+   518,
+   512,
+   512
+  ],
+  "snake_body": [
+   1034,
    518,
    512,
    512
   ],
   "snake_eyes": [
-   518,
-   518,
-   512,
-   512
-  ],
-  "snake_eyes_scared": [
-   1034,
-   518,
-   512,
-   512
-  ],
-  "snake_head": [
    1550,
    518,
    512,
    512
   ],
-  "stone_snake_body": [
+  "snake_eyes_scared": [
    2,
    1034,
    512,
    512
   ],
-  "stone_snake_head": [
+  "snake_head": [
    518,
+   1034,
+   512,
+   512
+  ],
+  "stone_snake_body": [
+   1034,
+   1034,
+   512,
+   512
+  ],
+  "stone_snake_head": [
+   1550,
    1034,
    512,
    512

@@ -29,7 +29,14 @@ class SpriteAtlas {
     }
     a ??= await _load('atlas');
     if (a == null || look == null) return a;
-    return a._trimmedTo(look);
+    // M-1: the Real look's photoreal sprites live in their own sheet, merged
+    // in only while that look is on (ordinary looks never load it)
+    SpriteAtlas? extra;
+    if (look.objectSet == 'real') {
+      if (a.hd) extra = await _load('atlas_real_hd');
+      extra ??= await _load('atlas_real');
+    }
+    return a._trimmedTo(look, extra: extra);
   }
 
   /// The look this sheet was trimmed for (null: it holds every look).
@@ -38,12 +45,17 @@ class SpriteAtlas {
   /// Whether this sheet has the sprites [l] draws.
   bool covers(SpriteLook l) => look == null || look == l;
 
-  SpriteAtlas _trimmedTo(SpriteLook l) {
-    final keep = [for (final n in frames.keys) if (l.keeps(n)) n]..sort();
-    if (keep.length == frames.length) return this..look = l;
+  SpriteAtlas _trimmedTo(SpriteLook l, {SpriteAtlas? extra}) {
+    final keep = [
+      for (final n in frames.keys)
+        if (l.keeps(n)) n,
+      ...?extra?.frames.keys,
+    ]..sort();
+    if (extra == null && keep.length == frames.length) return this..look = l;
+    Rect frameOf(String n) => frames[n] ?? extra!.frames[n]!;
     var cell = 0.0;
     for (final n in keep) {
-      cell = math.max(cell, math.max(frames[n]!.width, frames[n]!.height));
+      cell = math.max(cell, math.max(frameOf(n).width, frameOf(n).height));
     }
     const pad = 2.0;
     final cols = math.sqrt(keep.length).ceil(), rows = (keep.length / cols).ceil();
@@ -53,13 +65,15 @@ class SpriteAtlas {
     final paint = Paint()..filterQuality = FilterQuality.none; // 1:1 copies
     final out = <String, Rect>{};
     for (var i = 0; i < keep.length; i++) {
-      final src = frames[keep[i]]!;
+      final fromExtra = !frames.containsKey(keep[i]);
+      final src = frameOf(keep[i]);
       final dst = Rect.fromLTWH((i % cols) * step + pad, (i ~/ cols) * step + pad, src.width, src.height);
-      c.drawImageRect(image, src, dst, paint);
+      c.drawImageRect(fromExtra ? extra!.image : image, src, dst, paint);
       out[keep[i]] = dst;
     }
     final img = rec.endRecording().toImageSync((cols * step).ceil(), (rows * step).ceil());
     image.dispose(); // the full sheet goes
+    extra?.image.dispose();
     return SpriteAtlas(img, out)
       ..hd = hd
       ..decodeScale = decodeScale
@@ -195,7 +209,7 @@ class SpriteLook {
   const SpriteLook(this.objectSet, this.tubeKind);
   final String? objectSet, tubeKind;
 
-  static const _sets = ['glass_', 'clay_', 'stone_'];
+  static const _sets = ['glass_', 'clay_', 'stone_', 'real_'];
   static const _tubes = ['_matte', '_stone', '_gloss'];
 
   bool keeps(String name) {

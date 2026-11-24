@@ -121,12 +121,21 @@ def look_material(look, part):
         m = B.glass_mat(f'{part}_glass', '#ffffff', frost=0.12, trans=0.7)  # frosted: reads bright when tinted
     elif look == 'clay':
         m = B.clay_mat(f'{part}_clay', '#ffffff')
+    elif look == 'real':
+        # M-1: glazed porcelain — white (skins tint it), subsurface warmth, a glassy coat
+        m = B.mat(f'{part}_real', '#f2f2f2', rough=0.3, coat=1.0)
+        pr = m.node_tree.nodes['Principled BSDF']
+        pr.inputs['Coat Roughness'].default_value = 0.03
+        pr.inputs['Subsurface Weight'].default_value = 0.2
+        pr.inputs['Subsurface Radius'].default_value = (0.25, 0.25, 0.25)
     else:
         m = B.neutral_mat('stone')
         m.name = f'{part}_stone'
         m.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.4
-    if part == 'body' and look in ('candy', 'clay'):
-        add_scales(m, strength=0.2 if look == 'clay' else 0.3)
+    if part == 'body' and look in ('candy', 'clay', 'real'):
+        add_scales(m, scale=30.0 if look == 'real' else 22.0, strength=0.2 if look == 'clay' else 0.3)
+    if part == 'head' and look == 'real':
+        add_scales(m, scale=40.0, strength=0.12)  # finer scales on the head
     return m
 
 
@@ -184,7 +193,7 @@ def main():
     os.makedirs(TMP, exist_ok=True)
     only = [a for a in sys.argv[1:] if not a.startswith('-')]
     jobs = {}
-    for look in ('candy', 'glass', 'clay', 'stone'):
+    for look in ('candy', 'glass', 'clay', 'stone', 'real'):
         pre = '' if look == 'candy' else f'{look}_'
         jobs[pre + 'snake_head'] = (lambda lk=look: head_model(look_material(lk, 'head'), lk))
         jobs[pre + 'snake_body'] = (lambda lk=look: body_model(look_material(lk, 'body'), lk))
