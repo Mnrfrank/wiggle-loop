@@ -28,3 +28,4 @@ jobs:
           TESTLAB_DEVICES: auto
           TESTLAB_SCENARIOS: '1'
         run: bash tools/testlab/run-testlab.sh dist/wiggle-loop-flutter.apk
+# run 1795509567
