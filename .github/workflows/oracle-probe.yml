@@ -52,7 +52,7 @@ jobs:
         run: |
           mkdir -p dist && cp app/build/app/outputs/flutter-apk/app-release.apk dist/wiggle-loop-flutter.apk
           bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
-          echo "---- wiggle log"; grep -h "\[wiggle\]" smoke/logcat*.txt | sed 's/.*\[wiggle\]//' | head -60
+          echo "---- wiggle log"; grep -h "\[wiggle\]" smoke/logcat*.txt | sed 's/.*\[wiggle\]//' | head -150
           echo "---- errors"; head -30 smoke/crashes.txt 2>/dev/null || true
       - name: Stop Android
         if: always()
