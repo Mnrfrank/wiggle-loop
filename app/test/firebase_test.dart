@@ -24,7 +24,9 @@ void main() {
 
   test('CI jobs can run on the Oracle runner, the iPhone check stays on GitHub', () {
     final wf = File('../.github/workflows/flutter-app.yml').readAsStringSync();
-    expect(RegExp(r"vars\.ORACLE_TESTS == 'true'").allMatches(wf).length, 2, reason: 'test + promote');
+    expect(RegExp(r"vars\.ORACLE_TESTS == 'true'").allMatches(wf).length, 3, reason: 'test + promote + the K-1 playtest job');
+    expect(wf, contains("if: vars.RUN_IOS != 'false'"), reason: 'K-1: the owner can stand the iPhone check aside');
+    expect(wf, contains("needs.ios.result == 'skipped' && vars.RUN_IOS == 'false'"), reason: 'stable only without iOS when the owner chose so');
     expect(RegExp(r"vars\.ORACLE_BUILDS == 'true'").allMatches(wf).length, 2, reason: 'android + bundle');
     expect(wf, contains('runs-on: macos-latest'));
     expect(File('../tools/oracle/setup-runner.sh').existsSync(), isTrue);
