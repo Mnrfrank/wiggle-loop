@@ -24,7 +24,8 @@ void main() {
 
   test('CI jobs can run on the Oracle runner, the iPhone check stays on GitHub', () {
     final wf = File('../.github/workflows/flutter-app.yml').readAsStringSync();
-    expect(RegExp(r"vars\.ORACLE_TESTS == 'true'").allMatches(wf).length, 5, reason: 'test + promote + the K-1 playtest job + the K-3 smoke (if + runs-on)');
+    expect(RegExp(r"vars\.ORACLE_TESTS == 'true'").allMatches(wf).length, 6, reason: 'test + promote + the K-1 playtest job + the K-3 smoke (if + runs-on) + the K-4 Test Lab job');
+    expect(File('../tools/testlab/run-testlab.sh').readAsStringSync(), contains("for v in ('34', '35', '36')"), reason: 'K-4: Android 14/15/16');
     expect(wf, contains('bash .github/scripts/redroid.sh start'), reason: 'K-3: Android 14 in a container on the Oracle server');
     expect(wf, contains('wiggle-apk/'), reason: 'K-3: the APK handed over on the runner, not through artifact storage');
     expect(File('../.github/scripts/redroid.sh').readAsStringSync(), contains('binder_linux'));

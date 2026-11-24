@@ -15,6 +15,7 @@ Most of it runs on your Oracle server:
 | playtest | Oracle server | a real-tap play-through of every screen + a 300-tap random test |
 | android | Oracle server (`ORACLE_BUILDS`) | builds the APK and publishes it as **BETA** |
 | smoke | Oracle server | installs the APK on Android 14 (in a container there) and plays level 1 by real taps: 3 stars, NEXT, save survives a restart |
+| testlab | Google's Firebase Test Lab (started from the Oracle server) | the game plays itself on real Google devices: virtual phones on Android 14, 15 and 16 + a real Pixel on Android 16; results + videos in Firebase → Test Lab (reports only) |
 | ios | GitHub's Mac | iPhone compile check (skipped when `RUN_IOS` = `false`) |
 | promote | Oracle server | when everything that ran is green, the build becomes **STABLE** |
 
