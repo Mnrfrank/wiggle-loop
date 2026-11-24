@@ -29,6 +29,8 @@ flutter config --no-analytics >/dev/null 2>&1 || true
 # setup-runner.sh with the amd64 libraries), so it is fetched for this exact
 # engine and put where Flutter looks. Re-fetched when the engine changes.
 if [ "$(uname -m)" = "aarch64" ]; then
+  # K-3: Ubuntu 20.04's qemu 4.2 crashes running the NDK's x86 clang
+  bash "$(dirname "$0")/qemu-modern.sh" || echo "::warning::could not install the modern qemu"
   ENGINE=$(cat "$FLUTTER_HOME/bin/cache/engine.stamp")
   for target in android-arm android-arm64 android-x64; do
     for mode in profile release; do
