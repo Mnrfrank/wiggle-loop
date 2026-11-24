@@ -14,6 +14,8 @@ jobs:
   probe:
     runs-on: [self-hosted, oracle]
     timeout-minutes: 40
+    env:
+      ANDROID_SERIAL: 127.0.0.1:5555   # adb also lists it as emulator-5554
     steps:
       - uses: actions/checkout@v4
       - name: Docker + binder
@@ -41,7 +43,7 @@ jobs:
         run: |
           mkdir -p dist
           gh release download flutter-apk -p wiggle-loop-flutter.apk -D dist --clobber
-          ANDROID_SERIAL=127.0.0.1:5555 bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
+          bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
           ls smoke; cat smoke/*.json 2>/dev/null | head -40
       - uses: actions/upload-artifact@v4
         if: always()
