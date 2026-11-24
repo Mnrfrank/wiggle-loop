@@ -331,6 +331,8 @@ jobs:
           flutter build web --release --no-web-resources-cdn
       - name: Real-tap play-through + UI monkey
         working-directory: .
+        env:
+          LANG: en_US.UTF-8 # K-2: the runner service has no language; the web build needs one
         run: |
           set -euo pipefail
           (cd tools/playtest && [ -f package.json ] || npm init -y >/dev/null; npm install --no-save --no-audit --no-fund playwright@1.49.1 >/dev/null; npx playwright install chromium >/dev/null)

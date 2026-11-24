@@ -22,6 +22,34 @@ if [ "$HAVE" != "$WANT" ]; then
 fi
 flutter config --no-analytics >/dev/null 2>&1 || true
 
+# ===== K-2: ANDROID BUILDS ON THE ARM SERVER =====
+# Flutter ships its Android AOT compiler (gen_snapshot) for Intel/AMD Linux
+# hosts only; on Oracle's Ampere (aarch64) the build looks for a linux-arm64
+# copy that doesn't exist. The x86-64 one runs there through qemu (set up by
+# setup-runner.sh with the amd64 libraries), so it is fetched for this exact
+# engine and put where Flutter looks. Re-fetched when the engine changes.
+if [ "$(uname -m)" = "aarch64" ]; then
+  ENGINE=$(cat "$FLUTTER_HOME/bin/cache/engine.stamp")
+  for target in android-arm android-arm64 android-x64; do
+    for mode in profile release; do
+      dir="$FLUTTER_HOME/bin/cache/artifacts/engine/$target-$mode/linux-arm64"
+      if [ "$(cat "$dir/.engine" 2>/dev/null)" != "$ENGINE" ]; then
+        echo "gen_snapshot for $target-$mode (engine ${ENGINE:0:10}, x86-64 via qemu)"
+        rm -rf "$dir" && mkdir -p "$dir"
+        curl -fsSL -o "$dir/gs.zip" "https://storage.googleapis.com/flutter_infra_release/flutter/$ENGINE/$target-$mode/linux-x64.zip"
+        unzip -q -o "$dir/gs.zip" -d "$dir" && rm "$dir/gs.zip"
+        echo "$ENGINE" > "$dir/.engine"
+      fi
+    done
+  done
+  gs="$FLUTTER_HOME/bin/cache/artifacts/engine/android-arm64-release/linux-arm64/gen_snapshot"
+  if "$gs" --help >/dev/null 2>&1 || "$gs" --version >/dev/null 2>&1; then
+    echo "gen_snapshot (x86-64) runs here through qemu"
+  else
+    echo "::warning::the x86-64 gen_snapshot does not run on this ARM server (qemu / amd64 libraries missing?): re-run tools/oracle/setup-runner.sh"
+  fi
+fi
+
 # the job's later steps see these too
 if [ -n "${GITHUB_PATH:-}" ]; then
   echo "$FLUTTER_HOME/bin" >> "$GITHUB_PATH"
