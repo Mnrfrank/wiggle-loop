@@ -57,3 +57,6 @@ abstract final class Sku {
   static const all = {removeAds, skinAurora, skinGilded, hints10};
   static const consumable = {hints10};
 }
+
+/// N-1: what the "Ad privacy choices" form did (Settings shows it plainly).
+enum PrivacyResult { saved, notNeeded, failed }

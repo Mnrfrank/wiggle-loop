@@ -23,8 +23,8 @@ PUBLISH=0; [ "${1:-}" = "--publish" ] && PUBLISH=1
 export ANDROID_HOME=${ANDROID_HOME:-/opt/android-sdk}
 export PATH="$ANDROID_HOME/platform-tools:/opt/flutter/bin:$PATH"
 SHA=$(git rev-parse --short HEAD)
-# build number above every CI build (CI uses 1000 + run number)
-BUILD=$(( 50000 + $(git rev-list --count HEAD) ))
+# N-1: the same build number CI gives this commit (tools/build-number.sh)
+BUILD=$(bash tools/build-number.sh)
 OUT="$ROOT/tools/out/local-release"
 mkdir -p "$OUT"
 

@@ -28,18 +28,35 @@ class Ads {
   /// phones no longer retry every 30 s forever).
   Duration _backoff(int fails) => Duration(seconds: math.min(300, 30 * (1 << math.min(fails, 4))));
 
+  bool _starting = false;
+
   Future<void> init({bool adsRemoved = false}) async {
-    if (!kAdsEnabled || _unitTest) return;
+    if (!kAdsEnabled || _unitTest || _ready || _starting) return;
     _noInterstitials = adsRemoved;
+    _starting = true;
     try {
       await _consent(); // Google UMP: EEA / UK consent before any ad request
+      // N-1: no ad SDK and no ad request until UMP says ads may be requested
+      // (an offline first start or a timed-out form leaves this false: the
+      // next rewarded-video tap asks again, see [retry])
+      if (!await ConsentInformation.instance.canRequestAds()) {
+        debugPrint('[Ads] no consent yet: ads stay off');
+        return;
+      }
       await MobileAds.instance.initialize();
       _ready = true;
       _loadRewarded();
       if (!_noInterstitials) _loadInterstitial();
     } catch (e) {
       debugPrint('[Ads] init failed: $e');
+    } finally {
+      _starting = false;
     }
+  }
+
+  /// N-1: ads never started (offline first launch, no consent yet): try again.
+  void retry() {
+    if (!_ready) init(adsRemoved: _noInterstitials);
   }
 
   /// Asks for consent where the law needs it (the form only shows in those
@@ -62,11 +79,19 @@ class Ads {
     await done.future.timeout(const Duration(seconds: 12), onTimeout: () {});
   }
 
-  /// Settings → ad privacy choices (UMP privacy options form).
-  Future<bool> showPrivacyOptions() async {
-    if (!privacyOptionsRequired) return false;
-    final done = Completer<bool>();
-    ConsentForm.showPrivacyOptionsForm((FormError? e) => done.complete(e == null));
+  /// Settings → ad privacy choices (UMP privacy options form). N-1: says what
+  /// happened — a form that failed to open is not "no choices needed".
+  Future<PrivacyResult> showPrivacyOptions() async {
+    if (!privacyOptionsRequired) {
+      // the first check may not have reached Google (offline start): ask once more
+      await _consent();
+      if (!privacyOptionsRequired) return PrivacyResult.notNeeded;
+    }
+    final done = Completer<PrivacyResult>();
+    ConsentForm.showPrivacyOptionsForm((FormError? e) {
+      if (e != null) debugPrint('[Ads] privacy options: ${e.message}');
+      done.complete(e == null ? PrivacyResult.saved : PrivacyResult.failed);
+    });
     return done.future;
   }
 
@@ -128,6 +153,7 @@ class Ads {
       if (_unitTest) {
         onReward();
       } else {
+        retry();
         onUnavailable?.call();
       }
       return;
@@ -185,29 +211,50 @@ class Iap {
 
   bool get available => _available;
 
-  Future<void> init(void Function(String sku) onGrant) async {
+  /// [granted]: the purchase ids already granted, kept in the save (N-1: a
+  /// purchase redelivered after the app closed mid-grant gives nothing twice).
+  Future<void> init(void Function(String sku) onGrant, {Set<String>? granted}) async {
     if (_unitTest) return;
     _grant = onGrant;
-    try {
-      _available = await _iap.isAvailable();
-      if (!_available) return;
-      _sub = _iap.purchaseStream.listen(_onPurchases, onError: (Object e) => debugPrint('[IAP] $e'));
-      final r = await _iap.queryProductDetails(Sku.all);
-      for (final p in r.productDetails) {
-        _products[p.id] = p;
-        prices[p.id] = p.price;
+    if (granted != null) _granted = granted;
+    await refresh();
+  }
+
+  Future<bool>? _refreshing;
+
+  /// N-1: connects to the store (again) and reads its products and prices.
+  /// An offline start no longer leaves the shop broken for the whole session:
+  /// opening the shop or buying tries again.
+  Future<bool> refresh() {
+    if (_unitTest || _grant == null) return Future.value(false);
+    if (_available && _products.length == Sku.all.length) return Future.value(true);
+    return _refreshing ??= () async {
+      try {
+        _available = await _iap.isAvailable();
+        if (!_available) return false;
+        _sub ??= _iap.purchaseStream.listen(_onPurchases, onError: (Object e) => debugPrint('[IAP] $e'));
+        final r = await _iap.queryProductDetails(Sku.all);
+        for (final p in r.productDetails) {
+          _products[p.id] = p;
+          prices[p.id] = p.price;
+        }
+        return _products.isNotEmpty;
+      } catch (e) {
+        debugPrint('[IAP] init failed: $e');
+        _available = false;
+        return false;
+      } finally {
+        _refreshing = null;
       }
-    } catch (e) {
-      debugPrint('[IAP] init failed: $e');
-      _available = false;
-    }
+    }();
   }
 
   // E-9: each transaction grants once (a redelivered purchase must not give
   // 10 more hints); cancelled / failed purchases drop their waiting callback
-  final Set<String> _granted = {};
+  Set<String> _granted = {};
   void Function(String msg)? _restoreStatus;
   int _restored = 0;
+  Timer? _restoreTimer;
 
   Future<void> _onPurchases(List<PurchaseDetails> list) async {
     for (final p in list) {
@@ -216,8 +263,12 @@ class Iap {
         case PurchaseStatus.restored:
           final id = p.purchaseID;
           if (id == null || _granted.add(id)) {
-            _grant?.call(p.productID);
-            if (p.status == PurchaseStatus.restored) _restored++;
+            if (_granted.length > 200) _granted.remove(_granted.first); // the oldest; the store redelivers recent ones
+            _grant?.call(p.productID); // saves the progress, with the id
+          }
+          if (p.status == PurchaseStatus.restored) {
+            _restored++; // N-1: counted even when this session granted it already
+            _reportRestore(); // the answer comes as soon as the store sends one
           }
           _pending.remove(p.productID)?.call();
         case PurchaseStatus.canceled:
@@ -228,46 +279,72 @@ class Iap {
         case PurchaseStatus.pending:
           _error?.call('Purchase pending — it will arrive once approved');
       }
-      if (p.pendingCompletePurchase) await _iap.completePurchase(p);
+      // N-1: a pending (Ask to Buy / deferred) transaction is never finished, and
+      // one failing completion no longer stops the rest of the list
+      if (p.status != PurchaseStatus.pending && p.pendingCompletePurchase) {
+        try {
+          await _iap.completePurchase(p);
+        } catch (e) {
+          debugPrint('[IAP] complete failed: $e');
+        }
+      }
     }
   }
 
   void purchase(String sku, void Function() onGrant, {void Function(String msg)? onError}) {
     _error = onError;
-    final product = _products[sku];
-    if (!_available || product == null) {
-      onError?.call('The store is not available right now');
-      return;
-    }
-    _pending[sku] = onGrant;
-    final param = PurchaseParam(productDetails: product);
-    final Future<bool> buy =
-        Sku.consumable.contains(sku) ? _iap.buyConsumable(purchaseParam: param) : _iap.buyNonConsumable(purchaseParam: param);
-    buy.catchError((Object e) {
-      // E-9: a store error (already owned, no connection...) reaches the player
-      _pending.remove(sku);
-      onError?.call('The store could not start the purchase');
-      return false;
+    refresh().then((_) {
+      final product = _products[sku];
+      if (!_available || product == null) {
+        onError?.call('The store is not available right now');
+        return;
+      }
+      _pending[sku] = onGrant;
+      final param = PurchaseParam(productDetails: product);
+      final Future<bool> buy =
+          Sku.consumable.contains(sku) ? _iap.buyConsumable(purchaseParam: param) : _iap.buyNonConsumable(purchaseParam: param);
+      buy.catchError((Object e) {
+        // E-9: a store error (already owned, no connection...) reaches the player
+        _pending.remove(sku);
+        onError?.call('The store could not start the purchase');
+        return false;
+      });
     });
   }
 
-  /// E-9: [onStatus] hears how the restore went (it no longer hangs on 'restoring…').
-  void restore({void Function(String msg)? onStatus}) {
-    if (!_available) {
-      onStatus?.call('The store is not available right now');
+  void _reportRestore({bool done = false}) {
+    final s = _restoreStatus;
+    if (s == null) return;
+    if (_restored > 0) {
+      s('Purchases restored');
+    } else if (done) {
+      s('Nothing to restore');
+    } else {
       return;
     }
-    _restoreStatus = onStatus;
-    _restored = 0;
-    _iap.restorePurchases().then((_) {
-      // restored purchases arrive on the stream; give them a moment, then report
-      Future.delayed(const Duration(seconds: 2), () {
-        _restoreStatus?.call(_restored > 0 ? 'Purchases restored' : 'Nothing to restore');
+    _restoreStatus = null;
+    _restoreTimer?.cancel();
+  }
+
+  /// E-9: [onStatus] hears how the restore went (it no longer hangs on 'restoring…').
+  /// N-1: restored purchases are reported the moment they arrive; "Nothing to
+  /// restore" only after the store finished and a generous wait (an Apple ID
+  /// sign-in can take a while).
+  void restore({void Function(String msg)? onStatus}) {
+    refresh().then((_) {
+      if (!_available) {
+        onStatus?.call('The store is not available right now');
+        return;
+      }
+      _restoreStatus = onStatus;
+      _restored = 0;
+      _restoreTimer?.cancel();
+      _iap.restorePurchases().then((_) {
+        _restoreTimer = Timer(const Duration(seconds: 6), () => _reportRestore(done: true));
+      }).catchError((Object e) {
+        _restoreStatus?.call('Restore failed — try again later');
         _restoreStatus = null;
       });
-    }).catchError((Object e) {
-      _restoreStatus?.call('Restore failed — try again later');
-      _restoreStatus = null;
     });
   }
 

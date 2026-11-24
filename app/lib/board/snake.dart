@@ -174,9 +174,10 @@ class SnakeRun {
 
   /// E-12 (Zen hint off the 3-star route): a free tile beside the head and
   /// the turns that make the snake's way on from there lead out (the side it
-  /// is heading for first); null when no single turn does.
+  /// is heading for first); null when no single turn does. N-1: the campaign
+  /// hint uses it too, when an open den side took the snake off the route.
   (Tile, int)? zenWayOn() {
-    if (!zen || phase != RunPhase.run || segs.isEmpty) return null;
+    if (phase != RunPhase.run || segs.isEmpty) return null;
     final last = segs.last;
     if (last.exit < 0) return null;
     final sides = [last.exit, for (var d = 0; d < 4; d++) if (d != last.exit) d];

@@ -32,12 +32,20 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/flutter-app.yml'
-      - '.github/scripts/flutter-smoke.sh'
+      - '.github/scripts/**' # N-1: the play-test driver, redroid, smoke
+      - 'tools/oracle/**'
+      - 'tools/testlab/**'
+      - 'tools/playtest/**'
+      - 'tools/build-number.sh'
   pull_request:
     paths:
       - 'app/**'
       - '.github/workflows/flutter-app.yml'
-      - '.github/scripts/flutter-smoke.sh'
+      - '.github/scripts/**' # N-1: the play-test driver, redroid, smoke
+      - 'tools/oracle/**'
+      - 'tools/testlab/**'
+      - 'tools/playtest/**'
+      - 'tools/build-number.sh'
 
 permissions:
   contents: write # publish the APK + smoke screenshots on releases
@@ -103,8 +111,9 @@ jobs:
           channel: stable
           cache: true
       - name: Build APK
-        # 1000+: must stay above the v1 web build's versionCode so it installs as an update
-        run: flutter build apk --release --build-number=$((1000 + ${{ github.run_number }})) --dart-define=BUILD_NUMBER=$((1000 + ${{ github.run_number }}))
+        # N-1: one build number for CI and local builds (tools/build-number.sh):
+        # a newer commit always installs as an update, above the v1 web build too
+        run: N=$(bash ../tools/build-number.sh) && flutter build apk --release --build-number=$N --dart-define=BUILD_NUMBER=$N
       - name: Name + verify the APK
         run: |
           mkdir -p ../dist
@@ -195,9 +204,13 @@ jobs:
           for v in WIGGLE_ADMOB_APP_ID ADMOB_REWARDED_ANDROID ADMOB_INTERSTITIAL_ANDROID; do
             if [ -z "${!v}" ]; then echo "::error::Set the repository variable for $v (docs/store-checklist.md) — a store build never ships test ad ids"; exit 1; fi
           done
+          # N-1: Google Play requires a privacy policy (ads + purchases) and a contact
+          for v in PRIVACY_POLICY_URL SUPPORT_EMAIL; do
+            if [ -z "${!v}" ]; then echo "::error::Set the repository variable $v (docs/store-checklist.md) — the store build shows it in Settings → Help"; exit 1; fi
+          done
           echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
           export WIGGLE_UPLOAD_STORE_FILE="$RUNNER_TEMP/upload.jks"
-          N=$((1000 + ${{ github.run_number }}))
+          N=$(bash ../tools/build-number.sh)
           flutter build appbundle --release --build-number=$N --dart-define=BUILD_NUMBER=$N \
             --dart-define=PLAY_STORE=true \
             --dart-define=ADMOB_REWARDED_ANDROID="$ADMOB_REWARDED_ANDROID" \
@@ -242,7 +255,7 @@ jobs:
           channel: stable
           cache: true
       - name: Build for iPhone (unsigned)
-        run: flutter build ios --release --no-codesign --build-number=$((1000 + ${{ github.run_number }})) --dart-define=BUILD_NUMBER=$((1000 + ${{ github.run_number }}))
+        run: N=$(bash ../tools/build-number.sh) && flutter build ios --release --no-codesign --build-number=$N --dart-define=BUILD_NUMBER=$N
       - name: Package Runner.app
         run: |
           cd build/ios/iphoneos && zip -qry ../../../../wiggle-loop-ios-unsigned.zip Runner.app

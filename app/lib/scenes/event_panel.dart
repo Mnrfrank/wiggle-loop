@@ -29,7 +29,7 @@ class EventPanel {
         label: 'PLAY',
         fontSize: 64,
         tone: Tone.play,
-        onTap: () => game.startEvent(_nextLevel()));
+        onTap: _play);
     closeBtn = CandyButton(
         id: 'eventclose',
         rect: Rect.fromCenter(center: Offset(_card.right - 70, _card.top + 70), width: 100, height: 100),
@@ -47,8 +47,15 @@ class EventPanel {
   GameEvent? get _active => activeEvent(game.today());
   bool get _playable => _active != null && game.progress.dailyOpen;
 
-  int _nextLevel() {
-    final e = _active!, season = e.seasonOf(game.today());
+  /// N-1: the day is read ONCE (a tap just after the event's last midnight
+  /// used to crash on a null event, or open next year's season).
+  void _play() {
+    final day = game.today(), e = activeEvent(day);
+    if (e == null) return close(); // the event ended while the card was open
+    game.startEvent(_nextLevel(e, e.seasonOf(day)), day: day);
+  }
+
+  int _nextLevel(GameEvent e, int season) {
     for (var i = 0; i < kEventLevels; i++) {
       if (!game.progress.eventBest.containsKey(eventKey(e, season, i))) return i;
     }

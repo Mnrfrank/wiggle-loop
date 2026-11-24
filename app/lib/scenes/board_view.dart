@@ -325,17 +325,21 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   static Image? _walnut;
-  static SpriteAtlas? _walnutFrom;
+  // N-1: a WEAK link to the sheet the patch came from — a strong one kept a
+  // whole replaced sheet (megabytes of texture) alive after leaving Real
+  static WeakReference<SpriteAtlas>? _walnutFrom;
   ImageShader? _walnutShader(SpriteAtlas sp, double T) {
     final src = sp.frames['real_tray'];
     if (src == null) return null;
-    if (!identical(_walnutFrom, sp)) {
+    if (!identical(_walnutFrom?.target, sp)) {
       // one patch copied out of the sheet once (a shader repeats a whole image)
       final rec = PictureRecorder();
       Canvas(rec).drawImageRect(sp.image, src, Rect.fromLTWH(0, 0, src.width, src.height), Paint()..filterQuality = FilterQuality.medium);
       _walnut?.dispose();
-      _walnut = rec.endRecording().toImageSync(src.width.round(), src.height.round());
-      _walnutFrom = sp;
+      final pic = rec.endRecording();
+      _walnut = pic.toImageSync(src.width.round(), src.height.round());
+      pic.dispose();
+      _walnutFrom = WeakReference(sp);
     }
     final k = T * 1.6 / src.width; // one patch spans ~1.6 tiles: grain reads at any board size
     return ImageShader(_walnut!, TileMode.repeated, TileMode.repeated, Float64List.fromList([k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -501,7 +505,22 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   void _rivets(Canvas c, Rect r, double T) {
-    final p = Paint()..color = Palette.tileFixedLip;
+    // N-1: candy keeps its mint rivets; other looks get a rivet that reads on
+    // their own pre-locked tile (dark on light slabs, light on dark ones;
+    // brass on Real's marble)
+    final th = theme;
+    final Color col;
+    if (th.look == TubeLook.candy) {
+      col = Palette.tileFixedLip;
+    } else if (th.photoreal) {
+      col = const Color(0xFFB08A4E);
+    } else {
+      final base = th.tileFixed;
+      col = base.computeLuminance() > 0.35
+          ? Color.lerp(base, const Color(0xFF000000), 0.35)!
+          : Color.lerp(base, const Color(0xFFFFFFFF), 0.4)!;
+    }
+    final p = Paint()..color = col;
     for (final (fx, fy) in const [(0.14, 0.14), (0.86, 0.14), (0.14, 0.86), (0.86, 0.86)]) {
       c.drawCircle(Offset(r.left + r.width * fx, r.top + r.height * fy), T * 0.03, p);
     }
@@ -749,6 +768,14 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), _bakeScale(), _bake);
     final T = tile;
     _exitBeacon(canvas, T); // E-5: under the pipes, over the slab
+    // N-1: the occupied lock is SHOWN (plan §2, v1 index.html): tiles under
+    // the snake's body sit dimmed under their pipes, so a refused turn is expected
+    if (board.occupied.isNotEmpty) {
+      final shade = Paint()..color = const Color(0x38080B18);
+      for (final t in board.occupied) {
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(t.x * T + T * 0.04, t.y * T + T * 0.04, T * 0.92, T * 0.92), Radius.circular(T * 0.11)), shade);
+      }
+    }
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
     for (final row in board.tiles) {
       for (final t in row) {

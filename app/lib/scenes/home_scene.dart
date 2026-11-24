@@ -84,7 +84,11 @@ double nodeX(int i) => 540 + 280 * math.sin(i * 0.72);
 class HomeScene extends Screen {
   @override
   String get id => 'home';
-  HomeScene({this.focus, this.openDaily = false, this.openEvent = false});
+  HomeScene({this.focus, this.openDaily = false, this.openEvent = false, this.pickPaceFor});
+
+  /// N-1: open with the pace picker for this level (Replay the tutorial before
+  /// the first level was ever played: the pace is still asked first).
+  final int? pickPaceFor;
   final bool openEvent; // F-14: come back from an event level with its card open
   late final EventPanel events;
   bool _eventDown = false;
@@ -140,6 +144,7 @@ class HomeScene extends Screen {
     daily = DailyPanel(game);
     if (openDaily) daily.show();
     modes = ModePanel(game);
+    if (pickPaceFor != null) modes.show(pickPaceFor!);
     events = EventPanel(game);
     if (openEvent) events.show();
     addAll([CalmSky(journey: () => _journey, scroll: () => _scroll.offset), PaintLayer(_paint)]);

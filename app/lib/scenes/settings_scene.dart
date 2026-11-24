@@ -20,7 +20,7 @@ import '../meta/crash_reports.dart';
 import '../meta/audio.dart';
 import '../meta/board_theme.dart' show themeById;
 import '../meta/pace.dart';
-import '../meta/monetization_config.dart' show Sku, kPrivacyPolicyUrl, kSupportEmail;
+import '../meta/monetization_config.dart' show PrivacyResult, Sku, kPrivacyPolicyUrl, kSupportEmail;
 import '../meta/progress.dart';
 import '../meta/sky_mode.dart';
 import '../ui/snake_art.dart';
@@ -102,7 +102,27 @@ class SettingsScene extends MenuScreen {
 
 
   Progress get _p => game.progress;
-  String? _note;
+  final Map<String, String> _shopNote = {};
+
+  @override
+  Future<void> onLoad() async {
+    await super.onLoad();
+    game.iap.refresh(); // N-1: prices (and the store itself) after an offline start
+  }
+
+  void _buy(String row, String sku) {
+    _shopNote.remove(row);
+    game.iap.purchase(sku, () => _shopNote.remove(row), onError: (m) => _shopNote[row] = m);
+  }
+
+  // N-1: Reset progress asks for a second tap within 5 s
+  double _resetArmed = -100;
+  bool _resetDone = false;
+  String _resetNote() => _resetDone
+      ? 'done — a fresh start from level 1'
+      : game.nowSec - _resetArmed <= 5
+          ? 'tap again to erase every level, star and medal'
+          : 'start again from level 1 (purchases stay)';
 
   // J-1: the hidden crash-report test on the version line
   int _footTaps = 0;
@@ -113,11 +133,11 @@ class SettingsScene extends MenuScreen {
     (
       'Sound',
       [
-        _Toggle('music', 'Music', 'calm ambient loops', () => _p.music, (v) => _p.music = v),
+        _Toggle('music', 'Music', 'calm ambient loops', () => _p.music, _p.setMusicOn),
         _Tracks(),
-        _Level('musicLevel', 'Music volume', () => _p.musicLevel, (v) => _p.musicLevel = v),
-        _Toggle('sound', 'Sound effects', 'piece clicks, route chimes, trail notes', () => _p.sound, (v) => _p.sound = v),
-        _Level('sfxLevel', 'Effects volume', () => _p.sfxLevel, (v) => _p.sfxLevel = v),
+        _Level('musicLevel', 'Music volume', () => _p.musicLevel, _p.setMusicLevel),
+        _Toggle('sound', 'Sound effects', 'piece clicks, route chimes, trail notes', () => _p.sound, _p.setSoundOn),
+        _Level('sfxLevel', 'Effects volume', () => _p.sfxLevel, _p.setSfxLevel),
       ]
     ),
     (
@@ -126,7 +146,7 @@ class SettingsScene extends MenuScreen {
         _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
         _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
         _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
-        _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off saves battery', () => _p.highRefresh,
+        _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off (or Reduce effects) holds 60 Hz', () => _p.highRefresh,
             (v) => _p.highRefresh = v), // E-6
         _Mode(),
       ]
@@ -162,12 +182,18 @@ class SettingsScene extends MenuScreen {
         _Link('tutorial', 'Replay the tutorial', () => 'shows the tap hint on level 1 again', _tutorialIcon, () {
           _p.coached = false;
           game.saveProgress();
-          game.startGame(0);
+          // N-1: the pace is still asked before a first level ever played
+          _p.modeChosen ? game.startGame(0) : game.showHome(focus: 0, pickPaceFor: 0);
         }),
         // E-9: the ad consent can be changed any time (Google UMP; required in the EEA / UK)
         _Link('privacy', 'Ad privacy choices', () => _privacyNote ?? 'how ads may use your data', _privacyIcon, () {
-          game.ads.showPrivacyOptions().then((shown) {
-            _privacyNote = shown ? 'your choices are saved' : 'no choices needed in your region';
+          _privacyNote = 'opening…';
+          game.ads.showPrivacyOptions().then((r) {
+            _privacyNote = switch (r) {
+              PrivacyResult.saved => 'your choices are saved',
+              PrivacyResult.notNeeded => 'no choices needed in your region',
+              PrivacyResult.failed => 'could not open — check the connection and try again', // N-1
+            };
           });
         }),
         // E-13: the privacy policy and a way to reach us (Google Play asks for
@@ -178,23 +204,39 @@ class SettingsScene extends MenuScreen {
           }),
         if (kSupportEmail.isNotEmpty)
           _Link('support', 'Contact support', () => _supportNote ?? 'questions, bugs, ideas — $kSupportEmail', _mailIcon, () {
-            _open(Uri(scheme: 'mailto', queryParameters: {'subject': '$kAppName $appVersionLabel'}, path: kSupportEmail),
+            // N-1: %20, not '+', between words (mail apps show a '+' literally)
+            _open(Uri.parse('mailto:$kSupportEmail?subject=${Uri.encodeComponent('$kAppName $appVersionLabel')}'),
                 (ok) => _supportNote = ok ? null : 'write to $kSupportEmail');
           }),
+        // N-1: erase the game's progress (asks twice; purchases stay)
+        _Link('reset', 'Reset progress', () => _resetNote(), _resetIcon, () {
+          final now = game.nowSec;
+          if (now - _resetArmed > 5) {
+            _resetArmed = now;
+            _resetDone = false;
+            return;
+          }
+          _resetArmed = -100;
+          game.resetProgress();
+          _resetDone = true;
+        }),
       ]
     ),
     (
       'Shop',
       [
-        _Shop('removeAds', 'Remove ads', () => _p.adsRemoved ? 'thank you — no more ad breaks' : 'no ad breaks between levels',
+        // N-1: each row shows its own news (a failed purchase used to show up
+        // under Restore purchases, and stayed after a later success)
+        _Shop('removeAds', 'Remove ads',
+            () => _p.adsRemoved ? 'thank you — no more ad breaks' : _shopNote['removeAds'] ?? 'no ad breaks between levels',
             () => _p.adsRemoved ? 'owned' : game.iap.prices[Sku.removeAds] ?? 'Buy', () {
-          if (!_p.adsRemoved) game.iap.purchase(Sku.removeAds, () {}, onError: (m) => _note = m);
+          if (!_p.adsRemoved) _buy('removeAds', Sku.removeAds);
         }),
-        _Shop('hints', '10 hints', () => 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? 'Buy',
-            () => game.iap.purchase(Sku.hints10, () {}, onError: (m) => _note = m)),
-        _Shop('restore', 'Restore purchases', () => _note ?? 'after reinstalling or on a new phone', () => '', () {
-          _note = 'restoring…';
-          game.iap.restore(onStatus: (m) => _note = m); // E-9: always hears back
+        _Shop('hints', '10 hints', () => _shopNote['hints'] ?? 'you have ${_p.hints} hints', () => game.iap.prices[Sku.hints10] ?? 'Buy',
+            () => _buy('hints', Sku.hints10)),
+        _Shop('restore', 'Restore purchases', () => _shopNote['restore'] ?? 'after reinstalling or on a new phone', () => '', () {
+          _shopNote['restore'] = 'restoring…';
+          game.iap.restore(onStatus: (m) => _shopNote['restore'] = m); // E-9: always hears back
         }),
       ]
     ),
@@ -531,6 +573,19 @@ class SettingsScene extends MenuScreen {
     c.restore();
   }
 
+  void _resetIcon(Canvas c, Offset o) {
+    frostPebble(c, o, 46);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..color = harmony.play.withValues(alpha: 0.9);
+    c.drawArc(Rect.fromCircle(center: o, radius: 22), -0.6, 5.0, false, p); // a turn-back arrow
+    final tip = o + Offset(22 * math.cos(-0.6), 22 * math.sin(-0.6));
+    c.drawLine(tip, tip.translate(-12, -4), p);
+    c.drawLine(tip, tip.translate(2, -14), p);
+  }
+
   void _tutorialIcon(Canvas c, Offset o) {
     frostPebble(c, o, 46);
     c.drawCircle(o.translate(-6, 6), 16, Paint()..color = harmony.play.withValues(alpha: 0.85)); // a fingertip
@@ -586,39 +641,39 @@ class SettingsScene extends MenuScreen {
           case _Toggle():
             r.set(!r.get());
             _changed(on: r.get());
+          // N-1: neighbouring targets overlap a little when grown for fingers:
+          // the NEAREST one wins, and only one (it used to set two in a row)
           case _Tracks():
-            for (var i = 0; i < GameAudio.trackNames.length; i++) {
-              if (_chip(i, r.y).inflate(14).contains(p)) {
-                _p
-                  ..track = i
-                  ..music = true;
-                _changed();
-              }
+            final i = _nearest(GameAudio.trackNames.length, (i) => _chip(i, r.y), p, 14);
+            if (i != null) {
+              _p
+                ..track = i
+                ..setMusicOn(true);
+              _changed();
             }
           case _Mode():
-            for (var i = 0; i < GameMode.values.length; i++) {
-              if (_modeChip(i, r.y).inflate(12).contains(p)) {
-                _p
-                  ..mode = GameMode.values[i]
-                  ..modeChosen = true; // E-4: picked here, the first-level picker won't ask
-                game.prefetchLevel(_p.nextLevel); // E-9: the board this mode plays, made ahead
-                _changed(on: true);
-              }
+            final i = _nearest(GameMode.values.length, (i) => _modeChip(i, r.y), p, 12);
+            if (i != null) {
+              _p
+                ..mode = GameMode.values[i]
+                ..modeChosen = true; // E-4: picked here, the first-level picker won't ask
+              game.forgetFresh(); // N-1: fresh layouts made for the old pace go
+              game.prefetchLevel(_p.nextLevel); // E-9: the board this mode plays, made ahead
+              game.prefetchFresh(_p.nextLevel);
+              _changed(on: true);
             }
           case _Sky():
-            for (var i = 0; i < SkyMode.values.length; i++) {
-              if (_skyChip(i, r.y).inflate(12).contains(p)) {
-                _p.sky = SkyMode.values[i];
-                _changed(on: true);
-              }
+            final i = _nearest(SkyMode.values.length, (i) => _skyChip(i, r.y), p, 12);
+            if (i != null) {
+              _p.sky = SkyMode.values[i];
+              _changed(on: true);
             }
           case _Level():
-            for (var i = 0; i <= 4; i++) {
-              if ((p - _dot(i, r.y, r.h)).distance < 54) {
-                // tapping the lit top dot again turns it down to off
-                r.set(r.get() == i && i > 0 ? 0 : i);
-                _changed();
-              }
+            final i = _nearest(5, (i) => Rect.fromCircle(center: _dot(i, r.y, r.h), radius: 1), p, 53);
+            if (i != null) {
+              // tapping the lit top dot again turns it down to off
+              r.set(r.get() == i && i > 0 ? 0 : i);
+              _changed();
             }
           case _Link():
             game.uiFeedback();
@@ -631,6 +686,26 @@ class SettingsScene extends MenuScreen {
         return;
       }
     }
+  }
+
+  /// The index of the target (of [n]) holding [p] whose centre is nearest.
+  /// The target (of [n]) under [p] once each is grown by [grow] for fingers;
+  /// where grown targets overlap, the one whose REAL edge is nearest wins.
+  static int? _nearest(int n, Rect Function(int i) rect, Offset p, double grow) {
+    int? best;
+    var bd = double.infinity;
+    for (var i = 0; i < n; i++) {
+      final r = rect(i);
+      if (!r.inflate(grow).contains(p)) continue;
+      final dx = p.dx < r.left ? r.left - p.dx : (p.dx > r.right ? p.dx - r.right : 0.0);
+      final dy = p.dy < r.top ? r.top - p.dy : (p.dy > r.bottom ? p.dy - r.bottom : 0.0);
+      final d = dx * dx + dy * dy;
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+    return best;
   }
 
   @override

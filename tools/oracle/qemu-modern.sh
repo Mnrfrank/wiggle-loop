@@ -13,16 +13,21 @@ set -euo pipefail
 BIN=/usr/local/bin/qemu-x86_64-modern
 HANDLER=/proc/sys/fs/binfmt_misc/qemu-x86_64
 MARK=/usr/local/lib/qemu-x86_64-modern.deb
-if [ -x "$BIN" ] && grep -q '^qemu-user_1[01]\.' "$MARK" 2>/dev/null && grep -q "interpreter $BIN" "$HANDLER" 2>/dev/null; then
+DEB=${QEMU_DEB:-qemu-user_10.2.1+ds-1ubuntu3.3_arm64.deb}
+SHA=${QEMU_SHA256:-78cb5cf93e3d603d2bb163e4f43508b6a2f5b64150bb1f22f4226c1b4ebf47d2}
+# in place = exactly the pinned, checked package (an older unchecked install is replaced once)
+if [ -x "$BIN" ] && grep -qxF "$DEB" "$MARK" 2>/dev/null && grep -q "interpreter $BIN" "$HANDLER" 2>/dev/null; then
   echo "modern qemu in place: $("$BIN" --version | head -1)"; exit 0
 fi
-POOL=http://ports.ubuntu.com/pool/universe/q/qemu/
-LIST=$(curl -fsSL "$POOL" | grep -o 'qemu-user_1[01]\.[0-9.]*+[^"<>]*_arm64\.deb' | sort -uV)
-DEB=$(echo "$LIST" | grep '^qemu-user_10\.2\.' | tail -1)
-[ -n "$DEB" ] || DEB=$(echo "$LIST" | tail -1)   # 10.2 gone from the pool: the newest
-[ -n "$DEB" ] || { echo "::warning::no qemu-user 10/11 found on $POOL"; exit 0; }
+# N-1: one pinned package, fetched over HTTPS and checked against its SHA-256
+# (copied from Ubuntu's signed index, resolute-updates) before it is unpacked:
+# it becomes a root-registered kernel interpreter, so nothing unverified runs.
+POOL=https://ports.ubuntu.com/pool/universe/q/qemu/
 TMP=$(mktemp -d)
-curl -fsSL -o "$TMP/q.deb" "$POOL$DEB"
+if ! curl -fsSL -o "$TMP/q.deb" "$POOL$DEB"; then
+  echo "::warning::$DEB is no longer on $POOL: set QEMU_DEB + QEMU_SHA256 (from Ubuntu's Packages index) to a newer one"; rm -rf "$TMP"; exit 0
+fi
+echo "$SHA  $TMP/q.deb" | sha256sum -c --quiet - || { echo "::error::$DEB failed its SHA-256 check: not installed"; rm -rf "$TMP"; exit 1; }
 dpkg-deb -x "$TMP/q.deb" "$TMP/x"
 NEW=$( (ls "$TMP"/x/usr/bin/qemu-x86_64-static "$TMP"/x/usr/bin/qemu-x86_64 2>/dev/null || true) | head -1)
 "$NEW" --version >/dev/null 2>&1 || { echo "::warning::$DEB's qemu-x86_64 does not run here"; rm -rf "$TMP"; exit 0; }

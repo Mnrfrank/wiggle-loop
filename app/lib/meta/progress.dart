@@ -43,6 +43,28 @@ class Progress {
   final BoardStyle board = BoardStyle();
   int track = kCalmTrack; // ambient music track (0..kTrackCount-1); new players get 'Still'
   int musicLevel = 4, sfxLevel = 4; // C-3: volume steps 0..4 (0 % .. 100 %)
+
+  // N-1: the switches and the volume dots tell one story: volume 0 is "off",
+  // and switching on at volume 0 brings the sound back at a middle level
+  void setMusicOn(bool v) {
+    music = v;
+    if (v && musicLevel == 0) musicLevel = 2;
+  }
+
+  void setSoundOn(bool v) {
+    sound = v;
+    if (v && sfxLevel == 0) sfxLevel = 2;
+  }
+
+  void setMusicLevel(int v) {
+    musicLevel = v.clamp(0, 4);
+    music = musicLevel > 0;
+  }
+
+  void setSfxLevel(int v) {
+    sfxLevel = v.clamp(0, 4);
+    sound = sfxLevel > 0;
+  }
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
@@ -89,6 +111,10 @@ class Progress {
   final Map<String, int> eventBest = {};
   final Set<String> eventSkins = {};
 
+  /// N-1: store purchase ids already granted (a purchase the store redelivers
+  /// after the app closed mid-grant gives nothing twice); the latest 200.
+  final Set<String> grantedPurchases = {};
+
   static const String saveKey = 'wiggle2.progress.v1';
 
   /// E-11: the campaign order the records are kept in (absent = before E-11).
@@ -131,6 +157,7 @@ class Progress {
         'fresh': fresh,
         'freshDraw': freshDraw,
         'keptSkins': keptSkins.toList(),
+        'grantedTx': grantedPurchases.toList(),
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -200,11 +227,17 @@ class Progress {
       if (j['freshDraw'] is num) p.freshDraw = math.max(0, (j['freshDraw'] as num).toInt());
       final ks = j['keptSkins'];
       if (ks is List) p.keptSkins.addAll(ks.whereType<String>().where((id) => kSkins.any((s) => s.id == id && !s.premium && s.event == null)));
+      final gt = j['grantedTx'];
+      if (gt is List) p.grantedPurchases.addAll(gt.whereType<String>().take(200));
     } catch (_) {
       // keep whatever parsed so far
     }
     if (j['order'] != kOrderVersion) p._toEasyToHardOrder();
     p.keepEarnedSkins();
+    // N-1: a worn skin that isn't the player's (an unknown id, a partial or
+    // edited save) falls back to the first skin
+    final worn = kSkins.where((s) => s.id == p.skin).firstOrNull;
+    if (worn == null || !p.owns(worn)) p.skin = kSkins.first.id;
     return p;
   }
 
@@ -213,7 +246,7 @@ class Progress {
   /// chapters now show their levels easy → hard, so each record moves with
   /// its level to its new slot (stars, best time, medal, Zen played). Every
   /// slot holding a level already cleared stays open; a level not yet cleared
-  /// that moved below them is simply next to play.
+  /// that moved below them stays open on the map.
   void _toEasyToHardOrder() {
     Map<int, int> moved(Map<int, int> m) => {for (final e in m.entries) e.key < kLevelCount ? kCampaignSlot[e.key] : e.key: e.value};
     final b = moved(best), t = moved(bestMs), md = moved(medal);
@@ -292,6 +325,41 @@ class Progress {
     keptSkins
       ..clear()
       ..addAll(o.keptSkins);
+    grantedPurchases
+      ..clear()
+      ..addAll(o.grantedPurchases);
+  }
+
+  // ===== N-1: RESET PROGRESS =====
+  /// Settings → Reset progress: every level, star, medal, trophy, streak and
+  /// record goes; what was BOUGHT stays (Remove Ads, premium skins, hints and
+  /// the purchase records), and so do the settings, the board look and the
+  /// seasonal skins already won.
+  void resetProgress() {
+    final keep = Progress()
+      ..purchased.addAll(purchased)
+      ..adsRemoved = adsRemoved
+      ..hints = math.max(3, hints)
+      ..grantedPurchases.addAll(grantedPurchases)
+      ..music = music
+      ..sound = sound
+      ..haptics = haptics
+      ..reduceFx = reduceFx
+      ..focus = focus
+      ..highRefresh = highRefresh
+      ..track = track
+      ..musicLevel = musicLevel
+      ..sfxLevel = sfxLevel
+      ..sky = sky
+      ..mode = mode
+      ..modeChosen = modeChosen
+      ..fresh = fresh
+      ..freshDraw = freshDraw // seeds stay new
+      ..zenSize = zenSize;
+    keep.board.copyFrom(board);
+    keep.eventSkins.addAll(eventSkins); // a season's skin can't be won again until next year
+    if (purchased.contains(skin) || eventSkins.contains(skin)) keep.skin = skin;
+    copyFrom(keep);
   }
 
   /// F-14: event levels done this season.
@@ -355,12 +423,17 @@ class Progress {
 
   bool chapterUnlocked(int c) => isUnlocked(c * kLevelsPerChapter);
 
-  /// First level the player hasn't completed yet (CONTINUE target).
+  /// The level to play next (PLAY / CONTINUE target): the furthest open level
+  /// while it isn't cleared — N-1: a level skipped (or left) further back no
+  /// longer pulls PLAY, the map and the sky back to it; once the furthest is
+  /// cleared too (the end of the campaign), the first one still unfinished.
   int get nextLevel {
+    final front = (unlocked - 1).clamp(0, kCampaignLevels - 1);
+    if (!best.containsKey(front)) return front;
     for (var i = 0; i < unlocked && i < kCampaignLevels; i++) {
       if (!best.containsKey(i)) return i;
     }
-    return (unlocked - 1).clamp(0, kCampaignLevels - 1);
+    return front;
   }
 
   /// F-10: the daily puzzle opens after [kDailyUnlockAfter] campaign clears.

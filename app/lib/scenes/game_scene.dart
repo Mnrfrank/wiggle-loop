@@ -13,6 +13,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../board/board_state.dart';
+import '../board/pickups.dart' show Pickup;
 import '../board/edges.dart';
 import '../board/level_def.dart';
 import '../board/press.dart';
@@ -87,6 +88,14 @@ class GameScene extends Screen {
   bool newBestTime = false;
   bool get timed => !zen && !daily && event == null;
 
+  /// N-1: an apple takes 2 s off the medal clock, so it only lies on boards
+  /// that have one (never the daily puzzle, an event or Zen).
+  BoardState _newBoard() {
+    final b = BoardState(level);
+    if (!timed) b.pickups.removeWhere((_, k) => k == Pickup.apple);
+    return b;
+  }
+
   /// F-13: the boss race on chapter finales — the Beetle's lap time (ms),
   /// null elsewhere; whether it already crossed the line; the race result.
   double? rivalMs;
@@ -160,7 +169,13 @@ class GameScene extends Screen {
   int? _buttonPointer;
   late _Hud _hud;
   double _shakeUntil = 0, _shakeAmp = 0;
-  bool paused = false;
+  bool _sheet = false, _adHold = false;
+
+  /// The game is held: the pause sheet is up, or (N-1) a rewarded video plays
+  /// — which holds the snake WITHOUT flashing the pause sheet over the board.
+  bool get paused => _sheet || _adHold;
+  set paused(bool v) => _sheet = v;
+  bool get sheetOpen => _sheet;
   CompleteResult? result;
   int paintBefore = 0, paintAfter = 0;
   bool celebrating = false;
@@ -201,7 +216,7 @@ class GameScene extends Screen {
   @override
   Future<void> onLoad() async {
     _pickBoard(draw: true);
-    board = BoardState(level);
+    board = _newBoard();
     run = SnakeRun(board, zen: zen, pace: _pace);
     view = BoardView(board)..run = run;
     // ===== G-1: GLASS HUD =====
@@ -284,8 +299,8 @@ class GameScene extends Screen {
           look: ButtonLook.key, onTap: _restart),
       CandyButton(id: 'phome', rect: const Rect.fromLTWH(290, 1104, 500, 116), label: zen ? 'Zen page' : 'Level map', fontSize: 56,
           look: ButtonLook.key, onTap: _leave),
-      toggle('tsound', 0, 'Sound', Icons2.sound, () => pr.sound, (v) => pr.sound = v),
-      toggle('tmusic', 1, 'Music', Icons2.music, () => pr.music, (v) => pr.music = v),
+      toggle('tsound', 0, 'Sound', Icons2.sound, () => pr.sound, pr.setSoundOn),
+      toggle('tmusic', 1, 'Music', Icons2.music, () => pr.music, pr.setMusicOn),
       toggle('thaptic', 2, 'Vibration', Icons2.vibrate, () => pr.haptics, (v) => pr.haptics = v),
     ];
     _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
@@ -441,7 +456,7 @@ class GameScene extends Screen {
     // prefetching from it built a whole endless chapter in the background for nothing
     if (!zen && !daily && event == null) game.prefetchAround(i);
     _pickBoard(draw: draw || other);
-    board = BoardState(level);
+    board = _newBoard();
     run = SnakeRun(board, zen: zen, pace: _pace);
     view.setBoard(board, run);
     cam.fit(); // a new board starts whole
@@ -473,6 +488,8 @@ class GameScene extends Screen {
     // E-9: the next screen opens AFTER an ad break (wins only: never after a fail)
     if (_advancing) return; // a second tap while the ad is opening
     _advancing = true;
+    // N-1: ad breaks follow campaign wins only — never the daily puzzle or an event
+    if (daily || event != null) return _afterWin();
     game.maybeInterstitial(_afterWin);
   }
 
@@ -622,7 +639,7 @@ class GameScene extends Screen {
             _failCounted = true;
             if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
             _fails[index] = (_fails[index] ?? 0) + 1;
-            game.progress.noteOutcome(false); // D-1: a rough patch eases the pace a touch
+            if (timed) game.progress.noteOutcome(false); // D-1: a rough patch eases the pace a touch
             game.saveProgress();
           }
           gameLog('${daily ? 'daily $dailyDay' : 'level ${index + 1}'} trapped after ${run.cleared.length} tiles');
@@ -658,7 +675,8 @@ class GameScene extends Screen {
   void _onEscape() {
     if (!zen) {
       // D-1: a first-try escape counts toward cruising (failed tries were noted as they happened)
-      if ((_fails[index] ?? 0) == 0) game.progress.noteOutcome(true);
+      // N-1: campaign levels only (daily / event tries leave the campaign pace alone)
+      if (timed && (_fails[index] ?? 0) == 0) game.progress.noteOutcome(true);
       _fails.remove(index); // the next attempt at this level starts at its designed pace
     }
     if (daily) return _onDailyEscape();
@@ -754,16 +772,21 @@ class GameScene extends Screen {
   }
 
   void _rewarded(String placement, void Function() reward) {
-    final wasPaused = paused;
-    paused = true; // the snake waits while the video plays
+    _adHold = true; // the snake waits while the video plays (no pause sheet)
+    game.adStarted(); // the ad's own screen is not the player leaving; music waits
+    void done() {
+      _adHold = false;
+      game.adEnded();
+    }
+
     game.ads.showRewarded(placement, () {
-      paused = wasPaused;
+      done();
       reward();
       _syncButtons();
     }, onUnavailable: () {
-      paused = wasPaused;
+      done();
       _toast('No video available right now — try again soon');
-    }, onClosed: () => paused = wasPaused); // closed early: no reward, play on
+    }, onClosed: done); // closed early: no reward, play on
   }
 
   List<(int, int)> _lazyRoute() {
@@ -786,11 +809,17 @@ class GameScene extends Screen {
   /// behind it), and from the head onward — along the long way when the snake
   /// is on a star detour the shortcut route doesn't cover.
   (Tile, int, bool)? _fixNext() {
-    // E-12: a Zen snake off the 3-star route is shown its own way on
-    if (zen && run.phase == RunPhase.run) {
-      final h = run.segs.last.t;
+    final lazy = _lazyRoute();
+    // E-12: a Zen snake off the 3-star route is shown its own way on.
+    // N-1: so is a campaign / daily / event snake that an open den side (F-8)
+    // or a decoy took off both planned routes — and when no single turn helps
+    // there, nothing is turned and no hint is spent (it used to fix a tile of
+    // the route the snake had left behind)
+    if (run.phase == RunPhase.run && run.segs.isNotEmpty) {
+      final h = run.segs.last.t, hp = (h.x, h.y);
       final onRoute = level.meta!.path.any((c) => c.x == h.x && c.y == h.y);
-      final way = onRoute ? null : run.zenWayOn();
+      final onEither = onRoute || lazy.contains(hp);
+      final way = (zen ? onRoute : onEither) ? null : run.zenWayOn();
       if (way != null) {
         final (t, k) = way;
         final (r, fresh) = board.rotate(t, k, view.nowMs, view.renderTurns(t));
@@ -800,8 +829,8 @@ class GameScene extends Screen {
           return (t, k, fresh.isNotEmpty);
         }
       }
+      if (!zen && !onEither) return null;
     }
-    final lazy = _lazyRoute();
     final walk = [for (final c in level.meta!.path) (c.x, c.y)];
     Iterable<(int, int)> order = lazy;
     if (run.segs.isNotEmpty) {
@@ -934,7 +963,7 @@ class GameScene extends Screen {
   // ---- input -----------------------------------------------------------------
   List<CandyButton> get _activeButtons => celebrating
       ? [_celebrateButton]
-      : paused
+      : sheetOpen
           ? _pauseButtons
           : [..._buttons, ..._focusButtons];
 
@@ -1124,7 +1153,7 @@ class GameScene extends Screen {
       welcome!.close();
     } else if (celebrating) {
       _afterCelebration();
-    } else if (paused) {
+    } else if (sheetOpen) {
       paused = false;
     } else if (run.phase == RunPhase.build || run.phase == RunPhase.run) {
       pause();
@@ -1461,7 +1490,7 @@ class _Hud extends Component {
     }
     final vis = game.visibleDesign;
     // modal sheets float over a frosted snapshot of the scene (blurred ONCE)
-    if (s.paused || s.celebrating) {
+    if (s.sheetOpen || s.celebrating) {
       if (!_frostTried) {
         _frostTried = true;
         if (!game.lowFx) _frost.capture(s.backLayers, vis, game.pixelScale);
@@ -1471,7 +1500,7 @@ class _Hud extends Component {
       _frostTried = false;
       _frost.clear();
     }
-    if (s.paused) {
+    if (s.sheetOpen) {
       glassRect(canvas, const Rect.fromLTWH(170, 580, 740, 900), radius: 90, color: Glass.sheet, lift: 22);
       _paused.paint(canvas, Offset(540 - _paused.width / 2, 622));
       for (final b in s._pauseButtons) {
