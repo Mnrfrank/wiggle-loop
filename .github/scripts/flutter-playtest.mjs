@@ -59,18 +59,24 @@ shot('01-home');
 
 await tap(540, 1626, 1200); // PLAY (E-10 dock)
 await tap(540, 1029, 1200); // E-4 pace picker: Medium (level 1 then plays its little board, E-3/E-11)
-let started = await waitLog(/level 1 start/, 8000);
+// K-3: Android in a container on the Oracle server draws in software (~6 fps),
+// so every wait is generous; the game's own log says when each step happened
+let started = await waitLog(/level 1 start/, 30000);
 if (!started) { // a system dialog may have eaten the tap: close it, tap once more
   dismissSystemDialogs();
   await sleep(1500);
   await tap(540, 1626, 1200);
   await tap(540, 1029, 1200);
-  started = await waitLog(/level 1 start/, 8000);
+  started = await waitLog(/level 1 start/, 30000);
 }
 check('PLAY opens level 1', started);
 // I-1: chapter 1's welcome plays over level 1 the first time (snake + clock
-// wait); it closes by itself after 6.5 s, so the route taps below reach the board
-await sleep(7500);
+// wait) and closes by itself; a tap would only close it, so wait for the game
+// to say it is gone before the route taps reach the board
+if (await waitLog(/chapter 1 welcome/, 5000)) {
+  check('chapter 1 welcome plays and closes', await waitLog(/welcome closed/, 60000));
+}
+await sleep(1500);
 shot('02-level1');
 
 for (const p of plan.steps) {
@@ -80,13 +86,13 @@ for (const p of plan.steps) {
 }
 await sleep(2500);
 shot('03-level1-running');
-const esc = await waitLog(/level 1 escaped/, 90000);
+const esc = await waitLog(/level 1 escaped/, 240000);
 check('level 1 solved by real taps escapes with 3 stars', esc && /stars=3/.test(esc), esc || 'no escape');
 await sleep(2500);
 shot('04-escaped');
 
 await tap(770, 1852, 1500); // NEXT
-check('NEXT opens level 2', await waitLog(/level 2 start/, 8000));
+check('NEXT opens level 2', await waitLog(/level 2 start/, 30000));
 shot('05-level2');
 
 sh('adb shell input keyevent KEYCODE_HOME');
