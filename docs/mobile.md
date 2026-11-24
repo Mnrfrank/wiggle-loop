@@ -14,6 +14,7 @@ Most of it runs on your Oracle server:
 | test | Oracle server | analyze + all 199 tests and the level batteries |
 | playtest | Oracle server | a real-tap play-through of every screen + a 300-tap random test |
 | android | Oracle server (`ORACLE_BUILDS`) | builds the APK and publishes it as **BETA** |
+| smoke | Oracle server | installs the APK on Android 14 (in a container there) and plays level 1 by real taps: 3 stars, NEXT, save survives a restart |
 | ios | GitHub's Mac | iPhone compile check (skipped when `RUN_IOS` = `false`) |
 | promote | Oracle server | when everything that ran is green, the build becomes **STABLE** |
 
@@ -73,7 +74,7 @@ GitHub → **Settings → Secrets and variables → Actions → Variables**:
 
 | Variable | Value | Effect |
 |---|---|---|
-| `ORACLE_TESTS` | `true` | tests, play-through and stable promotion run on the Oracle server |
+| `ORACLE_TESTS` | `true` | tests, play-throughs (web + Android 14) and stable promotion run on the Oracle server |
 | `ORACLE_BUILDS` | `true` | the Android APK and Play bundle build on the Oracle server |
 | `RUN_IOS` | `false` | stand the iPhone check aside while GitHub's Macs are blocked (billing); stable notes say it didn't run. Delete it once billing works again |
-| `RUN_EMULATOR` | `true` | turn the Android emulator play-test back on (needs GitHub minutes) |
+| `RUN_EMULATOR` | `true` | only matters without the Oracle server: the Android emulator play-test on GitHub's machines (needs GitHub minutes) |

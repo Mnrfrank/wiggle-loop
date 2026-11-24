@@ -11,8 +11,10 @@ name: Flutter app (Android + iOS)
 #  J-2: test/promote (ORACLE_TESTS='true') and android/bundle (ORACLE_BUILDS='true')
 #       run on the self-hosted Oracle Cloud runner (docs/oracle-runner.md): no
 #       GitHub minutes; GitHub's machines when the variables are not set
-#  smoke    plays a real session on an Android 14 emulator (taps, escape, save
-#           across a cold restart), records it, fails on a failed check or crash.
+#  smoke    plays a real session on Android 14 (taps, escape, save across a
+#           cold restart), records it, fails on a failed check or crash.
+#           K-3: on the Oracle server (ORACLE_TESTS) on every build, Android in a
+#           container (.github/scripts/redroid.sh). On GitHub's machines it is
 #           PAUSED to save Actions minutes (the owner's call, 2026-11-16): it runs
 #           only when the repository variable RUN_EMULATOR is 'true' (Settings ->
 #           Secrets and variables -> Actions -> Variables) or when a manual run
