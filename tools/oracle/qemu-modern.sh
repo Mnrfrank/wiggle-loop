@@ -24,7 +24,7 @@ DEB=$(echo "$LIST" | grep '^qemu-user_10\.2\.' | tail -1)
 TMP=$(mktemp -d)
 curl -fsSL -o "$TMP/q.deb" "$POOL$DEB"
 dpkg-deb -x "$TMP/q.deb" "$TMP/x"
-NEW=$(ls "$TMP"/x/usr/bin/qemu-x86_64-static "$TMP"/x/usr/bin/qemu-x86_64 2>/dev/null | head -1)
+NEW=$( (ls "$TMP"/x/usr/bin/qemu-x86_64-static "$TMP"/x/usr/bin/qemu-x86_64 2>/dev/null || true) | head -1)
 "$NEW" --version >/dev/null 2>&1 || { echo "::warning::$DEB's qemu-x86_64 does not run here"; rm -rf "$TMP"; exit 0; }
 sudo install -m 755 "$NEW" "$BIN"
 sudo mkdir -p /usr/local/lib && echo "$DEB" | sudo tee "$MARK" >/dev/null
