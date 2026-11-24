@@ -47,6 +47,10 @@ class GameAudio {
     'sfx_bump': (0.8, 1), 'sfx_fail': (0.6, 1), 'sfx_escape': (0.8, 1),
     'sfx_rest': (0.6, 1), 'sfx_chapter': (0.9, 1),
     for (var i = 0; i < 10; i++) 'sfx_note$i': (0.5, 1),
+    // O-1: the trail party — a glint on each downbeat, a rising combo, the shimmer wave
+    for (var i = 0; i < 4; i++) 'sfx_sparkle$i': (0.34, 2),
+    for (var i = 2; i <= 8; i++) 'sfx_combo$i': (0.62, 1),
+    'sfx_wave': (0.5, 1),
     for (final s in Feel.sounds) s: (_mix(s), s.startsWith('sfx_rot_') || s.startsWith('sfx_key') || s == 'sfx_link' ? 2 : 1),
   };
 

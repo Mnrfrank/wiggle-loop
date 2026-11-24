@@ -29,6 +29,7 @@ import '../meta/feel.dart';
 import '../meta/skins.dart';
 import '../meta/medals.dart';
 import '../meta/pace.dart';
+import '../meta/party.dart' show PartyLevel;
 import '../meta/rival.dart';
 import '../meta/progress.dart';
 import '../ui/backdrop.dart';
@@ -618,8 +619,21 @@ class GameScene extends Screen {
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.star();
         case TileCleared(:final n):
-          game.haptic(HapticFeedback.selectionClick);
           game.audio.note(n);
+          // O-1: the trail party's sound + touch, on the beat the board drew
+          final hit = view.party.lastHit;
+          if (hit == null || view.party.level == PartyLevel.off) {
+            game.haptic(HapticFeedback.selectionClick);
+          } else {
+            game.haptic(hit.beat.downbeat ? HapticFeedback.lightImpact : HapticFeedback.selectionClick);
+            if (hit.beat.sparkle >= 0) game.audio.play('sfx_sparkle${hit.beat.sparkle}');
+            if (hit.wave) game.audio.play('sfx_wave');
+            final up = hit.comboUp;
+            if (up != null) {
+              game.audio.play('sfx_combo$up');
+              game.haptic(HapticFeedback.mediumImpact);
+            }
+          }
         case Bumped():
           if (zen) {
             // E-12: the Zen snake just waits for you — a soft tick, no jolt
