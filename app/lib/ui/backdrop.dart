@@ -67,8 +67,30 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
   final Paint _baseLip = Paint()..color = const Color(0xFF3D8F36);
 
   bool get _studio => game.boardTheme.scenery == Scenery.studio;
+  bool get _night => game.boardTheme.scenery == Scenery.night;
+
+  // ===== L-1: CLASSIC NIGHT =====
+  // the v1 web build's navy night (index.html paintBackground) with a few
+  // faint fixed stars; baked once like the other sceneries, nothing moves
+  late final Paint _nightSky = Paint()
+    ..shader = Gradient.linear(const Offset(0, 0), const Offset(0, 1920), [const Color(0xFF131A3A), const Color(0xFF0A0E1F)]);
+  static final List<(double, double, double)> _stars = () {
+    var s = 20251124;
+    double r() => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    return [for (var i = 0; i < 70; i++) (r() * 1500 - 210, r() * 2300 - 190, 1.2 + r() * 2.4)];
+  }();
+
+  void _paintNight(Canvas c) {
+    c.drawRect(game.visibleDesign, _nightSky);
+    final p = Paint();
+    for (final (x, y, rad) in _stars) {
+      p.color = Palette.white.withValues(alpha: 0.12 + rad * 0.06);
+      c.drawCircle(Offset(x, y), rad, p);
+    }
+  }
 
   void _paintStatic(Canvas c) {
+    if (_night) return _paintNight(c);
     if (_studio) {
       c.drawRect(game.visibleDesign, _wall);
       c.save();
@@ -95,7 +117,7 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
       _baked.invalidate();
     }
     _baked.draw(canvas, v, game.pixelScale, _paintStatic);
-    if (_studio) return; // no clouds indoors
+    if (_studio || _night) return; // no clouds indoors or at night
     final w = v.width + 400;
     _drawCloud(canvas, v.left + (120 + _t * 14) % w - 200, 120, 1.0);
     _drawCloud(canvas, v.left + (700 + _t * 9) % w - 200, 560, 0.75);

@@ -40,7 +40,7 @@ import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
 import '../meta/pace.dart' show Pace;
 import '../meta/sky_mode.dart';
-import '../ui/calm_sky.dart' show skyMode;
+import '../ui/calm_sky.dart' show skyMode, skyBoardNight;
 import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
 import '../ui/kit.dart';
@@ -115,6 +115,7 @@ class WiggleGame extends FlameGame {
   BoardTheme _resolveTheme() {
     final t = progress.board.resolve();
     harmony = Harmony.of(t);
+    skyBoardNight = t.scenery == Scenery.night; // L-1: a night board brings the menus a night sky
     sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
     snakeArt?.objectSet = t.objectSet; // E-8: and so does the snake's material
     final sp = sprites;

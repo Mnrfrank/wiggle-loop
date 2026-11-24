@@ -95,11 +95,12 @@ class BoardStyleScene extends MenuScreen {
   @override
   double get contentHeight => _resetY + 200;
 
-  Rect _preset(int i) => Rect.fromLTWH(50 + i * 250.0, _presetY, 230, _presetH);
-  Rect _look(int i) => Rect.fromLTWH(50 + i * 250.0, _lookY, 230, _chipH);
+  // L-1: five themes / textures in a row (Classic joined Candy, Glass, Clay, Stone)
+  Rect _preset(int i) => Rect.fromLTWH(44 + i * 200.0, _presetY, 192, _presetH);
+  Rect _look(int i) => Rect.fromLTWH(44 + i * 200.0, _lookY, 192, _chipH);
   Offset _swatch(int row, int i) => Offset(50 + 61 + i * 122.0, _rowY(row));
-  Rect _scene(int i) => Rect.fromLTWH(50 + i * 250.0, _sceneY, 230, _chipH);
-  Rect get _glowChip => Rect.fromLTWH(550, _sceneY, 480, _chipH);
+  Rect _scene(int i) => Rect.fromLTWH(44 + i * 200.0, _sceneY, 192, _chipH);
+  Rect get _glowChip => Rect.fromLTWH(644, _sceneY, 392, _chipH);
   Rect get _reset => Rect.fromLTWH(290, _resetY, 500, 120);
 
   Color _rowColour(String k) => switch (k) {
@@ -165,7 +166,7 @@ class BoardStyleScene extends MenuScreen {
     for (var i = 0; i < Scenery.values.length; i++) {
       _chip(canvas, _scene(i), Scenery.values[i].label, th.scenery == Scenery.values[i]);
     }
-    _chip(canvas, _glowChip, th.glow ? 'Neon glow: on' : 'Neon glow: off', th.glow);
+    _chip(canvas, _glowChip, th.glow ? 'Glow: on' : 'Glow: off', th.glow);
 
     // reset
     final rr = _reset;

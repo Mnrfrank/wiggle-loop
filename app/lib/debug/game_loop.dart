@@ -277,7 +277,7 @@ class GameLoop {
 
   Future<void> _looks() async {
     game.debugCommand('complete:186');
-    for (final look in ['candy', 'glass', 'clay', 'stone']) {
+    for (final look in ['candy', 'glass', 'clay', 'stone', 'classic']) { // L-1: Classic too
       game.debugCommand('theme:$look');
       game.startGame(186);
       await escapeLevel('level 187 in $look', 3);

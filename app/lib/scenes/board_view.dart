@@ -305,6 +305,35 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
   }
 
+  // ===== L-1: CLASSIC BOARD (the v1 web build's look) =====
+  /// A Classic tile as v1 drew it: a dark rounded slab with a lighter rim.
+  void _classicSlab(Canvas c, Offset o, double T, bool fixed) {
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T - 14, height: T - 14), Radius.circular(T * 0.115));
+    c.drawRRect(r, Paint()..color = fixed ? theme.tileFixed : theme.tile);
+    c.drawRRect(r, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = theme.tileEdge);
+  }
+
+  /// A Classic track as v1 drew it: a flat slate line that turns neon teal
+  /// with a bright core and a soft two-pass halo (no blur) once joined.
+  void _classicPipe(Canvas canvas, TileType type, Offset o, double T, bool lit, double solvedPulse, double angle) {
+    final h = T / 2, w = T * 0.19, th = theme;
+    canvas.save();
+    canvas.translate(o.dx, o.dy);
+    canvas.rotate(angle);
+    if (lit && th.glow && !game.lowFx) {
+      final boost = 1 + solvedPulse * 0.6;
+      _shape(canvas, type, h, _stroke(w * 2.6, th.lit.withValues(alpha: 0.12 * boost)));
+      _shape(canvas, type, h, _stroke(w * 1.7, th.lit.withValues(alpha: 0.22 * boost)));
+    }
+    _shape(canvas, type, h, _stroke(w, lit ? th.lit : th.off));
+    // joined: a bright core (shape, not hue alone, says "joined")
+    if (lit) _shape(canvas, type, h, _stroke(w * 0.36, Color.lerp(th.lit, Palette.white, 0.55)!));
+    canvas.restore();
+  }
+
   /// A frosted glass tile: translucent body, hairline edge, bright top rim.
   void _glassSlab(Canvas c, Offset o, double T, bool fixed) {
     final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T * 0.88, height: T * 0.86), Radius.circular(T * 0.2));
@@ -337,6 +366,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
           case TubeLook.soft:
           case TubeLook.stone:
             sp.draw(c, 'slab_soft', o, T, tint: isRock || t.fixed ? th.tileFixed : th.tile);
+          case TubeLook.classic:
+            _classicSlab(c, o, T, isRock || t.fixed);
         }
         if (t.fixed && t.type.rotatable) _rivets(c, Rect.fromCenter(center: o, width: T * 0.86, height: T * 0.86), T);
         if (t.def.rest) sp.draw(c, 'restpad', o, T, scale: 0.95);
@@ -1142,6 +1173,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final sinceShake = nowMs - t.shakeAt;
     final shake = sinceShake < kShakeMs ? math.sin(sinceShake / 18) * T * 0.04 * (1 - sinceShake / kShakeMs) : 0.0;
     final w = T * 0.27;
+    if (theme.look == TubeLook.classic) {
+      return _classicPipe(canvas, t.type, Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T), T, lit, solvedPulse, angle);
+    }
     final sp = game.sprites;
     if (sp != null) {
       final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
@@ -1243,6 +1277,8 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
           ..color = Palette.white);
       } else if (th.look == TubeLook.candy || th.look == TubeLook.glass) {
         canvas.drawCircle(p, T * 0.05 * pop, Paint()..color = Palette.white.withValues(alpha: 0.9));
+      } else if (th.look == TubeLook.classic) {
+        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = th.off);
       }
       if (age < 1) {
         canvas.drawCircle(p, T * (0.1 + age * 0.25), Paint()
