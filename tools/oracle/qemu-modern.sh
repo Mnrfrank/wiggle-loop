@@ -3,24 +3,31 @@
 # Google ships the NDK's clang, cmake, aapt2 and gen_snapshot for x86-64 Linux
 # only; on the ARM Oracle server they run through qemu-user. Ubuntu 20.04's
 # qemu (4.2) crashes running the NDK's clang ("qemu: uncaught target signal 11"),
-# so this installs the static qemu-x86_64 from Ubuntu 24.04 (8.2, a single
-# self-contained binary that runs on 20.04 too) and points the kernel's x86-64
-# handler at it. Google's tools are unchanged; only the translator is newer.
+# and 8.2 / 9.2 crash inside Flutter's gen_snapshot. So this installs the
+# static qemu-x86_64 from Ubuntu's qemu-user 10.2 (a single self-contained
+# binary that runs on 20.04 too; 10.1, 10.2 and 11 all compiled the app in the
+# K-3 probe) and points the kernel's x86-64 handler at it. Google's tools are unchanged; only the translator is newer.
 # Safe to run again: does nothing once the modern one is in place.
 set -euo pipefail
 [ "$(uname -m)" = aarch64 ] || exit 0
 BIN=/usr/local/bin/qemu-x86_64-modern
 HANDLER=/proc/sys/fs/binfmt_misc/qemu-x86_64
-if [ -x "$BIN" ] && grep -q "interpreter $BIN" "$HANDLER" 2>/dev/null; then
+MARK=/usr/local/lib/qemu-x86_64-modern.deb
+if [ -x "$BIN" ] && grep -q '^qemu-user_1[01]\.' "$MARK" 2>/dev/null && grep -q "interpreter $BIN" "$HANDLER" 2>/dev/null; then
   echo "modern qemu in place: $("$BIN" --version | head -1)"; exit 0
 fi
 POOL=http://ports.ubuntu.com/pool/universe/q/qemu/
-DEB=$(curl -fsSL "$POOL" | grep -o 'qemu-user-static_8\.2\.[^"<>]*_arm64\.deb' | sort -uV | tail -1)
-[ -n "$DEB" ] || { echo "::warning::no qemu-user-static 8.2 found on $POOL"; exit 0; }
+LIST=$(curl -fsSL "$POOL" | grep -o 'qemu-user_1[01]\.[0-9.]*+[^"<>]*_arm64\.deb' | sort -uV)
+DEB=$(echo "$LIST" | grep '^qemu-user_10\.2\.' | tail -1)
+[ -n "$DEB" ] || DEB=$(echo "$LIST" | tail -1)   # 10.2 gone from the pool: the newest
+[ -n "$DEB" ] || { echo "::warning::no qemu-user 10/11 found on $POOL"; exit 0; }
 TMP=$(mktemp -d)
 curl -fsSL -o "$TMP/q.deb" "$POOL$DEB"
 dpkg-deb -x "$TMP/q.deb" "$TMP/x"
-sudo install -m 755 "$TMP/x/usr/bin/qemu-x86_64-static" "$BIN"
+NEW=$(ls "$TMP"/x/usr/bin/qemu-x86_64-static "$TMP"/x/usr/bin/qemu-x86_64 2>/dev/null | head -1)
+"$NEW" --version >/dev/null 2>&1 || { echo "::warning::$DEB's qemu-x86_64 does not run here"; rm -rf "$TMP"; exit 0; }
+sudo install -m 755 "$NEW" "$BIN"
+sudo mkdir -p /usr/local/lib && echo "$DEB" | sudo tee "$MARK" >/dev/null
 rm -rf "$TMP"
 mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
 # switch Ubuntu's old handler off (also for later boots), then register ours

@@ -45,26 +45,8 @@ jobs:
           bash ../tools/oracle/ensure-flutter.sh 3.47.9
           export PATH=/opt/flutter/bin:$PATH
           flutter pub get >/dev/null
-          flutter build apk --release --target-platform android-arm64 --build-number=1999 --dart-define=BUILD_NUMBER=1999 2>&1 | tail -15
+          flutter build apk --release --build-number=1999 --dart-define=BUILD_NUMBER=1999 2>&1 | tail -15; echo "build: ${SECONDS}s"
           test -f build/app/outputs/flutter-apk/app-release.apk
-      - name: Which qemu runs gen_snapshot
-        working-directory: app
-        run: |
-          DILL=$(ls -t .dart_tool/flutter_build/*/app.dill | head -1); echo "dill: $DILL"
-          GS=/opt/flutter/bin/cache/artifacts/engine/android-arm64-release/linux-arm64/gen_snapshot
-          POOL=http://ports.ubuntu.com/pool/universe/q/qemu/
-          curl -fsSL "$POOL" | grep -o 'qemu-user\(-static\)\?_[0-9][^"<>]*_arm64\.deb' | sort -uV | tee /tmp/debs
-          for pat in 'qemu-user-static_9\.2' 'qemu-user_10\.1' 'qemu-user_10\.2' 'qemu-user_11\.'; do
-            deb=$(grep "^$pat" /tmp/debs | sort -V | tail -1); [ -n "$deb" ] || continue
-            D=/tmp/q/$deb; mkdir -p $D; [ -f $D/q.deb ] || curl -fsSL -o $D/q.deb "$POOL$deb"; dpkg-deb -x $D/q.deb $D/x 2>/dev/null
-            Q=$(ls $D/x/usr/bin/qemu-x86_64-static $D/x/usr/bin/qemu-x86_64 2>/dev/null | head -1)
-            [ -n "$Q" ] || { echo "$deb: no qemu-x86_64"; continue; }
-            "$Q" --version >/dev/null 2>&1 || { echo "$deb: does not run here ($(ldd "$Q" 2>&1 | grep -c 'not found') libs missing)"; continue; }
-            rm -f /tmp/app.so
-            if timeout 600 "$Q" "$GS" --deterministic --snapshot_kind=app-aot-elf --elf=/tmp/app.so --strip "$DILL" >/tmp/gs.log 2>&1 && [ -s /tmp/app.so ]; then
-              echo "WORKS: $deb ($(du -h /tmp/app.so | cut -f1)) at $Q"
-            else echo "FAILS: $deb: $(tail -2 /tmp/gs.log | tr '\n' ' ')"; fi
-          done
       - name: Smoke session
         if: steps.build.outcome == 'success'
         run: |
