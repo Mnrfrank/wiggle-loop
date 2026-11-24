@@ -76,6 +76,9 @@ jobs:
 
   android:
     needs: test
+    # K-4: a pull request only runs the tests: the local gate already built and
+    # played it before the merge, and the one Oracle runner stays free for main
+    if: github.event_name != 'pull_request'
     # J-2: on the Oracle server when ORACLE_BUILDS is 'true' (it must be able to
     # build Android: see docs/oracle-runner.md, step 7)
     runs-on: ${{ vars.ORACLE_BUILDS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
@@ -367,7 +370,7 @@ jobs:
   # tests run on GitHub's machines (ORACLE_TESTS unset).
   playtest:
     needs: test
-    if: vars.ORACLE_TESTS == 'true'
+    if: vars.ORACLE_TESTS == 'true' && github.event_name != 'pull_request'
     runs-on: [self-hosted, oracle]
     timeout-minutes: 40
     steps:
@@ -461,7 +464,7 @@ jobs:
           - wiggle-loop-stable.apk: this build.
           - wiggle-loop-stable-previous.apk: the stable build before it, in case this one misbehaves on a real phone.
 
-          The code of any stable build is the git tag stable-<build number>; the tag 'stable' always points at this one."
+          The code of this build is the git tag stable-$N (every stable build has its own stable-N tag); the tag 'stable' always points at this one."
           if gh release view stable >/dev/null 2>&1; then
             gh release edit stable --title "Wiggle Loop 2 — STABLE (build #$N)" --notes "$NOTES" --latest
             gh release upload stable $FILES --clobber
