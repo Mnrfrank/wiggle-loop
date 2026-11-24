@@ -1,0 +1,35 @@
+name: Oracle emulator probe
+# K-3: checks what the Oracle runner can do for an Android emulator
+# (KVM, an ARM emulator build, system images). Runs only on the self-hosted
+# runner, so it uses no GitHub minutes.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/oracle-probe.yml']
+jobs:
+  probe:
+    runs-on: [self-hosted, oracle]
+    timeout-minutes: 20
+    steps:
+      - name: Machine
+        run: |
+          uname -a; nproc; free -g; df -h $HOME | tail -1
+          ls -l /dev/kvm || echo "NO /dev/kvm"
+          grep -c -E 'vmx|svm' /proc/cpuinfo || true
+          cat /proc/cpuinfo | grep -m3 -i -E 'Features|CPU implementer|CPU part' || true
+          dmesg 2>/dev/null | grep -i kvm | head || sudo -n dmesg | grep -i kvm | head || true
+          lsmod | grep -i -E 'kvm|binder' || true
+          ls /lib/modules/$(uname -r)/kernel/drivers/android 2>/dev/null || echo "no android drivers dir"
+          command -v docker || echo "no docker"
+          sudo -n true && echo "passwordless sudo OK" || echo "NO passwordless sudo"
+      - name: SDK emulator packages
+        run: |
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          sdkmanager --list --channel=3 2>/dev/null | grep -i -E '^ *emulator|system-images;android-3[0-5];(google_apis|default);arm64' | sort -u | head -40
+          ls $ANDROID_HOME
+      - name: Emulator download index
+        run: |
+          curl -fsSL https://dl.google.com/android/repository/repository2-3.xml -o /tmp/repo.xml
+          grep -o 'emulator-linux_aarch64-[0-9]*\.zip' /tmp/repo.xml | sort -u | tail -5 || true
+          grep -o 'emulator-linux_x64-[0-9]*\.zip' /tmp/repo.xml | sort -u | tail -3 || true
