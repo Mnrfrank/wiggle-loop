@@ -38,15 +38,36 @@ jobs:
           done
           adb devices; adb shell getprop ro.product.cpu.abi; adb shell wm size
       - name: Build the APK here (K-2 gen_snapshot via qemu)
+        id: build
+        continue-on-error: true
         working-directory: app
         run: |
           bash ../tools/oracle/ensure-flutter.sh 3.47.9
           export PATH=/opt/flutter/bin:$PATH
           flutter pub get >/dev/null
-          time flutter build apk --release --build-number=1999 --dart-define=BUILD_NUMBER=1999
-          mkdir -p ../dist && cp build/app/outputs/flutter-apk/app-release.apk ../dist/wiggle-loop-flutter.apk
-      - name: Smoke session
+          flutter build apk --release --target-platform android-arm64 --build-number=1999 --dart-define=BUILD_NUMBER=1999 2>&1 | tail -15
+          test -f build/app/outputs/flutter-apk/app-release.apk
+      - name: Which qemu runs gen_snapshot
+        working-directory: app
         run: |
+          DILL=$(ls -t .dart_tool/flutter_build/*/app.dill | head -1); echo "dill: $DILL"
+          GS=/opt/flutter/bin/cache/artifacts/engine/android-arm64-release/linux-arm64/gen_snapshot
+          POOL=http://ports.ubuntu.com/pool/universe/q/qemu/
+          curl -fsSL "$POOL" | grep -o 'qemu-user\(-static\)\?_[0-9][^"<>]*_arm64\.deb' | sort -uV | tee /tmp/debs
+          for deb in $(grep -E '_(8\.2|9\.|10\.)' /tmp/debs | sort -V | awk -F_ '{print $2}' | uniq | while read v; do grep "_${v}_" /tmp/debs | sort | tail -1; done); do
+            D=/tmp/q/$deb; mkdir -p $D; [ -f $D/q.deb ] || curl -fsSL -o $D/q.deb "$POOL$deb"; dpkg-deb -x $D/q.deb $D/x 2>/dev/null
+            Q=$(ls $D/x/usr/bin/qemu-x86_64-static $D/x/usr/bin/qemu-x86_64 2>/dev/null | head -1)
+            [ -n "$Q" ] || { echo "$deb: no qemu-x86_64"; continue; }
+            file -L "$Q" | grep -q static || { echo "$deb: not static"; continue; }
+            rm -f /tmp/app.so
+            if timeout 600 "$Q" "$GS" --deterministic --snapshot_kind=app-aot-elf --elf=/tmp/app.so --strip "$DILL" >/tmp/gs.log 2>&1 && [ -s /tmp/app.so ]; then
+              echo "WORKS: $deb ($(du -h /tmp/app.so | cut -f1))"
+            else echo "FAILS: $deb: $(tail -2 /tmp/gs.log | tr '\n' ' ')"; fi
+          done
+      - name: Smoke session
+        if: steps.build.outcome == 'success'
+        run: |
+          mkdir -p dist && cp app/build/app/outputs/flutter-apk/app-release.apk dist/wiggle-loop-flutter.apk
           bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
           echo "---- wiggle log"; grep -h "\[wiggle\]" smoke/logcat*.txt | sed 's/.*\[wiggle\]//' | head -60
           echo "---- errors"; head -30 smoke/crashes.txt 2>/dev/null || true
