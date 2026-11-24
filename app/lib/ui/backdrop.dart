@@ -139,3 +139,49 @@ class Backdrop extends PositionComponent with HasGameReference<WiggleGame> {
     _drawCloud(canvas, v.left + (380 + _t * 6) % w - 200, 1250, 0.6);
   }
 }
+
+// ===== N-1: A WINDOW ONTO A SCENERY =====
+/// The Board look editor shows its live board in front of a small window of
+/// the chosen background (the menus keep their calm sky), so Sky / Studio /
+/// Night / Salon change something you can see. Plain gradients: no bake.
+void paintSceneryWindow(Canvas c, Rect r, Scenery s) {
+  final rr = RRect.fromRectAndRadius(r, const Radius.circular(44));
+  c.drawRRect(rr.shift(const Offset(0, 8)), Paint()..color = const Color(0x2E000000));
+  c.save();
+  c.clipRRect(rr);
+  switch (s) {
+    case Scenery.sky:
+      c.drawRect(r, Paint()..shader = Gradient.linear(r.topCenter, r.bottomCenter, [Palette.skyTop, Palette.skyBottom]));
+      final hill = Path()..moveTo(r.left, r.bottom);
+      for (var x = r.left; x <= r.right + 20; x += 20) {
+        hill.lineTo(x, r.bottom - 110 - 26 * math.sin((x - r.left) * 0.012 + 0.6));
+      }
+      hill
+        ..lineTo(r.right, r.bottom)
+        ..close();
+      c.drawPath(hill, Paint()..color = Palette.hillFront);
+    case Scenery.studio:
+      c.drawRect(r, Paint()..shader = Gradient.linear(r.topCenter, r.bottomCenter, [const Color(0xFFF1F1F3), const Color(0xFFDDDFE4)]));
+      c.drawRect(Rect.fromLTRB(r.left, r.bottom - 90, r.right, r.bottom), Paint()..color = const Color(0xFF55B04A));
+    case Scenery.night:
+      c.drawRect(r, Paint()..shader = Gradient.linear(r.topCenter, r.bottomCenter, [const Color(0xFF131A3A), const Color(0xFF0A0E1F)]));
+      var seed = 1124;
+      final star = Paint();
+      for (var i = 0; i < 26; i++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        final x = r.left + (seed % 1000) / 1000 * r.width;
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        final y = r.top + (seed % 1000) / 1000 * r.height;
+        star.color = Palette.white.withValues(alpha: 0.18 + (i % 3) * 0.1);
+        c.drawCircle(Offset(x, y), 1.6 + (i % 3), star);
+      }
+    case Scenery.salon:
+      c.drawRect(r, Paint()..shader = Gradient.radial(r.center, r.longestSide * 0.75,
+          [const Color(0xFF6B4E39), const Color(0xFF3A281D), const Color(0xFF1C130E)], [0, 0.55, 1]));
+  }
+  c.restore();
+  c.drawRRect(rr.deflate(2), Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 4
+    ..color = Palette.white.withValues(alpha: 0.55));
+}

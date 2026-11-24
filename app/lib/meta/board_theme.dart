@@ -91,6 +91,16 @@ class BoardTheme {
   /// colour is their material); every other look tints white bakes.
   bool get photoreal => look == TubeLook.real;
 
+  /// N-1: whether the board itself wears colour row [row] ('tray', 'tile',
+  /// 'off', 'lit'). Candy's sprite tiles and tracks and Real's marble, walnut
+  /// and brass keep their own colours; there a row only tints the menus, and
+  /// the editor says so instead of looking broken.
+  bool paints(String row) => switch (look) {
+        TubeLook.real => false,
+        TubeLook.candy => row == 'tray',
+        _ => true,
+      };
+
   BoardTheme copyWith({Color? tray, Color? tile, Color? tileFixed, Color? off, Color? lit, TubeLook? look, Scenery? scenery, bool? glow}) =>
       BoardTheme(
         id: id,

@@ -62,6 +62,10 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
     }
   }
 
+  // N-1: bars / cutouts can change the safe area without resizing the widget
+  @override
+  void didChangeMetrics() => game.refit();
+
   // Android back button / gesture: the current screen decides
   @override
   Future<bool> didPopRoute() async => game.handleBack();

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 
+import 'monetization_config.dart' show PrivacyResult;
+
 /// Web / tests: no ad network. Debug builds grant rewards at once so every
 /// flow stays playable; release web builds report "no video available".
 class Ads {
@@ -19,7 +21,8 @@ class Ads {
   }
 
   /// E-9: the network's privacy options (none here).
-  Future<bool> showPrivacyOptions() async => false;
+  Future<PrivacyResult> showPrivacyOptions() async => PrivacyResult.notNeeded;
+  void retry() {}
   bool get privacyOptionsRequired => false;
   void stopInterstitials() {}
 }
@@ -27,7 +30,8 @@ class Ads {
 class Iap {
   bool get available => false;
   final Map<String, String> prices = {};
-  Future<void> init(void Function(String sku) onGrant) async {}
+  Future<void> init(void Function(String sku) onGrant, {Set<String>? granted}) async {}
+  Future<bool> refresh() async => false;
   void purchase(String sku, void Function() onGrant, {void Function(String msg)? onError}) {
     debugPrint('[IAP] purchase $sku (stub)');
     onError?.call('The store is available in the Android / iOS app');

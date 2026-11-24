@@ -71,7 +71,9 @@ class SpriteAtlas {
       c.drawImageRect(fromExtra ? extra!.image : image, src, dst, paint);
       out[keep[i]] = dst;
     }
-    final img = rec.endRecording().toImageSync((cols * step).ceil(), (rows * step).ceil());
+    final pic = rec.endRecording();
+    final img = pic.toImageSync((cols * step).ceil(), (rows * step).ceil());
+    pic.dispose(); // N-1: the recording isn't needed once it is an image
     image.dispose(); // the full sheet goes
     extra?.image.dispose();
     return SpriteAtlas(img, out)

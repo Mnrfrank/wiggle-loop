@@ -23,7 +23,7 @@ accounts, keys and decisions. Work through them in order.
      --obfuscate --split-debug-info=build/debug-info
    ```
    - **What the store build changes:** it drops the Firebase Test Lab game-loop hooks from the manifest and the code. Its Dart code is obfuscated. Keep `build/debug-info`: CI saves it as the `wiggle-loop-play-symbols-N` artifact, and you need it to read crash stack traces (`flutter symbolize`).
-   - **Help links:** add the repository variables `PRIVACY_POLICY_URL` and `SUPPORT_EMAIL` too. Settings → Help then shows "Privacy policy" and "Contact support" rows; Google Play wants both in apps with ads and purchases.
+   - **Help links:** add the repository variables `PRIVACY_POLICY_URL` and `SUPPORT_EMAIL` too. Settings → Help then shows "Privacy policy" and "Contact support" rows; Google Play wants both in apps with ads and purchases. Since N-1 the store bundle job refuses to build without them.
 5. **Never ship to the store with test ids, and never tap your own real ads.**
 
 ## 2. Google Play

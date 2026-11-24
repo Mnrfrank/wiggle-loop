@@ -33,7 +33,9 @@ class MainActivity : FlutterActivity() {
                 "finish" -> {
                     val report = call.argument<String>("results") ?: "{}"
                     try {
-                        intent?.data?.let { uri ->
+                        // N-1: only a real TEST_LOOP launch gets a report, and never into
+                        // this app's own files (a file:// link there would overwrite them)
+                        intent?.takeIf { it.action == TEST_LOOP }?.data?.takeIf { safeReportUri(it) }?.let { uri ->
                             contentResolver.openAssetFileDescriptor(uri, "w")?.use { fd ->
                                 fd.createOutputStream().use { it.write(report.toByteArray()) }
                             }
@@ -49,6 +51,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun safeReportUri(uri: android.net.Uri): Boolean = when (uri.scheme) {
+        "content" -> uri.authority?.startsWith(packageName) == false // another app's provider, never ours
+        "file" -> {
+            val path = uri.path?.let { java.io.File(it).canonicalPath } ?: ""
+            val own = listOfNotNull(applicationInfo.dataDir, filesDir?.parent, getExternalFilesDir(null)?.parentFile?.canonicalPath)
+                .map { java.io.File(it).canonicalPath }
+            path.isNotEmpty() && own.none { path == it || path.startsWith("$it/") }
+        }
+        else -> false
+    }
+
     // ===== E-6: HIGH REFRESH RATE =====
     // Many 90/120 Hz phones hold apps at 60 Hz unless they ask. The game asks for
     // the fastest mode at the current resolution (its logic already steps at
@@ -59,9 +72,11 @@ class MainActivity : FlutterActivity() {
         val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
         d ?: return
         val now = d.mode
-        val best = if (on) d.supportedModes
-            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-            .maxByOrNull { it.refreshRate } else null
+        val same = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        // N-1: "off" asks for 60 Hz outright (the system default can stay at
+        // 120 Hz on LTPO phones): the fastest mode at or under 60 Hz
+        val best = if (on) same.maxByOrNull { it.refreshRate }
+            else same.filter { it.refreshRate <= 60.5f }.maxByOrNull { it.refreshRate } ?: same.minByOrNull { it.refreshRate }
         val attrs = window.attributes
         attrs.preferredDisplayModeId = best?.modeId ?: 0
         window.attributes = attrs

@@ -11,12 +11,15 @@
 import 'dart:ui';
 
 import '../board/level_def.dart';
-import '../levels/chapters.dart' show kCampaignLevels;
+import '../levels/chapters.dart' show kCampaignLevels, kLevelsPerChapter;
 import 'medals.dart';
 
 const String kRivalName = 'Beetle';
 
-bool isBossLevel(LevelDef l) => (l.meta?.picture ?? false) && l.index >= 0 && l.index < kCampaignLevels; // H-1: endless finales too
+// H-1: endless finales too. N-1: a chapter's last level is its boss even when
+// an endless chapter found no picture route (its plain fallback finale)
+bool isBossLevel(LevelDef l) =>
+    l.index >= 0 && l.index < kCampaignLevels && ((l.meta?.picture ?? false) || l.index % kLevelsPerChapter == kLevelsPerChapter - 1);
 
 Medal rivalPace(int chapter) => chapter <= 5
     ? Medal.bronze

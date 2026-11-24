@@ -95,6 +95,11 @@ class GameAudio {
     iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
   );
 
+  static final AudioContext _musicContext = AudioContext(
+    android: const AudioContextAndroid(),
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
+  );
+
   /// E-9: the app is in front; music never starts while it's in the background.
   bool foreground = true;
 
@@ -104,6 +109,10 @@ class GameAudio {
       FlameAudio.audioCache.prefix = 'assets/audio/';
       await FlameAudio.audioCache.loadAll([for (final s in _sfx.keys) '$s.wav']);
       FlameAudio.bgm.initialize();
+      // N-1: the music player gets the 'ambient' iOS session too (it only went
+      // to the effects, so the music stopped the player's own songs and
+      // ignored the silent switch); Android keeps its default
+      if (!kIsWeb) await FlameAudio.bgm.audioPlayer.setAudioContext(_musicContext);
       Future<AudioPlayer> make(String name, double vol) async {
         final p = AudioPlayer()..audioCache = FlameAudio.audioCache;
         await p.setPlayerMode(PlayerMode.lowLatency);
@@ -148,8 +157,29 @@ class GameAudio {
   void rest() => _play('sfx_rest');
   void chapter() => _play('sfx_chapter');
 
+  bool _applying = false, _applyAgain = false;
+
   /// Starts/stops/switches the ambient loop to match the settings.
+  /// N-1: one change at a time — a track tap and Music off in quick
+  /// succession used to race (the stop landed first, then the play started
+  /// the loop with music off); a call during another runs again after it.
   Future<void> applyMusic() async {
+    if (_applying) {
+      _applyAgain = true;
+      return;
+    }
+    _applying = true;
+    try {
+      do {
+        _applyAgain = false;
+        await _applyMusic();
+      } while (_applyAgain);
+    } finally {
+      _applying = false;
+    }
+  }
+
+  Future<void> _applyMusic() async {
     if (!_ready) return;
     try {
       // C-3: effects follow the player's level (every preloaded player, once per change)

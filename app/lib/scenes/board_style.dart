@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../board/board_state.dart';
 import '../board/snake.dart';
 import '../meta/board_theme.dart';
+import '../ui/backdrop.dart' show paintSceneryWindow;
 import '../ui/candy.dart';
 import '../ui/glass.dart';
 import '../ui/kit.dart';
@@ -46,6 +47,8 @@ class BoardStyleScene extends MenuScreen {
       ..position = Vector2(540 - kBoardPx * _pvScale / 2, _pvY)
       ..priority = 2;
     add(_view);
+    // N-1: the chosen background, behind the live board
+    add(PaintLayer((c) => paintSceneryWindow(c, const Rect.fromLTRB(232, 272, 848, 812), _theme.scenery))..priority = 1);
     _restart();
   }
 
@@ -151,14 +154,23 @@ class BoardStyleScene extends MenuScreen {
       _chip(canvas, _look(i), l.label, th.look == l);
     }
 
-    // colour rows
+    // colour rows (N-1: a row this look's pieces don't wear is shown faded,
+    // with a note — it still tints the menus)
     for (var row = 0; row < _rows.length; row++) {
       label(_labels[2 + row], _rowLabelY(row));
+      final worn = th.paints(_rows[row]);
+      if (!worn) {
+        final n = cachedText(th.photoreal ? 'real materials: menus only' : '${th.look.label} keeps its own: menus only',
+            Fonts.body(28, color: onSkyInk.withValues(alpha: 0.75), weight: 800));
+        n.paint(canvas, Offset(1030 - n.width, _rowLabelY(row) + 12));
+        canvas.saveLayer(Rect.fromLTWH(0, _rowY(row) - 70, 1080, 140), Paint()..color = const Color(0x73000000));
+      }
       final cur = _rowColour(_rows[row]);
       final sw = kThemeSwatches[_rows[row]]!;
       for (var i = 0; i < sw.length; i++) {
         _swatchDot(canvas, _swatch(row, i), sw[i], sw[i].toARGB32() == cur.toARGB32());
       }
+      if (!worn) canvas.restore();
     }
 
     // scenery + glow
@@ -253,39 +265,58 @@ class BoardStyleScene extends MenuScreen {
     }
   }
 
-  @override
-  void tapContent(Offset p) {
-    for (var i = 0; i < kBoardThemes.length; i++) {
-      if (_preset(i).inflate(8).contains(p)) {
-        _style.pick(kBoardThemes[i].id);
-        return _changed();
+  // N-1: targets are grown for fingers, so neighbours (8 px apart) overlap a
+  // little: the one whose real edge is NEAREST wins (a tap on the left edge of
+  // "Glow" used to pick Salon, and each chip's left edge its left neighbour)
+  /// The target (of [n]) under [p] once each is grown by [grow] for fingers;
+  /// where grown targets overlap, the one whose REAL edge is nearest wins.
+  static int? _nearest(int n, Rect Function(int i) rect, Offset p, double grow) {
+    int? best;
+    var bd = double.infinity;
+    for (var i = 0; i < n; i++) {
+      final r = rect(i);
+      if (!r.inflate(grow).contains(p)) continue;
+      final dx = p.dx < r.left ? r.left - p.dx : (p.dx > r.right ? p.dx - r.right : 0.0);
+      final dy = p.dy < r.top ? r.top - p.dy : (p.dy > r.bottom ? p.dy - r.bottom : 0.0);
+      final d = dx * dx + dy * dy;
+      if (d < bd) {
+        bd = d;
+        best = i;
       }
     }
-    for (var i = 0; i < TubeLook.values.length; i++) {
-      if (_look(i).inflate(18).contains(p)) {
-        _style.look = TubeLook.values[i];
-        _style.glow = null; // the texture brings its natural glow
-        return _changed();
-      }
+    return best;
+  }
+
+  @override
+  void tapContent(Offset p) {
+    final preset = _nearest(kBoardThemes.length, _preset, p, 8);
+    if (preset != null) {
+      _style.pick(kBoardThemes[preset].id);
+      return _changed();
+    }
+    final look = _nearest(TubeLook.values.length, _look, p, 18);
+    if (look != null) {
+      _style.look = TubeLook.values[look];
+      _style.glow = null; // the texture brings its natural glow
+      return _changed();
     }
     for (var row = 0; row < _rows.length; row++) {
       final sw = kThemeSwatches[_rows[row]]!;
-      for (var i = 0; i < sw.length; i++) {
-        // G-5: the whole cell is the target (~40 x 47 dp on a small phone), not just the dot
-        if (Rect.fromCenter(center: _swatch(row, i), width: 122, height: 140).contains(p)) {
-          _setRow(_rows[row], sw[i]);
-          return _changed();
-        }
-      }
-    }
-    for (var i = 0; i < Scenery.values.length; i++) {
-      if (_scene(i).inflate(18).contains(p)) {
-        _style.scenery = Scenery.values[i];
+      // G-5: the whole cell is the target (~40 x 47 dp on a small phone), not just the dot
+      final i = _nearest(sw.length, (i) => Rect.fromCenter(center: _swatch(row, i), width: 122, height: 140), p, 0);
+      if (i != null) {
+        _setRow(_rows[row], sw[i]);
         return _changed();
       }
     }
-    if (_glowChip.inflate(18).contains(p)) {
-      _style.glow = !_theme.glow;
+    // the scenery chips and the glow chip share one row: nearest of all five
+    final scene = _nearest(Scenery.values.length + 1, (i) => i < Scenery.values.length ? _scene(i) : _glowChip, p, 18);
+    if (scene != null) {
+      if (scene < Scenery.values.length) {
+        _style.scenery = Scenery.values[scene];
+      } else {
+        _style.glow = !_theme.glow;
+      }
       return _changed();
     }
     if (_reset.inflate(18).contains(p)) {

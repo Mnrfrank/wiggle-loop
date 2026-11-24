@@ -115,7 +115,8 @@ class WiggleGame extends FlameGame {
   BoardTheme _resolveTheme() {
     final t = progress.board.resolve();
     harmony = Harmony.of(t);
-    skyBoardNight = t.scenery == Scenery.night; // L-1: a night board brings the menus a night sky
+    // L-1: a night board brings the menus a night sky; N-1: so does the dark Salon
+    skyBoardNight = t.scenery == Scenery.night || t.scenery == Scenery.salon;
     sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
     snakeArt?.objectSet = t.objectSet; // E-8: and so does the snake's material
     final sp = sprites;
@@ -133,12 +134,26 @@ class WiggleGame extends FlameGame {
     final gen = ++_trimGen;
     final hd = sprites?.hd ?? false;
     SpriteAtlas.load(hd: hd, look: _spriteLook(t)).then((a) {
-      if (a == null || gen != _trimGen) return; // a newer look won
+      if (a == null) return;
+      if (gen != _trimGen) return a.image.dispose(); // a newer look won: this sheet is never used (N-1)
       a.objectSet = t.objectSet;
+      _retire(sprites);
       sprites = a;
       themeVersion++; // baked layers re-bake with the new sheet
       gameLog('E-13: sprites for ${t.objectSet ?? 'candy'} (${a.frames.length} frames)');
     }).catchError((Object e) => gameLog('E-13: sprite sheet for the new look failed: $e'));
+  }
+
+  /// N-1: a replaced sheet's texture is freed at once instead of waiting for
+  /// the garbage collector (which doesn't see GPU memory: switching looks in
+  /// the editor could pile up tens of MB). Two seconds later, so a frame
+  /// already recorded with it has long been drawn; everything else asks
+  /// `game.sprites` afresh each frame.
+  void _retire(SpriteAtlas? old) {
+    if (old == null) return;
+    Future.delayed(const Duration(seconds: 2), () {
+      if (!identical(old, sprites) && !identical(old, snakeArt)) old.image.dispose();
+    });
   }
 
   /// Bumped whenever the look changes: baked board and backdrop layers re-bake.
@@ -186,7 +201,7 @@ class WiggleGame extends FlameGame {
     // on a slow phone and must never hold back the first screen
     audio.init().then((_) => audio.applyMusic());
     ads.init(adsRemoved: progress.adsRemoved); // async: consent, then ads preload in the background
-    iap.init(_grantSku);
+    iap.init(_grantSku, granted: progress.grantedPurchases); // N-1: granted ids live in the save
     applySettings();
     snakeArt?.objectSet = sprites?.objectSet; // E-8: the snake wears the board's material
     showHome();
@@ -269,6 +284,15 @@ class WiggleGame extends FlameGame {
   /// settings, solve, solve3, zenplay:N, daily, event:N, focus, zoom:N,
   /// boardstyle, theme:ID, plan:N, day:N.
   void debugCommand(String cmd) {
+    // N-1: a malformed command ('complete' with no number...) is logged, never thrown
+    try {
+      _debugCommand(cmd);
+    } catch (e) {
+      gameLog('debug command "$cmd" ignored: $e');
+    }
+  }
+
+  void _debugCommand(String cmd) {
     // play-test driver commands (web build only): complete:N, home, gallery,
     // zen, skins, settings, solve, zenplay:N, daily, day:N
     final parts = cmd.split(':');
@@ -461,11 +485,18 @@ class WiggleGame extends FlameGame {
     return FreshAsk.of(ref, i, progress.freshDraw, picture: table.chapterPainting(i ~/ kLevelsPerChapter));
   }
 
-  Future<void> _makeFresh(int i) async {
-    await _refPrepared(i);
+  // N-1: one job per layout: PLAY while the same layout is being made ahead
+  // waits for that job (it used to start a second isolate and draw twice)
+  final Map<int, Future<void>> _freshJobs = {};
+
+  Future<void> _makeFresh(int i) {
     final key = _freshKey(i);
-    if (_freshReady.containsKey(key)) return;
-    _freshReady[key] = await prepareFreshInBackground(_askFor(i));
+    return _freshJobs[key] ??= () async {
+      await _refPrepared(i);
+      if (_freshReady.containsKey(key)) return;
+      _freshReady[key] = await prepareFreshInBackground(_askFor(i));
+    }()
+        .whenComplete(() => _freshJobs.remove(key));
   }
 
   /// Makes slot [i]'s next fresh layout ahead (background isolate).
@@ -550,7 +581,19 @@ class WiggleGame extends FlameGame {
     }
   }
 
-  void showHome({int? focus, bool daily = false, bool event = false}) => _show(HomeScene(focus: focus, openDaily: daily, openEvent: event));
+  void showHome({int? focus, bool daily = false, bool event = false, int? pickPaceFor}) =>
+      _show(HomeScene(focus: focus, openDaily: daily, openEvent: event, pickPaceFor: pickPaceFor));
+
+  /// N-1: Settings → Reset progress (purchases, settings and the look stay).
+  void resetProgress() {
+    progress.resetProgress();
+    forgetFresh();
+    adRules.winsSinceAd = 0;
+    currentLevel = 0;
+    boardStyleChanged(); // re-derives the look (the skin may have changed) and saves
+    applySettings();
+    gameLog('progress reset');
+  }
   void showGallery() => _show(GalleryScene());
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
@@ -562,6 +605,10 @@ class WiggleGame extends FlameGame {
   bool _preparing = false;
 
   void startGame(int index, {bool zen = false}) {
+    // N-1: the screen the tap came from; if the player moves on while the
+    // level is made (Settings, Zen, the daily...), it no longer pulls them back
+    final from = _scene;
+    bool stillThere() => identical(_scene, from);
     // H-2: a fresh layout not made yet is made off the UI thread first
     if (!zen && backgroundPrep && !kIsWeb && !freshReadyFor(index)) {
       if (_preparing) return;
@@ -569,7 +616,7 @@ class WiggleGame extends FlameGame {
       _makeFresh(index).catchError((Object e) => gameLog('fresh prep ${index + 1} failed: $e')).whenComplete(() {
         _preparing = false;
         if (!freshReadyFor(index)) _freshReady[_freshKey(index)] = null; // never loop: its own level plays
-        startGame(index, zen: zen);
+        if (stillThere()) startGame(index, zen: zen);
       });
       return;
     }
@@ -585,7 +632,7 @@ class WiggleGame extends FlameGame {
           .catchError((Object e) => gameLog('chapter prep ${c + 1} failed: $e'))
           .whenComplete(() {
             _preparing = false;
-            _startNow(index, zen: zen);
+            if (stillThere()) _startNow(index, zen: zen);
           });
       return;
     }
@@ -600,7 +647,7 @@ class WiggleGame extends FlameGame {
           .catchError((Object e) => gameLog('little prep $index failed: $e'))
           .whenComplete(() {
             _preparing = false;
-            _startNow(index, zen: zen);
+            if (stillThere()) _startNow(index, zen: zen);
           });
       return;
     }
@@ -616,10 +663,11 @@ class WiggleGame extends FlameGame {
   void startDaily() => _show(GameScene(dailyDay: today()));
 
   /// F-14: level [i] of the event on today (no-op out of season).
-  void startEvent(int i) {
-    final e = activeEvent(today());
+  void startEvent(int i, {int? day}) {
+    final d = day ?? today(); // N-1: one reading of the day
+    final e = activeEvent(d);
     if (e == null) return;
-    _show(GameScene(event: e, eventSeason: e.seasonOf(today()), eventLevel: i));
+    _show(GameScene(event: e, eventSeason: e.seasonOf(d), eventLevel: i));
   }
 
   /// A completed (or restored) store purchase.
@@ -649,18 +697,31 @@ class WiggleGame extends FlameGame {
   /// cooldown only restarts when an ad really showed.
   void maybeInterstitial(void Function() then) {
     if (adRules.interstitialDue(nowSec: nowSec, adsRemoved: progress.adsRemoved)) {
-      showingAd = true;
+      adStarted();
       final shown = ads.showInterstitial(onDone: () {
-        showingAd = false;
+        adEnded();
         then();
       });
       if (shown) {
         adRules.interstitialShown(nowSec);
         return;
       }
-      showingAd = false;
+      adEnded();
     }
     then();
+  }
+
+  /// N-1: our own ad is on screen: not the player leaving (no pause sheet), and
+  /// the game's music waits (iOS gives no lifecycle pause for an ad's screen,
+  /// so it played on under the video).
+  void adStarted() {
+    showingAd = true;
+    audio.pauseAll();
+  }
+
+  void adEnded() {
+    showingAd = false;
+    audio.resumeAll();
   }
 
   /// Haptics respect the player's setting.
@@ -714,11 +775,15 @@ class WiggleGame extends FlameGame {
     SpriteAtlas.load(hd: true, look: _spriteLook(boardTheme)).then((a) async {
       if (a == null || !a.hd) return;
       a.objectSet = sprites?.objectSet; // E-9: the look as it is NOW (not when the load began)
+      _retire(sprites);
       sprites = a;
+      // N-1: the look may have changed while the HD sheet loaded: trim for the current one
+      if (!a.covers(_spriteLook(boardTheme))) _retrimSprites(boardTheme);
       if ((snakeArt?.decodeScale ?? 1) < 1) {
         final full = await SpriteAtlas.loadNamed('snake'); // E-13: the full-size snake for the zoom
         if (full != null) {
           full.objectSet = snakeArt?.objectSet;
+          _retire(snakeArt);
           snakeArt = full;
         }
       }
@@ -787,6 +852,9 @@ class WiggleGame extends FlameGame {
 
   /// Writes the save (small JSON; called at the few moments progress changes).
   void saveProgress() {
+    // N-1: a Test Lab game loop plays on a throwaway copy: it unlocks, wins and
+    // removes ads in memory only, never over the player's real save
+    if (gameLoop != null) return;
     _prefs?.setString(Progress.saveKey, jsonEncode(progress.toJson()));
   }
 
@@ -858,6 +926,12 @@ class WiggleGame extends FlameGame {
     final v = views.first, r = v.devicePixelRatio;
     final p = v.viewPadding;
     return EdgeInsetsLike(p.left / r, p.top / r, p.right / r, p.bottom / r);
+  }
+
+  /// N-1: the safe area changed without a size change (system bars shown /
+  /// hidden, a cutout settling at start): fit the design again.
+  void refit() {
+    if (isLoaded) _fit(size);
   }
 
   void _fit(Vector2 screen) {
