@@ -13,7 +13,7 @@ permissions:
 jobs:
   probe:
     runs-on: [self-hosted, oracle]
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       ANDROID_SERIAL: 127.0.0.1:5555   # adb also lists it as emulator-5554
     steps:
@@ -37,19 +37,19 @@ jobs:
             sleep 5
           done
           adb devices; adb shell getprop ro.product.cpu.abi; adb shell wm size
-      - name: Smoke session on the current beta
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build the APK here (K-2 gen_snapshot via qemu)
+        working-directory: app
         run: |
-          mkdir -p dist
-          gh release download flutter-apk -p wiggle-loop-flutter.apk -D dist --clobber
+          bash ../tools/oracle/ensure-flutter.sh 3.47.9
+          export PATH=/opt/flutter/bin:$PATH
+          flutter pub get >/dev/null
+          time flutter build apk --release --build-number=1999 --dart-define=BUILD_NUMBER=1999
+          mkdir -p ../dist && cp build/app/outputs/flutter-apk/app-release.apk ../dist/wiggle-loop-flutter.apk
+      - name: Smoke session
+        run: |
           bash .github/scripts/flutter-smoke.sh smoke || echo "SMOKE FAILED"
-          ls smoke; cat smoke/*.json 2>/dev/null | head -40
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: redroid-probe
-          path: smoke
+          echo "---- wiggle log"; grep -h "\[wiggle\]" smoke/logcat*.txt | sed 's/.*\[wiggle\]//' | head -60
+          echo "---- errors"; head -30 smoke/crashes.txt 2>/dev/null || true
       - name: Stop Android
         if: always()
         run: sudo docker logs --tail 30 wiggle-android 2>&1 || true; sudo docker rm -f wiggle-android || true
