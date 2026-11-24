@@ -46,12 +46,14 @@ for v in ('34', '35', '36'):           # Android 14, 15, 16
                    key=lambda m: (pref.index(m['id']) if m['id'] in pref else 99, m['id']))
     if cands:
         pick.append(f"model={cands[0]['id']},version={v}")
-phys = [m for m in models if m.get('form') == 'PHYSICAL' and m.get('supportedVersionIds')]
+# the real phone: the newest Android up to 16 (API 36; newer ones are previews)
+def top(m):
+    vs = [int(x) for x in m.get('supportedVersionIds', []) if x.isdigit() and int(x) <= 36]
+    return max(vs) if vs else 0
+phys = [m for m in models if m.get('form') == 'PHYSICAL' and top(m)]
 if phys:
-    best = max(phys, key=lambda m: (max(int(x) for x in m['supportedVersionIds'] if x.isdigit()),
-                                    m.get('brand', '').lower() == 'google', m['id']))
-    top = max(int(x) for x in best['supportedVersionIds'] if x.isdigit())
-    pick.append(f"model={best['id']},version={top}")
+    best = max(phys, key=lambda m: (top(m), m.get('brand', '').lower() == 'google', m['id']))
+    pick.append(f"model={best['id']},version={top(best)}")
 print(' '.join(pick))
 PY
 )
