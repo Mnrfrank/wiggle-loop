@@ -22,11 +22,19 @@ jobs:
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: google-github-actions/setup-gcloud@v2
-      - name: Game loop on Test Lab (Android 14 / 15 / 16)
+      - name: Roles of the service account
+        run: |
+          gcloud projects get-iam-policy wiggle-loop --flatten='bindings[].members' \
+            --filter='bindings.members:wiggle-testlab' --format='value(bindings.role)' || echo "cannot read the project's IAM policy"
+      - name: Game loop on Test Lab (Android 14 / 15 / 16), retried while a new role spreads
         env:
           FIREBASE_PROJECT: ${{ vars.FIREBASE_PROJECT }}
           TESTLAB_DEVICES: auto
           TESTLAB_SCENARIOS: '1'
-        run: bash tools/testlab/run-testlab.sh dist/wiggle-loop-flutter.apk
-# run 1795509567
-# run 1795509938
+        run: |
+          for i in 1 2 3 4 5; do
+            bash tools/testlab/run-testlab.sh dist/wiggle-loop-flutter.apk 2>&1 | tee /tmp/tl.log && exit 0
+            grep -q "ResponseError 403" /tmp/tl.log || exit 1
+            echo "upload refused (403): waiting 2 min for the role to spread ($i/5)"; sleep 120
+          done
+          exit 1
