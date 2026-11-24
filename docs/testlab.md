@@ -30,7 +30,7 @@ scenario on each device counts as one).
 gcloud auth login                       # once, on your computer
 FIREBASE_PROJECT=<project-id> tools/testlab/run-testlab.sh path/to/app.apk
 ```
-`TESTLAB_DEVICES` picks devices (default: two virtual phones); list them with
+`TESTLAB_DEVICES` picks devices (CI default since K-4: `auto` = a virtual phone on each of Android 14, 15 and 16 + the physical phone with the newest Android up to 16, picked from Test Lab's live catalog; `TESTLAB_SCENARIOS` defaults to `1` in CI, so a build uses 3 virtual + 1 physical test of the free quota. The service account also needs the basic **Editor** role, or the APK upload to Test Lab's bucket is refused with 403); list them with
 `gcloud firebase test android models list`.
 
 ## In CI (when GitHub Actions runs again)
