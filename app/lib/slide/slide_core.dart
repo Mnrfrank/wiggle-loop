@@ -54,7 +54,7 @@ const Map<PowerKind, PowerInfo> kPowerInfo = {
   PowerKind.sun: PowerInfo('Sun', '+150 when the snake crosses it (super 450, mega 900)'),
   PowerKind.boost: PowerInfo('Boost', 'the snake dashes and points double (3 / 6 / 9 tiles)'),
   PowerKind.shield: PowerInfo('Shield', 'a dead end waits 3 s longer (1 / 2 / 3 shields)'),
-  PowerKind.bridge: PowerInfo('Bridge', 'a cross the snake may pass twice (three times when super)'),
+  PowerKind.bridge: PowerInfo('Bridge', 'the snake may cross it twice (three times when super)'),
   PowerKind.bloom: PowerInfo('Bloom', 'cracks ice and crates all round (radius 1 / 2 / 3)'),
   PowerKind.prism: PowerInfo('Prism', 'joins any colour chain (+1 / +2 / +3 links)'),
 };
@@ -188,10 +188,10 @@ SlideSpec slideSpecOf(int L) {
 
 /// The card shown the first time a level with a new idea opens.
 const Map<int, (String, String)> kSlideIntros = {
-  1: ('Turn and merge', 'Tap a block to turn it. Drag a block onto a neighbour of the SAME colour: they merge into a power block. Build a track from the burrow to the flag, then send the snake.'),
+  1: ('Turn and merge', 'Tap a block to turn it. Drag a block onto a neighbour of the SAME colour: they merge into a power block and leave gaps. Merge all you like: the game always keeps a way home. Build a track from the burrow to the flag, then send the snake.'),
   2: ('Slide, bigger merges, the Wand', 'Drag a block into an empty gap to slide it. A merge pulls in every block of that colour touching the one you drop on: 2 make a power block, 3 a super block, 4 or more a MEGA block. New booster: the Wand turns any plain block into a power block.'),
   3: ('Gems + super blasts', 'Gems ride on blocks: lead the snake over them. Two glowing power blocks wait side by side: drop one on the other for a SUPER BLAST. Two of a kind make their own blast; a MEGA block clears every blocker.'),
-  6: ('Boosters', 'Hammer smashes a block or a blocker. Swap trades two blocks. Undo takes back a move. None of them cost moves.'),
+  6: ('Boosters', 'Hammer smashes a block or a blocker (never the last way home). Swap trades two blocks. Undo takes back a move. None of them cost moves.'),
   8: ('Colour chains', 'Blocks of one colour in a row along the track build a chain. Reach the chain goal.'),
   13: ('Snug joints', 'Every block is a puzzle piece. Where a knob sits in a socket along the snake’s track, the joint is snug and pays a bonus.'),
   21: ('Ice', 'Frozen blocks can’t move. A merge beside them, or the snake passing by, cracks the ice.'),
@@ -596,11 +596,6 @@ SlideLevel? _tryBuild(SlideSpec spec, int attempt) {
       both(t, (u) {
         u.power = pk[u.c].kind;
         u.tier = 1;
-        if (u.power == PowerKind.bridge) {
-          u.type = SlideType.cross;
-          u.rot = 0;
-          u.rv = 0;
-        }
       });
     }
   }
