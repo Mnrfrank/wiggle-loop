@@ -76,6 +76,34 @@ void main() {
     expect((p.grid[0][1]!.tier, p.grid[0][1]!.power), (3, PowerKind.sun), reason: 'a power block levels up by what it swallows');
   });
 
+  test('the owner (Q-1c): same-colour power blocks merge, tiers add up, past MEGA the colour blasts', () {
+    var p = board(['00222', '11122', '33333', '33333', '33333']);
+    p.makePower(p.grid[0][0]!, PowerKind.sun, 1);
+    p.makePower(p.grid[0][1]!, PowerKind.sun, 1);
+    expect(p.mergeRefusal(0, 0, 1, 0), isNull);
+    var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
+    expect((r.$1, p.grid[0][1]!.tier), ('mega', 3), reason: 'power 1 + power 1 = MEGA');
+    // the owner's screenshot: a column of same-colour power blocks merges into one
+    p = board(['02222', '02222', '02222', '02222', '11111']);
+    for (var y = 0; y < 4; y++) {
+      p.makePower(p.grid[y][0]!, PowerKind.shield, 1);
+    }
+    r = p.applyMerge(p.grid[0][0]!, p.grid[1][0]!, 0, 1, skip: '0,0');
+    expect(r.$1, 'Fortress! +3 shields', reason: 'four powers go past MEGA: the colour blasts');
+    expect((p.grid[1][0]!.tier, p.grid[2][0], p.grid[3][0]), (3, null, null));
+    // levels 1-2: no blasts yet, so past MEGA is refused, but power + power merges
+    final q = SlidePlay(buildSlideLevel(1));
+    q.grid = [
+      for (final row in ['00222', '11122', '33333', '33333', '33333']) [for (final ch in row.split('')) SlideTile(SlideType.straight, 0, int.parse(ch))]
+    ];
+    q.conn = {};
+    q.makePower(q.grid[0][0]!, PowerKind.sun, 1);
+    q.makePower(q.grid[0][1]!, PowerKind.sun, 1);
+    expect(q.mergeRefusal(0, 0, 1, 0), isNull);
+    q.makePower(q.grid[0][1]!, PowerKind.sun, 3);
+    expect(q.mergeRefusal(0, 0, 1, 0), startsWith('Already MEGA'));
+  });
+
   test('power + power: super blasts', () {
     void ice(SlidePlay p, int x, int y) => p.grid[y][x]!.ice = 2;
     var p = board(['01222', '22222', '22222', '22222', '22222']);

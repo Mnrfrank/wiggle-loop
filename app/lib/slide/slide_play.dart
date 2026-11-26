@@ -139,17 +139,19 @@ class SlidePlay {
   }
 
   /// Why dropping the block from (ax, ay) onto the block at (bx, by) can't merge, or null.
+  /// The owner (Q-1c): same-colour power blocks MERGE too (tiers add up);
+  /// only power blocks of different colours blast.
   String? mergeRefusal(int ax, int ay, int bx, int by) {
     final a = at(ax, ay), b = at(bx, by);
     if (a == null || b == null || b.isHole) return 'Nothing there';
     if (b.fixed) return b.type == SlideType.crate ? 'Crates don’t merge: break them' : 'That piece is fixed';
     if (b.ice > 0) return 'Frozen: crack the ice first';
     if (occupied.contains(k(bx, by))) return 'The snake is on that block';
-    if (a.power != null && b.power != null) return spec.blastOn ? null : 'Two power blocks make a super blast from level 3';
-    if (a.c != b.c) return 'Only the same colour merges';
-    if (a.power != null || b.power != null) {
-      if ((a.power != null ? a.tier : b.tier) >= 3) return 'Already MEGA';
+    if (a.c != b.c) {
+      if (a.power != null && b.power != null) return spec.blastOn ? null : 'Two power blocks of different colours blast from level 3';
+      return 'Only the same colour merges';
     }
+    if (!spec.blastOn && (a.tier >= 3 || b.tier >= 3)) return 'Already MEGA: past MEGA it blasts from level 3';
     return null;
   }
 
@@ -179,8 +181,12 @@ class SlidePlay {
     mergeChain = _clock - _mergeAt < 3.5 ? mergeChain + 1 : 1;
     _mergeAt = _clock;
     final what = res.$1, members = res.$2;
+    final cells = [(x, y), for (final m in members) (m.$1, m.$2)];
     if (what.endsWith('!')) {
-      fx.add(SlideFx('blast', tx, ty, text: what, colour: tg.c, cells: [(x, y)]));
+      if (members.isNotEmpty || tg.power != null) {
+        fx.add(SlideFx('merge', tx, ty, text: 'MEGA ${kPowerInfo[tg.power ?? t.power]?.name ?? ''}!', colour: tg.c, n: 3, cells: cells));
+      }
+      fx.add(SlideFx('blast', tx, ty, text: what, colour: tg.c, cells: cells));
     } else {
       final mult = what == 'mega' ? 120 : what == 'super' ? 60 : 25;
       score += mult * mergeChain * (what == 'power' ? 1 : members.length + 1);
@@ -192,16 +198,15 @@ class SlidePlay {
               : mergeChain > 1
                   ? '${const ['', '', 'Double', 'Triple', 'Quad', 'Mega', 'Giga'][math.min(mergeChain, 6)]} merge! $name'
                   : 'Merge! $name';
-      fx.add(SlideFx('merge', tx, ty, text: text, colour: tg.c, n: tg.tier, cells: [(x, y), for (final m in members) (m.$1, m.$2)]));
+      fx.add(SlideFx('merge', tx, ty, text: text, colour: tg.c, n: tg.tier, cells: cells));
     }
     _afterChange();
     return 'merge';
   }
 
   // ---- merging ---------------------------------------------------------------
-  /// The plain blocks of b's colour touching b (4-way, through each other).
+  /// The blocks of b's colour touching b (4-way, through each other), power blocks too.
   List<(int, int, SlideTile)> groupOf(SlideTile b, int bx, int by, {String? skip}) {
-    if (!spec.superOn) return const [];
     final occ = occupied, out = <(int, int, SlideTile)>[], seen = <String>{k(bx, by), ?skip};
     final q = <(int, int)>[(bx, by)];
     while (q.isNotEmpty) {
@@ -209,7 +214,7 @@ class SlidePlay {
       for (var d = 0; d < 4; d++) {
         final nx = x + kDX[d], ny = y + kDY[d], key = k(nx, ny), t = at(nx, ny);
         if (!seen.add(key)) continue;
-        if (t == null || t.c != b.c || t.power != null || !t.movable || occ.contains(key) || conn.contains(key)) continue;
+        if (t == null || t.c != b.c || !t.movable || occ.contains(key) || conn.contains(key)) continue;
         out.add((nx, ny, t));
         q.add((nx, ny));
       }
@@ -227,22 +232,31 @@ class SlidePlay {
     }
   }
 
+  /// What a block brings to a merge: a plain block 1, a power block its tier + 1.
+  static int mergeValue(SlideTile t) => t.power != null ? t.tier + 1 : 1;
+
   /// The rule (no drawing): what b becomes and who joined. Returns
   /// ('power' | 'super' | 'mega' | a blast's name ending in '!', members).
   (String, List<(int, int, SlideTile)>) applyMerge(SlideTile a, SlideTile b, int bx, int by, {String? skip}) {
     prog['merges'] = prog['merges']! + 1;
     if (a.gem) b.gem = true; // gems ride to the merged block
-    if (a.power != null && b.power != null) return (_blast(a, b, bx, by), const []);
+    if (a.power != null && b.power != null && a.c != b.c) return (_blast(a, b, bx, by), const []);
+    // same colour: the whole touching group joins, power blocks too; tiers add up
     final members = groupOf(b, bx, by, skip: skip);
+    var units = mergeValue(a) + mergeValue(b);
+    var kind = b.power ?? a.power;
     for (final (x, y, t) in members) {
       if (t.gem) b.gem = true;
+      units += mergeValue(t);
+      kind ??= t.power;
       grid[y][x] = null;
     }
-    final had = a.power != null ? a.tier : (b.power != null ? b.tier : 0);
-    final kind = a.power ?? b.power ?? pack[b.c].kind, tier = math.min(3, had + 2 + members.length - 1);
+    kind ??= pack[b.c].kind;
+    final tier = math.min(3, units - 1), over = units - 1 > 3 && spec.blastOn;
     makePower(b, kind, tier);
     hitAround(bx, by, 1, diagonal: tier >= 3);
     if (kind == PowerKind.bloom) hitAround(bx, by, tier, diagonal: true);
+    if (over) return (_kindBlast(kind, b, bx, by), members); // past MEGA: the colour's own super blast
     return (tier >= 3 ? 'mega' : tier == 2 ? 'super' : 'power', members);
   }
 
@@ -255,7 +269,45 @@ class SlidePlay {
     }
   }
 
-  /// Two power blocks: a super blast (b becomes plain, except Crossroads).
+  /// A kind's own super blast (two of a kind, or a merge past MEGA).
+  String _kindBlast(PowerKind kind, SlideTile b, int bx, int by) {
+    switch (kind) {
+      case PowerKind.sun:
+        _forBlockers(hit);
+        score += 500;
+        return 'Solar flare!';
+      case PowerKind.boost:
+        for (var i = 0; i < n; i++) {
+          for (var o = -1; o <= 1; o++) {
+            if (by + o >= 0 && by + o < n) hit(i, by + o);
+            if (bx + o >= 0 && bx + o < n) hit(bx + o, i);
+          }
+        }
+        score += 300;
+        return 'Thunder!';
+      case PowerKind.shield:
+        prog['bank'] = prog['bank']! + 3;
+        hitAround(bx, by, 1);
+        score += 200;
+        return 'Fortress! +3 shields';
+      case PowerKind.bridge:
+        makePower(b, PowerKind.bridge, 3);
+        hitAround(bx, by, 1, diagonal: true);
+        score += 200;
+        return 'Crossroads!';
+      case PowerKind.bloom:
+        hitAround(bx, by, 2, diagonal: true);
+        hitAround(bx, by, 2, diagonal: true);
+        score += 300;
+        return 'Big bloom!';
+      case PowerKind.prism:
+        _rainbow(b.c, pack[b.c].kind);
+        score += 400;
+        return 'Rainbow!';
+    }
+  }
+
+  /// Two power blocks of different colours: a super blast (b becomes plain, except Crossroads).
   String _blast(SlideTile a, SlideTile b, int bx, int by) {
     final ka = a.power!, kb = b.power!, mega = a.tier >= 3 || b.tier >= 3;
     b.power = null;
@@ -269,42 +321,7 @@ class SlidePlay {
       score += 1000;
       return 'Mega blast!';
     }
-    if (ka == kb) {
-      switch (ka) {
-        case PowerKind.sun:
-          _forBlockers(hit);
-          score += 500;
-          return 'Solar flare!';
-        case PowerKind.boost:
-          for (var i = 0; i < n; i++) {
-            for (var o = -1; o <= 1; o++) {
-              if (by + o >= 0 && by + o < n) hit(i, by + o);
-              if (bx + o >= 0 && bx + o < n) hit(bx + o, i);
-            }
-          }
-          score += 300;
-          return 'Thunder!';
-        case PowerKind.shield:
-          prog['bank'] = prog['bank']! + 3;
-          hitAround(bx, by, 1);
-          score += 200;
-          return 'Fortress! +3 shields';
-        case PowerKind.bridge:
-          makePower(b, PowerKind.bridge, 3);
-          hitAround(bx, by, 1, diagonal: true);
-          score += 200;
-          return 'Crossroads!';
-        case PowerKind.bloom:
-          hitAround(bx, by, 2, diagonal: true);
-          hitAround(bx, by, 2, diagonal: true);
-          score += 300;
-          return 'Big bloom!';
-        case PowerKind.prism:
-          _rainbow(b.c, pack[b.c].kind);
-          score += 400;
-          return 'Rainbow!';
-      }
-    }
+    if (ka == kb) return _kindBlast(ka, b, bx, by);
     if (ka == PowerKind.prism || kb == PowerKind.prism) {
       final other = ka == PowerKind.prism ? b : a;
       _rainbow(other.c, ka == PowerKind.prism ? kb : ka);
@@ -633,8 +650,7 @@ class SlidePlay {
       if (pb == null) continue;
       final b = p.grid[pb.$2][pb.$1]!;
       p.grid[y][x] = null;
-      final m = p.applyMerge(a, b, pb.$1, pb.$2, skip: p.k(x, y));
-      if (m.$2.isNotEmpty) return ['merge pulled in ${m.$2.length}'];
+      p.applyMerge(a, b, pb.$1, pb.$2, skip: p.k(x, y));
       done
         ..add(id)
         ..add(a.pairs!);
