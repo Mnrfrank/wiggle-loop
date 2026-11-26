@@ -147,7 +147,7 @@ class SlideSpec {
   SlideSpec(this.level);
   final int level;
   late int world, n, colours, slides, gaps, voids;
-  int gems = 0, chain = 0, merges = 0, snug = 0, ice = 0, crates = 0, honey = 0;
+  int gems = 0, chain = 0, merges = 0, snug = 0, ice = 0, crates = 0, honey = 0, powers = 0;
   late bool mergeOn, superOn, blastOn, wandOn;
 }
 
@@ -161,10 +161,10 @@ SlideSpec slideSpecOf(int L) {
     ..slides = L == 1 ? 0 : jsRound(2 + i * .7 + w * 1.4)
     ..gaps = w >= 5 ? 3 : 2
     ..voids = w >= 1 ? i ~/ 3 : 0
-    ..mergeOn = L >= 11
-    ..superOn = L >= 15
-    ..wandOn = L >= 18
-    ..blastOn = L >= 25;
+    ..mergeOn = true // the owner: merging from the first level
+    ..superOn = true
+    ..wandOn = L >= 2
+    ..blastOn = L >= 3;
   if (w == 0) {
     if (i >= 3 && i < 7) s.colours = 4;
     if (L == 2) s.slides = 2;
@@ -173,27 +173,28 @@ SlideSpec slideSpecOf(int L) {
   final r = mulberry32(L * 7919 + 13);
   if (L >= 3) s.gems = L == 3 ? 2 : (r() < .6 ? 2 + (r() * 3).floor() : 0);
   if (L == 8 || (L > 8 && r() < .35)) s.chain = 3 + (w >= 3 ? 1 : 0);
-  if (L >= 11 && (L <= 12 || r() < .55)) s.merges = 1 + (r() * (w >= 2 ? 3 : 2)).floor();
+  if (L <= 2) {
+    s.merges = 1;
+  } else if (L <= 12 || r() < .55) {
+    s.merges = 1 + (r() * (w >= 2 ? 3 : 2)).floor();
+  }
   if (L == 13 || (L > 13 && r() < .4)) s.snug = 2 + (r() * 2).floor();
   if (w == 2 || (L > 30 && r() < .45)) s.ice = 2 + (r() * 3).floor();
   if (w == 3 || (L > 40 && r() < .5)) s.crates = 1 + (r() * 3).floor();
   if (L >= 34 && r() < .6) s.honey = 1 + (r() * 2).floor();
+  s.powers = L == 3 ? 2 : (L > 3 && r() < .4 ? 2 : 0); // two ready power blocks side by side: a super blast to try
   return s;
 }
 
 /// The card shown the first time a level with a new idea opens.
 const Map<int, (String, String)> kSlideIntros = {
-  1: ('Turn the blocks', 'Tap a block to turn it. Build a track from the burrow to the flag, then send the snake.'),
-  2: ('Slide into gaps', 'Drag a block into an empty gap to slide it. Or hold a block to pick it up, then drop it.'),
-  3: ('Gems', 'Gems ride on blocks. Lead the snake over them.'),
+  1: ('Turn and merge', 'Tap a block to turn it. Drag a block onto a neighbour of the SAME colour: they merge into a power block. Build a track from the burrow to the flag, then send the snake.'),
+  2: ('Slide, bigger merges, the Wand', 'Drag a block into an empty gap to slide it. A merge pulls in every block of that colour touching the one you drop on: 2 make a power block, 3 a super block, 4 or more a MEGA block. New booster: the Wand turns any plain block into a power block.'),
+  3: ('Gems + super blasts', 'Gems ride on blocks: lead the snake over them. Two glowing power blocks wait side by side: drop one on the other for a SUPER BLAST. Two of a kind make their own blast; a MEGA block clears every blocker.'),
   6: ('Boosters', 'Hammer smashes a block or a blocker. Swap trades two blocks. Undo takes back a move. None of them cost moves.'),
   8: ('Colour chains', 'Blocks of one colour in a row along the track build a chain. Reach the chain goal.'),
-  11: ('Merging', 'Drop a block on another of the same colour: they merge into a power block. Each colour has its own power, and every merge opens a new gap.'),
   13: ('Snug joints', 'Every block is a puzzle piece. Where a knob sits in a socket along the snake’s track, the joint is snug and pays a bonus.'),
-  15: ('Bigger merges', 'A merge pulls in every block of that colour touching the one you drop on. Two blocks make a power block, three a super block, four or more a MEGA block. Drop a plain block on a power block of its colour to level it up.'),
-  18: ('The Wand', 'A new booster: the Wand turns any plain block into a power block of its colour.'),
   21: ('Ice', 'Frozen blocks can’t move. A merge beside them, or the snake passing by, cracks the ice.'),
-  25: ('Super blasts', 'Drop a power block on another power block. Two of a kind make their own blast (Solar flare, Thunder, Fortress, Crossroads, Big bloom, Rainbow); a Prism paints a whole colour; a MEGA block clears every blocker; any other pair is a firework.'),
   31: ('Crates', 'Crates fill a slot. Merges beside them and the snake passing by break them open.'),
   34: ('Honey', 'Honey blocks still turn, but they stick to their place.'),
   51: ('Crystal Peaks', 'Bigger boards, six colours and everything you have learned. Good luck.'),
@@ -573,6 +574,36 @@ SlideLevel? _tryBuild(SlideSpec spec, int attempt) {
     mergesMade++;
   }
   if (spec.merges > 0 && mergesMade < spec.merges) return null;
+  // ready power blocks: two loose blocks side by side (never track, pairs, gems)
+  if (spec.powers > 0) {
+    final cand = <(SlideTile, SlideTile)>[];
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        for (final d in const [1, 2]) {
+          final a = grid[y][x], nx = x + kDX[d], ny = y + kDY[d];
+          if (nx >= n || ny >= n) continue;
+          final b = grid[ny][nx];
+          if (a == null || b == null || a.fixed || b.fixed || a.ice > 0 || b.ice > 0 || a.honey || b.honey) continue;
+          if (a.pairs != null || b.pairs != null || a.onTrack || b.onTrack || a.gem || b.gem) continue;
+          cand.add((a, b));
+        }
+      }
+    }
+    if (cand.isEmpty) return null;
+    final (a, b) = _pick(r, cand);
+    final pk = makePack(spec.level, spec.colours, kSlideWorlds[spec.world].style);
+    for (final t in [a, b]) {
+      both(t, (u) {
+        u.power = pk[u.c].kind;
+        u.tier = 1;
+        if (u.power == PowerKind.bridge) {
+          u.type = SlideType.cross;
+          u.rot = 0;
+          u.rv = 0;
+        }
+      });
+    }
+  }
   // turn everything that can turn
   for (final row in grid) {
     for (final t in row) {
