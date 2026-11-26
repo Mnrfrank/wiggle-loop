@@ -252,6 +252,7 @@ class WiggleGame extends FlameGame {
       'unlocked': progress.unlocked,
       'mode': progress.mode.name,
       'modePicker': _scene is HomeScene && (_scene as HomeScene).modes.open, // E-4
+      if (_scene is HomeScene) ...{'homeUp': (_scene as HomeScene).headerShift, 'homeDown': (_scene as HomeScene).dockShift}, // Q-1f
       'sprites': {'set': sprites?.objectSet, 'frames': sprites?.frames.length, 'w': sprites?.image.width, 'trimmed': sprites?.look != null}, // E-13
       if (g != null) ...{
         'level': g.index,

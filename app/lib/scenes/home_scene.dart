@@ -189,14 +189,24 @@ class HomeScene extends Screen {
   Map<String, Rect>? _baseRects;
   void _fitTall() {
     final v = game.visibleDesign, z = game.camera.viewfinder.zoom, pad = game.safeInsets;
-    _up = (-v.top - pad.top / z - 14).clamp(0.0, 240.0);
-    _down = (v.bottom - kDesignH - pad.bottom / z - 14).clamp(0.0, 240.0);
+    final up = (-v.top - pad.top / z - 14).clamp(0.0, 240.0).roundToDouble();
+    final down = (v.bottom - kDesignH - pad.bottom / z - 14).clamp(0.0, 240.0).roundToDouble();
+    if (up != _up || down != _down || _baseRects == null) {
+      // the play-test drivers read this to tap the real keys (web: debugState, Android: the log)
+      gameLog('home layout up=${up.toInt()} down=${down.toInt()}');
+    }
+    _up = up;
+    _down = down;
     final base = _baseRects ??= {for (final b in _buttons) b.id: b.rect};
     for (final b in _buttons) {
       final r = base[b.id]!;
       b.rect = r.top < 400 ? r.translate(0, -_up) : r.translate(0, _down);
     }
   }
+
+  /// How far the header rose / the dock settled (tests and play-test drivers).
+  double get headerShift => _up;
+  double get dockShift => _down;
 
   /// A touch in the dock's band, mapped back to where the badges are laid out.
   Offset _dockP(Offset p) => p.translate(0, -_down);
