@@ -14,6 +14,10 @@
 #      without --publish and hand the APK to the owner directly.
 # It NEVER touches the stable release or tags: stable still requires the full
 # GitHub Actions run (Android emulator play-test + iOS compile), see CLAUDE.md.
+# ===== Q-1: SLIDE LAB IS BETA ONLY =====
+# Every APK this script writes is a BETA build with Slide Lab switched on
+# (--dart-define=LABS=true). No stable candidate is built here (it would cost a
+# whole extra build): the stable APK (no LABS) comes only from CI's android job.
 #
 # Usage: tools/local-release.sh [--publish]
 set -euo pipefail
@@ -46,8 +50,9 @@ PLAYTEST_PORT=$PORT PLAYTEST_SHOTS="$OUT/web-shots" node tools/playtest/web-play
 echo "monkey seed $BUILD:"
 PLAYTEST_PORT=$PORT node tools/playtest/web-monkey.mjs "${MONKEY_ACTIONS:-300}" "$BUILD" | tail -4
 
-step "3/4 release APK (build $BUILD)"
-(cd app && flutter build apk --release --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD >/dev/null)
+step "3/4 release APK (build $BUILD, beta with Slide Lab)"
+# ===== Q-1: SLIDE LAB IS BETA ONLY ===== (both APKs below carry LABS=true)
+(cd app && flutter build apk --release --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD --dart-define=LABS=true >/dev/null)
 APK="$OUT/wiggle-loop-beta.apk"
 cp app/build/app/outputs/flutter-apk/app-release.apk "$APK"
 cp "$APK" "$OUT/wiggle-loop-flutter.apk"
@@ -57,7 +62,7 @@ du -h "$APK"
 # E-13: also an arm64-only APK (~half the size: every phone from the last
 # years is arm64). Same version code, so it installs over the universal one
 # and back; the universal APK stays the published beta.
-(cd app && flutter build apk --release --target-platform android-arm64 --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD >/dev/null)
+(cd app && flutter build apk --release --target-platform android-arm64 --build-number=$BUILD --dart-define=BUILD_NUMBER=$BUILD --dart-define=LABS=true >/dev/null)
 cp app/build/app/outputs/flutter-apk/app-release.apk "$OUT/wiggle-loop-beta-arm64.apk"
 du -h "$OUT/wiggle-loop-beta-arm64.apk"
 
@@ -66,6 +71,8 @@ if [ $PUBLISH = 1 ]; then
   NOTES="BETA, LOCAL FALLBACK build $BUILD from commit $SHA. GitHub Actions could not run (account minutes / spending limit), so this was built outside CI after: flutter analyze, every unit test and battery, and a real-tap play-through of every screen on the web build.
 
 NOT run for this build: the Android emulator play-test and the iOS compile. That is why it is beta only; stable still comes only from a fully green GitHub Actions run.
+
+This beta carries Slide Lab, a test mode that is still being tried out. The stable release never has it.
 
 Install: download wiggle-loop-beta.apk on your Android phone and open it."
   # (the flutter-apk tag stays where CI last put it: the notes name this build's commit)

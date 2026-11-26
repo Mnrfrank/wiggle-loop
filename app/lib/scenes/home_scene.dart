@@ -12,6 +12,7 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../meta/labs.dart';
 import '../levels/chapters.dart';
 import '../levels/endless.dart' show chapterSpec;
 import '../meta/medals.dart';
@@ -139,6 +140,15 @@ class HomeScene extends Screen {
       _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
       _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
       _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
+      // ===== Q-1: the Slide Lab key (beta builds only) =====
+      if (labsOn)
+        CandyButton(
+            id: 'labs',
+            rect: const Rect.fromLTWH(724, 96, 176, 116),
+            label: 'Lab',
+            fontSize: 44,
+            look: ButtonLook.soloKey,
+            onTap: game.showSlideMap),
       CandyButton(
           id: 'settings',
           rect: const Rect.fromLTWH(918, 96, 120, 116),
