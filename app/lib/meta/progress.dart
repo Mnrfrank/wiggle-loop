@@ -39,6 +39,9 @@ class Progress {
   bool music = true, sound = true, haptics = true, reduceFx = false;
   bool focus = false; // P-8: levels open in focus mode (the player's last choice)
   bool celebrate = true; // O-1: the trail party on every tile the snake crosses
+  // Q-1: Slide Lab (beta only): its own stars per level and booster counts
+  final Map<int, int> slideStars = {};
+  final Map<String, int> slideBoost = {'hammer': 3, 'swap': 3, 'wand': 2};
 
   /// G-3: the board's look (a ready-made theme plus the player's own choices).
   final BoardStyle board = BoardStyle();
@@ -160,6 +163,8 @@ class Progress {
         'freshDraw': freshDraw,
         'keptSkins': keptSkins.toList(),
         'grantedTx': grantedPurchases.toList(),
+        'slideStars': {for (final e in slideStars.entries) '${e.key}': e.value},
+        'slideBoost': slideBoost,
       };
 
   /// Restores from [j]; anything missing or malformed keeps its default (a
@@ -189,6 +194,19 @@ class Progress {
       p.reduceFx = flag('reduceFx', false);
       p.focus = flag('focus', false);
       p.celebrate = flag('celebrate', true);
+      final ss = j['slideStars'];
+      if (ss is Map) {
+        for (final e in ss.entries) {
+          final k = int.tryParse('${e.key}'), v = e.value;
+          if (k != null && k > 0 && v is num) p.slideStars[k] = v.toInt().clamp(0, 3);
+        }
+      }
+      final sb = j['slideBoost'];
+      if (sb is Map) {
+        for (final e in sb.entries) {
+          if (e.key is String && e.value is num) p.slideBoost[e.key as String] = (e.value as num).toInt().clamp(0, 999);
+        }
+      }
       p.board.copyFrom(BoardStyle.fromJson(j['board']));
       p.adsRemoved = flag('adsRemoved', false);
       if (j['track'] is num) p.track = (j['track'] as num).toInt().clamp(0, kTrackCount - 1);
@@ -289,6 +307,12 @@ class Progress {
     reduceFx = o.reduceFx;
     focus = o.focus;
     celebrate = o.celebrate;
+    slideStars
+      ..clear()
+      ..addAll(o.slideStars);
+    slideBoost
+      ..clear()
+      ..addAll(o.slideBoost);
     board.copyFrom(o.board);
     track = o.track;
     musicLevel = o.musicLevel;

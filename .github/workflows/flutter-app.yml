@@ -2,7 +2,9 @@ name: Flutter app (Android + iOS)
 
 # Wiggle Loop 2 — the Flutter + Flame rewrite in app/.
 #  test     analyze + unit/widget tests
-#  android  release APK (stable test key) -> BETA: the "flutter-apk" release on main
+#  android  release APK (stable test key) = the stable candidate (artifact, smoke,
+#           testlab, promote) + a second build with LABS=true (Slide Lab, Q-1)
+#           -> BETA: the "flutter-apk" release on main
 #  promote  after EVERY job is green on main -> STABLE: the "stable" release + tag
 #           (the last working version; the one before it is kept as "previous")
 #  ios      compile check for iPhone (unsigned; signing needs an Apple account)
@@ -92,7 +94,7 @@ jobs:
     # J-2: on the Oracle server when ORACLE_BUILDS is 'true' (it must be able to
     # build Android: see docs/oracle-runner.md, step 7)
     runs-on: ${{ vars.ORACLE_BUILDS == 'true' && fromJSON('["self-hosted","oracle"]') || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 45 # Q-1: two release builds (stable candidate + Labs beta)
     steps:
       - uses: actions/checkout@v4
       - name: Flutter on the Oracle runner (J-2)
@@ -138,6 +140,26 @@ jobs:
           name: wiggle-loop-flutter-apk-${{ github.run_number }}
           path: dist/wiggle-loop-flutter.apk
           retention-days: 30
+      # ===== Q-1: SLIDE LAB IS BETA ONLY =====
+      # Everything above is the STABLE CANDIDATE (no LABS): dist/wiggle-loop-flutter.apk,
+      # the runner folder and the artifact are what smoke, testlab and promote use.
+      # The BETA release gets a second build with Slide Lab switched on (LABS=true);
+      # it is never written to dist/wiggle-loop-flutter.apk, the runner folder or
+      # the artifact, so it can never be promoted to stable.
+      - name: Build the beta APK with Slide Lab (Q-1)
+        run: N=$(bash ../tools/build-number.sh) && flutter build apk --release --build-number=$N --dart-define=BUILD_NUMBER=$N --dart-define=LABS=true
+      - name: Name + verify the beta APK (Q-1)
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/wiggle-loop-beta.apk
+          APK=../dist/wiggle-loop-beta.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|sdkVersion|targetSdkVersion|application-label:|launchable-activity|native-code"
+          du -h "$APK"
+          # the stable candidate must still be the first (no-LABS) build
+          if cmp -s ../dist/wiggle-loop-beta.apk ../dist/wiggle-loop-flutter.apk; then
+            echo "::error::the Labs beta APK is identical to the stable candidate"; exit 1
+          fi
       - name: Publish to the "flutter-apk" release
         if: github.ref == 'refs/heads/main'
         env:
@@ -147,16 +169,22 @@ jobs:
           git push -f origin flutter-apk
           NOTES="BETA: the newest build, #${{ github.run_number }} from commit ${GITHUB_SHA::7}. Published as soon as it compiles, before the other checks have finished, so it may be broken.
 
+          This beta carries Slide Lab, a test mode that is still being tried out. The stable release never has it.
+
           The last version that passed every check is in the 'stable' release.
 
           Install: download wiggle-loop-beta.apk (or wiggle-loop-flutter.apk, the same file) on your Android phone and open it.
           Beta and stable share one app id and key, so either installs over the other."
-          cp ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk
+          # Q-1: both beta names are the Labs build; they go up from their own
+          # folder so dist/wiggle-loop-flutter.apk (the stable candidate) is untouched
+          mkdir -p ../dist/beta
+          cp ../dist/wiggle-loop-beta.apk ../dist/beta/wiggle-loop-beta.apk
+          cp ../dist/wiggle-loop-beta.apk ../dist/beta/wiggle-loop-flutter.apk
           if gh release view flutter-apk >/dev/null 2>&1; then
             gh release edit flutter-apk --title "Wiggle Loop 2 — BETA (build #${{ github.run_number }})" --notes "$NOTES" --prerelease
-            gh release upload flutter-apk ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk --clobber
+            gh release upload flutter-apk ../dist/beta/wiggle-loop-flutter.apk ../dist/beta/wiggle-loop-beta.apk --clobber
           else
-            gh release create flutter-apk ../dist/wiggle-loop-flutter.apk ../dist/wiggle-loop-beta.apk --title "Wiggle Loop 2 — BETA (build #${{ github.run_number }})" --notes "$NOTES" --prerelease
+            gh release create flutter-apk ../dist/beta/wiggle-loop-flutter.apk ../dist/beta/wiggle-loop-beta.apk --title "Wiggle Loop 2 — BETA (build #${{ github.run_number }})" --notes "$NOTES" --prerelease
           fi
 
   # Google Play app bundle (AAB) signed with YOUR upload key. Runs on main when
@@ -465,6 +493,9 @@ jobs:
           if [ "${{ needs.ios.result }}" = skipped ]; then
             CHECKS="$CHECKS. The iPhone compile check was stood aside by the owner (RUN_IOS = false: GitHub's Mac machines were out of reach), so it did not run"
           fi
+          # ===== Q-1: SLIDE LAB IS BETA ONLY =====
+          # dist/wiggle-loop-flutter.apk is the android job's FIRST build (no LABS),
+          # from ~/wiggle-apk/<run>/ or the artifact; the Labs beta never goes there
           cp dist/wiggle-loop-flutter.apk dist/wiggle-loop-stable.apk
           FILES="dist/wiggle-loop-stable.apk"
           # keep the stable build this one replaces (one step back, always available)

@@ -19,6 +19,8 @@ import '../debug/game_loop.dart';
 import '../levels/chapters.dart' show kCampaignLevels, kLevelCount, kLevelsPerChapter;
 import '../levels/fresh.dart';
 import '../levels/generator.dart';
+import '../scenes/slide_map_scene.dart';
+import '../scenes/slide_scene.dart';
 import '../scenes/game_scene.dart';
 import '../board/level_def.dart';
 import '../board/routes.dart';
@@ -633,6 +635,13 @@ class WiggleGame extends FlameGame {
   void showSkins() => _show(SkinsScene());
   void showSettings() => _show(SettingsScene());
   void showBoardStyle() => _show(BoardStyleScene());
+
+  // ===== Q-1: SLIDE LAB (beta only, behind kLabs) =====
+  void showSlideMap() => _show(SlideMapScene());
+  void startSlide(int level) {
+    gameLog('slide lab level $level');
+    _show(SlideScene(level));
+  }
   /// E-9: the real app makes a level that isn't ready yet on the background
   /// isolate (main.dart turns this on); tests make it at once.
   bool backgroundPrep = false;
