@@ -273,7 +273,10 @@ class SlideScene extends Screen {
           _sound('sfx_wave');
           _sound('sfx_chapter');
           _buzz(Buzz.heavy);
-        case 'refill': // Q-1d: a fresh block drops into a merged block's place
+        case 'kept': // Q-1e: the path keeper held some merged blocks back
+          msg = f.text!;
+          _sound('sfx_link');
+        case 'refill': // Q-1e: a block kept back for the way home drops in
           final t = play.at(f.x, f.y);
           if (t != null) t.birthAt = now + .15 + _rnd.nextDouble() * .12;
         case 'rainbow':
@@ -656,7 +659,7 @@ class SlideScene extends Screen {
     if (w != null && now - w > .65 && overlay == null) {
       final next = level.spec.level + 1;
       _showOverlay('win', _winStars == 3 ? 'Perfect!' : _winStars == 2 ? 'Great!' : 'Cleared!',
-          '${'★' * _winStars}${'☆' * (3 - _winStars)}\n${play.moves} moves (par ${level.par}) · score ${play.score}${_winBonus ? '\n+1 Hammer, Swap and Wand for three stars' : ''}',
+          '${'★' * _winStars}${'☆' * (3 - _winStars)}\n${play.missed.isEmpty ? '' : 'Goals missed: ${play.missed.map((g) => _goalText[g.type]!.replaceAll('{n}', '${g.need}')).join(', ')} (meet them all for more stars)\n'}${play.moves} moves (par ${level.par}) · score ${play.score}${_winBonus ? '\n+1 Hammer, Swap and Wand for three stars' : ''}',
           [('Replay', () => game.startSlide(level.spec.level)), (next > kSlideLevels && level.spec.level == kSlideLevels ? 'Endless' : 'Next level', () => game.startSlide(next))]);
     }
     _parts.removeWhere((p) => now - p.t0 > p.life);

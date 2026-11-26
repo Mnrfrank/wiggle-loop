@@ -188,10 +188,10 @@ SlideSpec slideSpecOf(int L) {
 
 /// The card shown the first time a level with a new idea opens.
 const Map<int, (String, String)> kSlideIntros = {
-  1: ('Turn and merge', 'Tap a block to turn it. Drag a block onto a neighbour of the SAME colour: they merge into a power block and fresh blocks drop in where the others were. Merging never costs you a piece of the track. Build a track from the burrow to the flag, then send the snake.'),
+  1: ('Turn and merge', 'Tap a block to turn it. Drag a block onto a neighbour of the SAME colour: they merge into a power block and leave gaps. Merge all you like: the game always keeps a way home. Build a track from the burrow to the flag, then send the snake.'),
   2: ('Slide, bigger merges, the Wand', 'Drag a block into an empty gap to slide it. A merge pulls in every block of that colour touching the one you drop on: 2 make a power block, 3 a super block, 4 or more a MEGA block. New booster: the Wand turns any plain block into a power block.'),
   3: ('Gems + super blasts', 'Gems ride on blocks: lead the snake over them. Two glowing power blocks wait side by side: drop one on the other for a SUPER BLAST. Two of a kind make their own blast; a MEGA block clears every blocker.'),
-  6: ('Boosters', 'Hammer smashes a blocker, or a block (a fresh one of the same shape drops in). Swap trades two blocks. Undo takes back a move. None of them cost moves.'),
+  6: ('Boosters', 'Hammer smashes a block or a blocker (never the last way home). Swap trades two blocks. Undo takes back a move. None of them cost moves.'),
   8: ('Colour chains', 'Blocks of one colour in a row along the track build a chain. Reach the chain goal.'),
   13: ('Snug joints', 'Every block is a puzzle piece. Where a knob sits in a socket along the snake’s track, the joint is snug and pays a bonus.'),
   21: ('Ice', 'Frozen blocks can’t move. A merge beside them, or the snake passing by, cracks the ice.'),

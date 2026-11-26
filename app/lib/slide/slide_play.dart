@@ -25,6 +25,14 @@ class SlideSeg {
   int exit;
 }
 
+/// One cell of a way home: where the snake comes in and goes out, and whether
+/// the block there stays put (turned only) or a loose block is slid in.
+class WayCell {
+  const WayCell(this.x, this.y, this.entry, this.out, this.stuck);
+  final int x, y, entry, out;
+  final bool stuck;
+}
+
 class SlideSnake {
   SlideSnake(this.route, this.visits);
   final List<SlideSeg> route;
@@ -226,23 +234,139 @@ class SlidePlay {
     b.tier = tier; // Q-1d: a block keeps its shape whatever its power (a Bridge is no longer turned into a cross)
   }
 
-  // ===== Q-1d: MERGES NEVER COST THE TRACK =====
-  // The owner: merging everything left no way out. A merge never takes a piece
-  // off the board: every block that joins is replaced on the spot by a fresh
-  // block of the SAME shape, turn and knobs (gems stay where they were) in a new
-  // colour. A merge only changes colours and powers — never the pieces or where
-  // they are — so the way out the level was built with is always still there
-  // (test/slide_test.dart merges everything on every level, then runs the snake).
+  // ===== Q-1e: THE PATH KEEPER =====
+  // The owner: merges should leave FEWER blocks, and the game must still always
+  // leave a way home. After every merge (and hammer blow) the keeper looks for a
+  // way home ([wayHome]): a chain of cells from the burrow to the flag that the
+  // blocks left can fill — stuck blocks (ice, honey, under the snake, or in a
+  // region with no gap to slide in) where they are, turned if they can turn;
+  // loose blocks slid in from their own region (straights for straight steps,
+  // corners for turns, tees and crosses for either). If a merge would leave no
+  // way home, the game keeps back just enough of the merged blocks (fresh blocks
+  // of the same shape in a new colour) for the way to stay open.
   final math.Random _rnd = math.Random(7);
-  void refill(int x, int y, SlideTile old, int avoid) {
+
+  static bool _fits(SlideTile t, int a, int b, bool canTurn) {
+    if (!canTurn) {
+      final m = t.edges;
+      return m[a] == 1 && m[b] == 1;
+    }
+    for (var r = 0; r < 4; r++) {
+      final m = edgesOf(t.type, r);
+      if (m[a] == 1 && m[b] == 1) return true;
+    }
+    return false;
+  }
+
+  /// A way home for the board as it is, or null: the cells from the burrow's
+  /// neighbour to the flag's, each with its way in / way out and whether its
+  /// block stays put. [budget] bounds the search (attempt counts, never time).
+  List<WayCell>? wayHome({int budget = 40000}) {
+    final d = findIn(grid, SlideType.den), e = findIn(grid, SlideType.exit);
+    if (d == null || e == null) return const [];
+    final occ = occupied;
+    final d0 = grid[d.$2][d.$1]!.edges.indexOf(1), eo = grid[e.$2][e.$1]!.edges.indexOf(1);
+    final gx = e.$1 + kDX[eo], gy = e.$2 + kDY[eo], lastOut = opp(eo);
+    String cls(int x, int y) {
+      if (x < 0 || y < 0 || x >= n || y >= n) return 'x';
+      final t = grid[y][x];
+      if (t == null) return 'free';
+      if (t.fixed) return 'x';
+      if (t.ice > 0 || t.honey || occ.contains(k(x, y))) return 'lock';
+      return 'free';
+    }
+
+    // loose blocks move only inside their own region of free cells
+    final comp = <String, int>{}, info = <List<int>>[]; // [straights, corners, flex, gaps]
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (cls(x, y) != 'free' || comp.containsKey(k(x, y))) continue;
+        final id = info.length, c = [0, 0, 0, 0];
+        info.add(c);
+        comp[k(x, y)] = id;
+        final q = <(int, int)>[(x, y)];
+        while (q.isNotEmpty) {
+          final (qx, qy) = q.removeAt(0);
+          final t = grid[qy][qx];
+          c[t == null ? 3 : t.type == SlideType.straight ? 0 : t.type == SlideType.corner ? 1 : 2]++;
+          for (var j = 0; j < 4; j++) {
+            final nx = qx + kDX[j], ny = qy + kDY[j];
+            if (cls(nx, ny) == 'free' && !comp.containsKey(k(nx, ny))) {
+              comp[k(nx, ny)] = id;
+              q.add((nx, ny));
+            }
+          }
+        }
+      }
+    }
+    var nodes = 0;
+    final path = <WayCell>[], seen = <String>{k(d.$1, d.$2)}, need = <int, List<int>>{};
+    bool ok() {
+      for (final MapEntry(key: id, value: v) in need.entries) {
+        final c = info[id];
+        if (v[0] > c[0] + c[2] || v[1] > c[1] + c[2] || v[0] + v[1] > c[0] + c[1] + c[2]) return false;
+      }
+      return true;
+    }
+
+    bool step(int x, int y, int entry) {
+      if (++nodes > budget) return false;
+      final kind = cls(x, y);
+      if (kind == 'x' || seen.contains(k(x, y))) return false;
+      final id = comp[k(x, y)];
+      final stuck = kind == 'lock' || (id != null && info[id][3] == 0);
+      seen.add(k(x, y));
+      final outs = [for (var o = 0; o < 4; o++) if (o != entry) o]
+        ..sort((a, b) => ((x + kDX[a] - gx).abs() + (y + kDY[a] - gy).abs()).compareTo((x + kDX[b] - gx).abs() + (y + kDY[b] - gy).abs()));
+      for (final o in outs) {
+        final t = grid[y][x], straight = o == opp(entry);
+        if (stuck) {
+          final canTurn = kind == 'free' || (t != null && t.honey && t.ice == 0 && !occ.contains(k(x, y)));
+          if (t == null || !_fits(t, entry, o, canTurn)) continue;
+        } else {
+          final v = need.putIfAbsent(id!, () => [0, 0]);
+          straight ? v[0]++ : v[1]++;
+        }
+        path.add(WayCell(x, y, entry, o, stuck));
+        final done = x == gx && y == gy && o == lastOut;
+        if (done ? ok() : step(x + kDX[o], y + kDY[o], opp(o))) {
+          seen.remove(k(x, y));
+          return true;
+        }
+        path.removeLast();
+        if (!stuck) straight ? need[id]![0]-- : need[id]![1]--;
+      }
+      seen.remove(k(x, y));
+      return false;
+    }
+
+    return step(d.$1 + kDX[d0], d.$2 + kDY[d0], opp(d0)) ? List.of(path) : null;
+  }
+
+  /// A fresh block of the same shape in a new colour, kept on the board for the way home.
+  void _keepBack(int x, int y, SlideTile old, int avoid) {
     final cols = [for (var c = 0; c < pack.length; c++) if (c != avoid) c];
-    final t = SlideTile(old.type, old.rot, cols.isEmpty ? 0 : cols[_rnd.nextInt(cols.length)])
+    grid[y][x] = SlideTile(old.type, old.rot, cols.isEmpty ? 0 : cols[_rnd.nextInt(cols.length)])
       ..knobs = List.of(old.knobs)
-      ..gem = old.gem
       ..onTrack = old.onTrack
       ..routeDirs = old.routeDirs;
-    grid[y][x] = t;
-    fx.add(SlideFx('refill', x, y, colour: t.c));
+    fx.add(SlideFx('refill', x, y));
+  }
+
+  /// After blocks left the board: if there is no way home, keep back just enough of them.
+  int _keepWayHome(List<(int, int, SlideTile)> removed, int avoid) {
+    var kept = 0;
+    for (var i = 0; i < removed.length && wayHome() == null; i++) {
+      final (x, y, t) = removed[i];
+      if (grid[y][x] != null) continue;
+      _keepBack(x, y, t, avoid);
+      kept++;
+    }
+    if (kept > 0) {
+      prog['kept'] = (prog['kept'] ?? 0) + kept;
+      fx.add(SlideFx('kept', 0, 0, n: kept, text: 'Kept $kept block${kept > 1 ? 's' : ''} so there is still a way home'));
+    }
+    return kept;
   }
 
   /// What a block brings to a merge: a plain block 1, a power block its tier + 1.
@@ -250,12 +374,21 @@ class SlidePlay {
 
   /// The rule (no drawing): what b becomes and who joined. Returns
   /// ('power' | 'super' | 'mega' | a blast's name ending in '!', members).
-  /// [ax], [ay]: where the dropped block came from (a fresh block fills it).
+  /// [ax], [ay]: where the dropped block came from (it leaves a gap there).
   (String, List<(int, int, SlideTile)>) applyMerge(SlideTile a, SlideTile b, int bx, int by, {int? ax, int? ay}) {
     prog['merges'] = prog['merges']! + 1;
     final skip = ax == null ? null : k(ax, ay!);
-    if (ax != null) refill(ax, ay!, a, b.c);
-    if (a.power != null && b.power != null && a.c != b.c) return (_blast(a, b, bx, by), const []);
+    final removed = <(int, int, SlideTile)>[];
+    if (ax != null) {
+      if (identical(grid[ay!][ax], a)) grid[ay][ax] = null;
+      removed.add((ax, ay, a));
+    }
+    if (a.gem) b.gem = true; // gems ride to the merged block
+    if (a.power != null && b.power != null && a.c != b.c) {
+      final what = _blast(a, b, bx, by);
+      _keepWayHome(removed, b.c);
+      return (what, const []);
+    }
     // same colour: the whole touching group joins, power blocks too; tiers add up
     final members = groupOf(b, bx, by, skip: skip);
     var units = mergeValue(a) + mergeValue(b);
@@ -263,13 +396,16 @@ class SlidePlay {
     for (final (x, y, t) in members) {
       units += mergeValue(t);
       kind ??= t.power;
-      refill(x, y, t, b.c);
+      if (t.gem) b.gem = true;
+      grid[y][x] = null;
+      removed.add((x, y, t));
     }
     kind ??= pack[b.c].kind;
     final tier = math.min(3, units - 1), over = units - 1 > 3 && spec.blastOn;
     makePower(b, kind, tier);
     hitAround(bx, by, 1, diagonal: tier >= 3);
     if (kind == PowerKind.bloom) hitAround(bx, by, tier, diagonal: true);
+    _keepWayHome(removed, b.c);
     if (over) return (_kindBlast(kind, b, bx, by), members); // past MEGA: the colour's own super blast
     return (tier >= 3 ? 'mega' : tier == 2 ? 'super' : 'power', members);
   }
@@ -405,7 +541,8 @@ class SlidePlay {
       t.ice = 0;
       prog['ice'] = prog['ice']! + 1;
     } else {
-      refill(x, y, t, t.c); // a fresh block of the same shape drops in
+      grid[y][x] = null;
+      _keepWayHome([(x, y, t)], t.c); // never the last way home
     }
     fx.add(SlideFx('hammer', x, y, colour: t.fixed ? -1 : t.c));
     _afterChange();
@@ -629,13 +766,12 @@ class SlidePlay {
   int progressOf(SlideGoal g) => g.type == 'escape' ? (goalMet(g) ? 1 : 0) : math.min(g.need, prog[g.type] ?? 0);
 
   void _finish() {
+    // Q-1e: reaching the flag always finishes the level; missed goals cap it at one star
     missed = level.goals.where((g) => !goalMet(g)).toList();
-    if (missed.isNotEmpty) {
-      fx.add(SlideFx('missed', 0, 0));
-      return;
-    }
     score += 200 + math.max(0, level.par - moves) * 25;
-    stars = moves <= level.par
+    stars = missed.isNotEmpty
+        ? 1
+        : moves <= level.par
         ? 3
         : moves <= level.par + math.max(3, (level.par * .5).ceil())
             ? 2
@@ -671,14 +807,108 @@ class SlidePlay {
         ..add(id)
         ..add(a.pairs!);
     }
-    if (mergeAll) p.mergeEverything();
+    if (mergeAll) {
+      // merge everything on the board as the player gets it, then lay the
+      // keeper's way home (the slides and turns a player would make) and run
+      p.grid = cloneGrid(lv.grid);
+      p.conn = connectedIn(p.grid);
+      p.mergeEverything();
+      final way = p.wayHome();
+      if (way == null) return ['no way home'];
+      p.buildWay(way);
+      p.conn = connectedIn(p.grid);
+    }
     p.go();
     for (var i = 0; i < 60 * 300 && !p.snake!.done && !p.snake!.failed; i++) {
       p.step(1 / 60);
     }
     if (!p.snake!.done) return ['trapped'];
-    // (a colour chain can be recoloured away by merges; every other goal must hold)
-    return [for (final g in lv.goals.where((g) => !p.goalMet(g) && !(mergeAll && g.type == 'chain'))) '${g.type} ${p.prog[g.type]}/${g.need}'];
+    if (mergeAll) return const []; // (goals may be missed after merging everything; the flag still finishes the level)
+    return [for (final g in lv.goals.where((g) => !p.goalMet(g))) '${g.type} ${p.prog[g.type]}/${g.need}'];
+  }
+
+  /// Test helper: lay a way home — loose blocks slid into its cells (exact shapes
+  /// first, then tees / crosses), every block on it turned to fit.
+  void buildWay(List<WayCell> way) {
+    bool isFree(int x, int y) {
+      final t = grid[y][x];
+      return t == null || (!t.fixed && t.ice == 0 && !t.honey);
+    }
+
+    final comp = <String, int>{};
+    var nid = 0;
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (!isFree(x, y) || comp.containsKey(k(x, y))) continue;
+        final q = <(int, int)>[(x, y)];
+        comp[k(x, y)] = nid;
+        while (q.isNotEmpty) {
+          final (qx, qy) = q.removeAt(0);
+          for (var j = 0; j < 4; j++) {
+            final nx = qx + kDX[j], ny = qy + kDY[j];
+            if (nx >= 0 && ny >= 0 && nx < n && ny < n && isFree(nx, ny) && !comp.containsKey(k(nx, ny))) {
+              comp[k(nx, ny)] = nid;
+              q.add((nx, ny));
+            }
+          }
+        }
+        nid++;
+      }
+    }
+    final gaps = <int>{
+      for (var y = 0; y < n; y++)
+        for (var x = 0; x < n; x++)
+          if (isFree(x, y) && grid[y][x] == null) comp[k(x, y)]!
+    };
+    final pools = <int, List<SlideTile>>{}, cells = <int, List<(int, int)>>{};
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final id = comp[k(x, y)];
+        if (id == null || !gaps.contains(id)) continue;
+        cells.putIfAbsent(id, () => []).add((x, y));
+        final t = grid[y][x];
+        if (t != null) pools.putIfAbsent(id, () => []).add(t);
+        grid[y][x] = null;
+      }
+    }
+    bool turnTo(SlideTile t, int a, int b) {
+      for (var r = 0; r < 4; r++) {
+        final m = edgesOf(t.type, r);
+        if (m[a] == 1 && m[b] == 1) {
+          t.rot = r;
+          t.rv = r.toDouble();
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (final c in way.where((c) => c.stuck)) {
+      final t = grid[c.y][c.x];
+      if (t != null && t.ice == 0) turnTo(t, c.entry, c.out);
+    }
+    final used = <String>{};
+    for (final exact in [true, false]) {
+      for (final c in way) {
+        if (c.stuck || used.contains(k(c.x, c.y))) continue;
+        final pool = pools[comp[k(c.x, c.y)]] ?? [];
+        final straight = c.out == opp(c.entry);
+        final i = pool.indexWhere((t) => exact
+            ? t.type == (straight ? SlideType.straight : SlideType.corner)
+            : (t.type == SlideType.tee || t.type == SlideType.cross));
+        if (i < 0) continue;
+        final t = pool.removeAt(i);
+        turnTo(t, c.entry, c.out);
+        grid[c.y][c.x] = t;
+        used.add(k(c.x, c.y));
+      }
+    }
+    for (final MapEntry(key: id, value: list) in cells.entries) {
+      final pool = pools[id] ?? [];
+      for (final (x, y) in list) {
+        if (grid[y][x] == null && pool.isNotEmpty && !used.contains(k(x, y))) grid[y][x] = pool.removeAt(0);
+      }
+    }
   }
 
   /// Test helper: make every legal merge on the board, again and again (≤ [limit]).

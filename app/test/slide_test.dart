@@ -27,27 +27,40 @@ void main() {
     }
   });
 
-  test('the owner (Q-1d): merge EVERYTHING on every level and there is still a way out', () {
+  test('the owner (Q-1e): merges leave FEWER blocks, and every level always keeps a way home', () {
+    var removedTotal = 0, keptTotal = 0;
     for (var L = 1; L <= 90; L++) {
-      expect(SlidePlay.solveCheck(buildSlideLevel(L), mergeAll: true), isEmpty, reason: 'level $L after every merge');
+      final lv = buildSlideLevel(L);
+      expect(SlidePlay(lv).wayHome(), isNotNull, reason: 'level $L starts with a way home');
+      expect(SlidePlay.solveCheck(lv, mergeAll: true), isEmpty, reason: 'level $L: merge everything, then the snake still reaches the flag');
+      final p = SlidePlay(lv);
+      final before = p.grid.expand((r) => r).whereType<SlideTile>().length;
+      final made = p.mergeEverything();
+      final after = p.grid.expand((r) => r).whereType<SlideTile>().length;
+      if (L <= 2) expect(made, greaterThan(0));
+      if (made > 0) expect(after, lessThan(before), reason: 'level $L: merges really thin the board out');
+      expect(p.wayHome(), isNotNull, reason: 'level $L keeps a way home');
+      removedTotal += before - after;
+      keptTotal += p.prog['kept'] ?? 0;
     }
+    // ignore: avoid_print
+    print('blocks merged away: $removedTotal, kept back for the way home: $keptTotal');
   });
 
-  test('a merge never changes the pieces: shapes, turns and gaps stay where they were', () {
-    for (var L = 1; L <= 90; L++) {
-      final p = SlidePlay(buildSlideLevel(L));
-      final before = [for (final row in p.grid) [for (final t in row) t == null ? '.' : '${t.type.name}${t.rot % 4}']];
-      final made = p.mergeEverything();
-      if (L <= 2) expect(made, greaterThan(0));
-      for (var y = 0; y < p.n; y++) {
-        for (var x = 0; x < p.n; x++) {
-          final t = p.grid[y][x];
-          final now = t == null ? '.' : '${t.type.name}${t.rot % 4}';
-          if (before[y][x].startsWith('crate')) continue; // a crate can break into a gap
-          expect(now, before[y][x], reason: 'level $L cell $x,$y');
-        }
+  test('reaching the flag always finishes: missed goals give one star', () {
+    final lv = buildSlideLevel(3); // gems to collect
+    final p = SlidePlay(lv)..grid = cloneGrid(lv.solved);
+    for (final row in p.grid) {
+      for (final t in row) {
+        t?.gem = false;
       }
     }
+    p.go();
+    for (var i = 0; i < 60 * 120 && p.stars == null; i++) {
+      p.step(1 / 60);
+    }
+    expect(p.stars, 1);
+    expect(p.missed.map((g) => g.type), contains('gems'));
   });
 
   test('no level starts solved: the scrambled boards trap the snake', () {
@@ -89,7 +102,7 @@ void main() {
     expect((r.$1, p.grid[0][1]!.tier, r.$2.length), ('power', 1, 0));
     p = board(['00022', '11122', '33333', '33333', '33333']);
     r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
-    expect((r.$1, p.grid[0][1]!.tier, r.$2.length, p.grid[0][2]!.type, p.grid[0][2]!.c != 0), ('super', 2, 1, SlideType.straight, true), reason: 'a fresh block of the same shape fills the member’s place');
+    expect((r.$1, p.grid[0][1]!.tier, r.$2.length, p.grid[0][2], p.grid[0][0]), ('super', 2, 1, null, null), reason: 'merged blocks leave gaps');
     p = board(['00022', '10122', '33333', '33333', '33333']);
     r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
     expect((r.$1, p.grid[0][1]!.tier, r.$2.length), ('mega', 3, 2));
@@ -113,7 +126,7 @@ void main() {
     }
     r = p.applyMerge(p.grid[0][0]!, p.grid[1][0]!, 0, 1, ax: 0, ay: 0);
     expect(r.$1, 'Fortress! +3 shields', reason: 'four powers go past MEGA: the colour blasts');
-    expect((p.grid[1][0]!.tier, p.grid[2][0]!.power, p.grid[3][0]!.power, p.grid[0][0]!.power), (3, null, null, null));
+    expect((p.grid[1][0]!.tier, p.grid[2][0], p.grid[3][0], p.grid[0][0]), (3, null, null, null));
     // levels 1-2: no blasts yet, so past MEGA is refused, but power + power merges
     final q = SlidePlay(buildSlideLevel(1));
     q.grid = [
