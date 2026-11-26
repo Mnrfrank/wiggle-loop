@@ -41,6 +41,29 @@ void tapAt(SlideScene s, Offset p, {double hold = 0}) {
   s.pointerUp(1, p, hold);
 }
 
+/// Drag the first block that can merge onto its neighbour, with real pointer events.
+Future<bool> dragMerge(WiggleGame game, SlideScene s) async {
+  for (var y = 0; y < s.play.n; y++) {
+    for (var x = 0; x < s.play.n; x++) {
+      for (var d = 0; d < 4; d++) {
+        final nx = x + kDX[d], ny = y + kDY[d];
+        if (s.play.at(x, y) == null || s.play.at(nx, ny) == null || s.play.liftRefusal(x, y) != null || s.play.mergeRefusal(x, y, nx, ny) != null) continue;
+        final before = s.play.prog['merges']!;
+        final from = s.centre(x, y), to = s.centre(nx, ny);
+        s.pointerDown(1, from, 0);
+        for (var k = 1; k <= 6; k++) {
+          s.pointerMove(1, Offset.lerp(from, to, k / 6)!, k * 16.0);
+        }
+        await frames(game, 4, draw: false);
+        await shot(game, 'drag');
+        s.pointerUp(1, to, 120);
+        return s.play.prog['merges']! > before;
+      }
+    }
+  }
+  return false;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -110,6 +133,12 @@ void main() {
     tapAt(s, s.centre(loose.$1, loose.$2));
     expect(s.play.at(loose.$1, loose.$2)!.rot, rot + 1);
     await frames(game, 10);
+    // the owner's video: on level 1 a drag onto a same-colour neighbour MERGES
+    expect(await dragMerge(game, s), isTrue, reason: 'level 1 merges');
+    expect(s.play.prog['merges'], 1);
+    expect(s.overlay, isNull);
+    await frames(game, 20);
+    await shot(game, 'merge1');
     // solved board → GO → win overlay
     s.play.grid = cloneGrid(s.level.solved);
     s.play.go();
@@ -131,25 +160,7 @@ void main() {
     await game.ready();
     s = game.scene as SlideScene;
     if (s.overlay != null) s.onBack();
-    var merged = false;
-    for (var y = 0; y < s.play.n && !merged; y++) {
-      for (var x = 0; x < s.play.n && !merged; x++) {
-        for (var d = 0; d < 4 && !merged; d++) {
-          final nx = x + kDX[d], ny = y + kDY[d];
-          if (s.play.at(x, y) == null || s.play.at(nx, ny) == null || s.play.liftRefusal(x, y) != null || s.play.mergeRefusal(x, y, nx, ny) != null) continue;
-          final from = s.centre(x, y), to = s.centre(nx, ny);
-          s.pointerDown(1, from, 0);
-          for (var k = 1; k <= 6; k++) {
-            s.pointerMove(1, Offset.lerp(from, to, k / 6)!, k * 16.0);
-          }
-          await frames(game, 4, draw: false);
-          await shot(game, 'drag');
-          s.pointerUp(1, to, 120);
-          merged = s.play.prog['merges']! > 0;
-        }
-      }
-    }
-    expect(merged, isTrue);
+    expect(await dragMerge(game, s), isTrue);
     await frames(game, 8);
     await shot(game, 'merge');
     await frames(game, 120);

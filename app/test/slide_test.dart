@@ -41,6 +41,25 @@ void main() {
     }
   });
 
+  test('the owner: merging from level 1, a ready pair to merge on every level, blasts to try from level 3', () {
+    for (var L = 1; L <= 60; L++) {
+      final p = SlidePlay(buildSlideLevel(L));
+      var canMerge = false, canBlast = false;
+      for (var y = 0; y < p.n; y++) {
+        for (var x = 0; x < p.n; x++) {
+          for (var d = 0; d < 4; d++) {
+            final nx = x + kDX[d], ny = y + kDY[d];
+            if (p.at(x, y) == null || p.at(nx, ny) == null || p.liftRefusal(x, y) != null || p.mergeRefusal(x, y, nx, ny) != null) continue;
+            canMerge = true;
+            if (p.at(x, y)!.power != null && p.at(nx, ny)!.power != null) canBlast = true;
+          }
+        }
+      }
+      expect(canMerge, isTrue, reason: 'level $L has a merge ready');
+      if (L == 3) expect(canBlast, isTrue, reason: 'level 3 shows a super blast');
+    }
+  });
+
   test('merges by group size: 2 → power, 3 → super, 4+ → MEGA', () {
     var p = board(['00122', '11222', '33333', '33333', '33333']);
     var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');

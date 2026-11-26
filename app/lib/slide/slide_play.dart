@@ -145,11 +145,9 @@ class SlidePlay {
     if (b.fixed) return b.type == SlideType.crate ? 'Crates don’t merge: break them' : 'That piece is fixed';
     if (b.ice > 0) return 'Frozen: crack the ice first';
     if (occupied.contains(k(bx, by))) return 'The snake is on that block';
-    if (!spec.mergeOn) return 'Merging opens in Glass Lagoon (level 11)';
-    if (a.power != null && b.power != null) return spec.blastOn ? null : 'Two power blocks make a super blast from level 25';
+    if (a.power != null && b.power != null) return spec.blastOn ? null : 'Two power blocks make a super blast from level 3';
     if (a.c != b.c) return 'Only the same colour merges';
     if (a.power != null || b.power != null) {
-      if (!spec.superOn) return 'Levelling up power blocks opens at level 15';
       if ((a.power != null ? a.tier : b.tier) >= 3) return 'Already MEGA';
     }
     return null;

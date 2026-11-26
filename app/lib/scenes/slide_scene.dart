@@ -138,7 +138,7 @@ class SlideScene extends Screen {
     _clearBodies();
     final intro = kSlideIntros[L];
     if (intro != null && !game.progress.seen.contains('slide.$L')) {
-      _showOverlay('intro', intro.$1, intro.$2 + (L >= 11 ? '\n\n${_powerList()}' : ''), [('Let’s go', () {
+      _showOverlay('intro', intro.$1, '${intro.$2}\n\n${_powerList()}', [('Let’s go', () {
         game.progress.seen.add('slide.$L');
         game.saveProgress();
         _closeOverlay();
