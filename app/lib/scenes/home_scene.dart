@@ -12,6 +12,7 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../game/wiggle_game.dart' show gameLog;
 import '../meta/labs.dart';
 import '../levels/chapters.dart';
 import '../levels/endless.dart' show chapterSpec;
