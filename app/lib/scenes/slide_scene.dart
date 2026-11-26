@@ -273,6 +273,9 @@ class SlideScene extends Screen {
           _sound('sfx_wave');
           _sound('sfx_chapter');
           _buzz(Buzz.heavy);
+        case 'refill': // Q-1d: a fresh block drops into a merged block's place
+          final t = play.at(f.x, f.y);
+          if (t != null) t.birthAt = now + .15 + _rnd.nextDouble() * .12;
         case 'rainbow':
           final t = play.at(f.x, f.y);
           if (t != null) {

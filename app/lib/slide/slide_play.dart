@@ -175,9 +175,8 @@ class SlidePlay {
     final r = mergeRefusal(x, y, tx, ty);
     if (r != null) return r;
     _push();
-    grid[y][x] = null;
     moves++;
-    final res = applyMerge(t, tg, tx, ty, skip: k(x, y));
+    final res = applyMerge(t, tg, tx, ty, ax: x, ay: y);
     mergeChain = _clock - _mergeAt < 3.5 ? mergeChain + 1 : 1;
     _mergeAt = _clock;
     final what = res.$1, members = res.$2;
@@ -224,12 +223,26 @@ class SlidePlay {
 
   void makePower(SlideTile b, PowerKind kind, int tier) {
     b.power = kind;
-    b.tier = tier;
-    if (kind == PowerKind.bridge && b.type != SlideType.cross) {
-      b.type = SlideType.cross;
-      b.rot = 0;
-      b.rv = 0;
-    }
+    b.tier = tier; // Q-1d: a block keeps its shape whatever its power (a Bridge is no longer turned into a cross)
+  }
+
+  // ===== Q-1d: MERGES NEVER COST THE TRACK =====
+  // The owner: merging everything left no way out. A merge never takes a piece
+  // off the board: every block that joins is replaced on the spot by a fresh
+  // block of the SAME shape, turn and knobs (gems stay where they were) in a new
+  // colour. A merge only changes colours and powers — never the pieces or where
+  // they are — so the way out the level was built with is always still there
+  // (test/slide_test.dart merges everything on every level, then runs the snake).
+  final math.Random _rnd = math.Random(7);
+  void refill(int x, int y, SlideTile old, int avoid) {
+    final cols = [for (var c = 0; c < pack.length; c++) if (c != avoid) c];
+    final t = SlideTile(old.type, old.rot, cols.isEmpty ? 0 : cols[_rnd.nextInt(cols.length)])
+      ..knobs = List.of(old.knobs)
+      ..gem = old.gem
+      ..onTrack = old.onTrack
+      ..routeDirs = old.routeDirs;
+    grid[y][x] = t;
+    fx.add(SlideFx('refill', x, y, colour: t.c));
   }
 
   /// What a block brings to a merge: a plain block 1, a power block its tier + 1.
@@ -237,19 +250,20 @@ class SlidePlay {
 
   /// The rule (no drawing): what b becomes and who joined. Returns
   /// ('power' | 'super' | 'mega' | a blast's name ending in '!', members).
-  (String, List<(int, int, SlideTile)>) applyMerge(SlideTile a, SlideTile b, int bx, int by, {String? skip}) {
+  /// [ax], [ay]: where the dropped block came from (a fresh block fills it).
+  (String, List<(int, int, SlideTile)>) applyMerge(SlideTile a, SlideTile b, int bx, int by, {int? ax, int? ay}) {
     prog['merges'] = prog['merges']! + 1;
-    if (a.gem) b.gem = true; // gems ride to the merged block
+    final skip = ax == null ? null : k(ax, ay!);
+    if (ax != null) refill(ax, ay!, a, b.c);
     if (a.power != null && b.power != null && a.c != b.c) return (_blast(a, b, bx, by), const []);
     // same colour: the whole touching group joins, power blocks too; tiers add up
     final members = groupOf(b, bx, by, skip: skip);
     var units = mergeValue(a) + mergeValue(b);
     var kind = b.power ?? a.power;
     for (final (x, y, t) in members) {
-      if (t.gem) b.gem = true;
       units += mergeValue(t);
       kind ??= t.power;
-      grid[y][x] = null;
+      refill(x, y, t, b.c);
     }
     kind ??= pack[b.c].kind;
     final tier = math.min(3, units - 1), over = units - 1 > 3 && spec.blastOn;
@@ -391,7 +405,7 @@ class SlidePlay {
       t.ice = 0;
       prog['ice'] = prog['ice']! + 1;
     } else {
-      grid[y][x] = null;
+      refill(x, y, t, t.c); // a fresh block of the same shape drops in
     }
     fx.add(SlideFx('hammer', x, y, colour: t.fixed ? -1 : t.c));
     _afterChange();
@@ -632,7 +646,8 @@ class SlidePlay {
   /// Test helper: from the SOLVED board, make the merges the level asks for
   /// and run the snake to the end. Returns the goals missed (empty = cleared),
   /// or ['trapped'].
-  static List<String> solveCheck(SlideLevel lv, {bool scrambled = false}) {
+  /// [mergeAll]: then make every merge there is (again and again) before the run.
+  static List<String> solveCheck(SlideLevel lv, {bool scrambled = false, bool mergeAll = false}) {
     final p = SlidePlay(lv)..grid = cloneGrid(scrambled ? lv.grid : lv.solved);
     p.conn = connectedIn(p.grid);
     final where = <int, (int, int)>{};
@@ -648,18 +663,43 @@ class SlidePlay {
       if (a == null || a.pairs == null || done.contains(id)) continue;
       final pb = where[a.pairs];
       if (pb == null) continue;
-      final b = p.grid[pb.$2][pb.$1]!;
-      p.grid[y][x] = null;
-      p.applyMerge(a, b, pb.$1, pb.$2, skip: p.k(x, y));
+      final b = p.grid[pb.$2][pb.$1];
+      if (b == null || b.id != a.pairs) continue;
+      p.applyMerge(a, b, pb.$1, pb.$2, ax: x, ay: y);
+      p.conn = connectedIn(p.grid);
       done
         ..add(id)
         ..add(a.pairs!);
     }
+    if (mergeAll) p.mergeEverything();
     p.go();
     for (var i = 0; i < 60 * 300 && !p.snake!.done && !p.snake!.failed; i++) {
       p.step(1 / 60);
     }
     if (!p.snake!.done) return ['trapped'];
-    return [for (final g in lv.goals.where((g) => !p.goalMet(g))) '${g.type} ${p.prog[g.type]}/${g.need}'];
+    // (a colour chain can be recoloured away by merges; every other goal must hold)
+    return [for (final g in lv.goals.where((g) => !p.goalMet(g) && !(mergeAll && g.type == 'chain'))) '${g.type} ${p.prog[g.type]}/${g.need}'];
+  }
+
+  /// Test helper: make every legal merge on the board, again and again (≤ [limit]).
+  int mergeEverything({int limit = 80}) {
+    var made = 0;
+    for (; made < limit; made++) {
+      (int, int, int, int)? found;
+      for (var y = 0; y < n && found == null; y++) {
+        for (var x = 0; x < n && found == null; x++) {
+          for (var d = 0; d < 4 && found == null; d++) {
+            final a = at(x, y), nx = x + kDX[d], ny = y + kDY[d];
+            if (a != null && at(nx, ny) != null && a.movable && mergeRefusal(x, y, nx, ny) == null) found = (x, y, nx, ny);
+          }
+        }
+      }
+      if (found == null) break;
+      final (x, y, nx, ny) = found;
+      applyMerge(at(x, y)!, at(nx, ny)!, nx, ny, ax: x, ay: y);
+      conn = connectedIn(grid);
+    }
+    fx.clear();
+    return made;
   }
 }

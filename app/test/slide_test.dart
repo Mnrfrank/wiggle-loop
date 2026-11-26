@@ -27,6 +27,29 @@ void main() {
     }
   });
 
+  test('the owner (Q-1d): merge EVERYTHING on every level and there is still a way out', () {
+    for (var L = 1; L <= 90; L++) {
+      expect(SlidePlay.solveCheck(buildSlideLevel(L), mergeAll: true), isEmpty, reason: 'level $L after every merge');
+    }
+  });
+
+  test('a merge never changes the pieces: shapes, turns and gaps stay where they were', () {
+    for (var L = 1; L <= 90; L++) {
+      final p = SlidePlay(buildSlideLevel(L));
+      final before = [for (final row in p.grid) [for (final t in row) t == null ? '.' : '${t.type.name}${t.rot % 4}']];
+      final made = p.mergeEverything();
+      if (L <= 2) expect(made, greaterThan(0));
+      for (var y = 0; y < p.n; y++) {
+        for (var x = 0; x < p.n; x++) {
+          final t = p.grid[y][x];
+          final now = t == null ? '.' : '${t.type.name}${t.rot % 4}';
+          if (before[y][x].startsWith('crate')) continue; // a crate can break into a gap
+          expect(now, before[y][x], reason: 'level $L cell $x,$y');
+        }
+      }
+    }
+  });
+
   test('no level starts solved: the scrambled boards trap the snake', () {
     for (var L = 1; L <= 60; L++) {
       expect(SlidePlay.solveCheck(buildSlideLevel(L), scrambled: true), isNotEmpty, reason: 'level $L');
@@ -62,17 +85,17 @@ void main() {
 
   test('merges by group size: 2 → power, 3 → super, 4+ → MEGA', () {
     var p = board(['00122', '11222', '33333', '33333', '33333']);
-    var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
+    var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
     expect((r.$1, p.grid[0][1]!.tier, r.$2.length), ('power', 1, 0));
     p = board(['00022', '11122', '33333', '33333', '33333']);
-    r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
-    expect((r.$1, p.grid[0][1]!.tier, r.$2.length, p.grid[0][2]), ('super', 2, 1, null));
+    r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
+    expect((r.$1, p.grid[0][1]!.tier, r.$2.length, p.grid[0][2]!.type, p.grid[0][2]!.c != 0), ('super', 2, 1, SlideType.straight, true), reason: 'a fresh block of the same shape fills the member’s place');
     p = board(['00022', '10122', '33333', '33333', '33333']);
-    r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
+    r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
     expect((r.$1, p.grid[0][1]!.tier, r.$2.length), ('mega', 3, 2));
     p = board(['00022', '11122', '33333', '33333', '33333']);
     p.makePower(p.grid[0][1]!, PowerKind.sun, 1);
-    p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
+    p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
     expect((p.grid[0][1]!.tier, p.grid[0][1]!.power), (3, PowerKind.sun), reason: 'a power block levels up by what it swallows');
   });
 
@@ -81,16 +104,16 @@ void main() {
     p.makePower(p.grid[0][0]!, PowerKind.sun, 1);
     p.makePower(p.grid[0][1]!, PowerKind.sun, 1);
     expect(p.mergeRefusal(0, 0, 1, 0), isNull);
-    var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, skip: '0,0');
+    var r = p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0, ax: 0, ay: 0);
     expect((r.$1, p.grid[0][1]!.tier), ('mega', 3), reason: 'power 1 + power 1 = MEGA');
     // the owner's screenshot: a column of same-colour power blocks merges into one
     p = board(['02222', '02222', '02222', '02222', '11111']);
     for (var y = 0; y < 4; y++) {
       p.makePower(p.grid[y][0]!, PowerKind.shield, 1);
     }
-    r = p.applyMerge(p.grid[0][0]!, p.grid[1][0]!, 0, 1, skip: '0,0');
+    r = p.applyMerge(p.grid[0][0]!, p.grid[1][0]!, 0, 1, ax: 0, ay: 0);
     expect(r.$1, 'Fortress! +3 shields', reason: 'four powers go past MEGA: the colour blasts');
-    expect((p.grid[1][0]!.tier, p.grid[2][0], p.grid[3][0]), (3, null, null));
+    expect((p.grid[1][0]!.tier, p.grid[2][0]!.power, p.grid[3][0]!.power, p.grid[0][0]!.power), (3, null, null, null));
     // levels 1-2: no blasts yet, so past MEGA is refused, but power + power merges
     final q = SlidePlay(buildSlideLevel(1));
     q.grid = [
@@ -132,7 +155,7 @@ void main() {
     p.makePower(p.grid[0][0]!, PowerKind.bridge, 1);
     p.makePower(p.grid[0][1]!, PowerKind.bridge, 1);
     expect(p.applyMerge(p.grid[0][0]!, p.grid[0][1]!, 1, 0).$1, 'Crossroads!');
-    expect((p.grid[0][1]!.power, p.grid[0][1]!.tier, p.grid[0][1]!.type), (PowerKind.bridge, 3, SlideType.cross));
+    expect((p.grid[0][1]!.power, p.grid[0][1]!.tier, p.grid[0][1]!.type), (PowerKind.bridge, 3, SlideType.straight));
 
     p = board(['01111', '22222', '22222', '22222', '22222']);
     p.makePower(p.grid[0][0]!, PowerKind.prism, 1);
