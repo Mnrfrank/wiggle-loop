@@ -21,6 +21,10 @@ const cmd = (c) => p.evaluate((c) => window.wiggle2cmd(c), c);
 const wait = (ms) => p.waitForTimeout(ms);
 const sx = (x) => (x + OX) * Z, sy = (y) => (y + OY) * Z;
 // Q-1f: on a tall screen the home header rises and the dock settles: tap the real keys
+// Q-2: every page: the header rises by s.up, the play screen's dock settles by s.down,
+// a menu's list starts s.up higher
+async function bandTap(x, y) { const s = await st(); await tap(x, y < 400 ? y - (s.up || 0) : y >= 1450 ? y + (s.down || 0) : y); }
+async function menuTap(x, y) { const s = await st(); await tap(x, y - (s.up || 0)); }
 async function homeTap(x, y) { const s = await st(); const up = s.homeUp || 0, down = s.homeDown || 0; await tap(x, y < 400 ? y - up : y > 1500 ? y + down : y); }
 async function tap(x, y, hold = 0) { await p.mouse.move(sx(x), sy(y)); await p.mouse.down(); await wait(hold || 60); await p.mouse.up(); await wait(120); }
 async function swipe(x1, y1, x2, y2) { await p.mouse.move(sx(x1), sy(y1)); await p.mouse.down(); for (let i = 1; i <= 8; i++) { await p.mouse.move(sx(x1 + (x2 - x1) * i / 8), sy(y1 + (y2 - y1) * i / 8)); await wait(16); } await p.mouse.up(); await wait(300); }
@@ -63,28 +67,28 @@ await cmd('theme:candy'); await wait(3000); s = await st();
 // music volume dots at y 732 (x 560 + 108 i)
 await homeTap(978, 154); s = await st(); check('settings opens', s.scene === 'settings');
 const SW = [478, 854, 1222, 1350];
-for (const y of SW) await tap(540, y);
-await tap(192 + 2 * 232, 608); await tap(560 + 2 * 108, 732); // track 'Night', music volume 50 %
+for (const y of SW) await menuTap(540, y);
+await menuTap(192 + 2 * 232, 608); await menuTap(560 + 2 * 108, 732); // track 'Night', music volume 50 %
 await shot('02-settings-toggled');
-for (const y of SW) await tap(540, y); // restore
-await tap(192 + 3 * 232, 608); await tap(560 + 4 * 108, 732);
+for (const y of SW) await menuTap(540, y); // restore
+await menuTap(192 + 3 * 232, 608); await menuTap(560 + 4 * 108, 732);
 s = await st(); check('settings stays put while changed', s.scene === 'settings');
-await tap(108, 156); s = await st(); check('settings back -> home', s.scene === 'home');
+await menuTap(108, 156); s = await st(); check('settings back -> home', s.scene === 'home');
 
 // ---- skins ----
 await homeTap(900, 1802); s = await st(); check('skins opens', s.scene === 'skins');
-await tap(785, 330 + 10 + 200); await wait(300); await shot('03-skins-locked-toast');
-await tap(275, 330 + 10 + 200);
-await tap(108, 156); s = await st(); check('skins back -> home', s.scene === 'home');
+await menuTap(785, 330 + 10 + 200); await wait(300); await shot('03-skins-locked-toast');
+await menuTap(275, 330 + 10 + 200);
+await menuTap(108, 156); s = await st(); check('skins back -> home', s.scene === 'home');
 
 // ---- gallery, zen home button (the reported bug); E-10: no gallery <-> Zen swipes ----
 await homeTap(180, 1802); s = await st(); check('gallery opens', s.scene === 'gallery');
 await swipe(900, 1000, 200, 1000); s = await st(); check('a swipe on the gallery stays on the gallery (E-10)', s.scene === 'gallery', s.scene);
-await tap(108, 156); s = await st(); check('gallery back -> home', s.scene === 'home');
+await menuTap(108, 156); s = await st(); check('gallery back -> home', s.scene === 'home');
 await homeTap(540, 1802); s = await st(); check('zen nav from home', s.scene === 'zen');
 await shot('04-zen');
 await swipe(200, 1000, 900, 1000); s = await st(); check('a swipe right on zen stays on zen (E-10)', s.scene === 'zen', s.scene);
-await tap(108, 156); s = await st(); check('ZEN HOME BUTTON -> home (bug fix)', s.scene === 'home', s.scene);
+await menuTap(108, 156); s = await st(); check('ZEN HOME BUTTON -> home (bug fix)', s.scene === 'home', s.scene);
 
 // ---- campaign: level 1 with real taps for 3 stars ----
 await homeTap(540, 1626); s = await st(); check('first PLAY asks for a pace (E-4)', s.scene === 'home' && s.modePicker === true);
@@ -98,36 +102,36 @@ let grid = await gridOf();
 await build(3, grid);
 s = await until(x => x.phase === 'escaped' || x.phase === 'failed'); check('level 1: real taps -> escaped with 3 stars', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}★`);
 await wait(1200); await shot('05-level1-3stars');
-await tap(770, 1852); s = await st(); check('NEXT -> level 2', s.level === 1 && s.phase === 'build');
+await bandTap(770, 1852); s = await st(); check('NEXT -> level 2', s.level === 1 && s.phase === 'build');
 // level 2: 0 stars, 3: 1 star, 4: 2 stars — every star count by real taps
 for (const [lvl, want] of [[1, 0], [2, 1], [3, 2]]) {
   if ((await st()).level !== lvl) { await p.evaluate((l) => window.wiggle2goto(l), lvl); await wait(900); }
   grid = await gridOf(); await build(want, grid);
   s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
   check(`level ${lvl + 1}: real taps for ${want}★`, s.phase === 'escaped' && s.stars === want, `${s.phase} ${s.stars}★`);
-  await wait(1000); await tap(770, 1852);
+  await wait(1000); await bandTap(770, 1852);
 }
 
 // ---- pause menu: resume / restart / level map ----
 await p.evaluate(() => window.wiggle2goto(6)); await wait(900);
-await tap(963, 175); s = await st(); check('pause', s.paused === true); await shot('06-pause');
+await bandTap(963, 175); s = await st(); check('pause', s.paused === true); await shot('06-pause');
 await tap(540, 845); s = await st(); check('resume', s.paused === false);
 await tapTile(await gridOf(), 1, 1);
-await tap(963, 175); await tap(540, 1020); s = await st(); check('pause -> restart', !s.paused && s.phase === 'build' && s.level === 6);
-await tap(963, 175); await tap(540, 1162); s = await st(); check('pause -> level map', s.scene === 'home');
+await bandTap(963, 175); await tap(540, 1020); s = await st(); check('pause -> restart', !s.paused && s.phase === 'build' && s.level === 6);
+await bandTap(963, 175); await tap(540, 1162); s = await st(); check('pause -> level map', s.scene === 'home');
 
 // ---- fail, retry by board tap, hint, step back/skip (no video on web), slow-mo ----
 await p.evaluate(() => window.wiggle2goto(10)); await wait(900); grid = await gridOf();
 const hintsBefore = (await st()).hints;
-await tap(180, 1824); await wait(300); s = await st(); check('hint uses one hint', s.hints === hintsBefore - 1, `${hintsBefore} -> ${s.hints}`);
+await bandTap(180, 1824); await wait(300); s = await st(); check('hint uses one hint', s.hints === hintsBefore - 1, `${hintsBefore} -> ${s.hints}`);
 await cmd('plan:3'); const pl = (await st()).plan; const last = pl[pl.length - 1];
 for (let k = 0; k < (last.hold ? 1 : last.taps); k++) await tapTile(grid, last.x, last.y, last.hold);
 s = await until(x => x.phase === 'run', 4000); check('den joined -> snake sets off', s.phase === 'run');
 await wait(300); s = await st(); check('slow-mo button shown in run', s.buttons.includes('slowmo'));
-await tap(900, 1824); await wait(300); await shot('07-slowmo-novideo');
+await bandTap(900, 1824); await wait(300); await shot('07-slowmo-novideo');
 s = await until(x => x.phase === 'failed', 60000); check('unfinished route -> trapped', s.phase === 'failed', `bumped ${s.bumped}`);
 await wait(800); await shot('08-trapped'); check('RETRY + STEP BACK offered', s.buttons.includes('retry') && s.buttons.includes('stepback'), s.buttons.join(','));
-await tap(770, 1852); await wait(300); s = await st(); check('STEP BACK (free in Medium): the snake goes on', s.phase === 'run', s.phase);
+await bandTap(770, 1852); await wait(300); s = await st(); check('STEP BACK (free in Medium): the snake goes on', s.phase === 'run', s.phase);
 await shot('09-stepback');
 s = await until(x => x.phase === 'failed', 60000); check('still unfinished -> trapped again', s.phase === 'failed');
 await wait(800);
@@ -135,7 +139,7 @@ await tapTile(grid, 2, 2); s = await st(); check('tap board retries', s.phase ==
 await cmd('plan:3'); const pl2 = (await st()).plan; const last2 = pl2[pl2.length - 1];
 for (let k = 0; k < (last2.hold ? 1 : last2.taps); k++) await tapTile(grid, last2.x, last2.y, last2.hold);
 await until(x => x.phase === 'failed', 60000); await wait(700);
-await tap(310, 1852); s = await st(); check('RETRY button', s.phase === 'build');
+await bandTap(310, 1852); s = await st(); check('RETRY button', s.phase === 'build');
 // rotate count: a tap turns one tile clockwise and a hold turns it back (real input)
 await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed'); check('level 11 after fails: 3★ escape', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`);
 
@@ -144,7 +148,7 @@ await cmd('complete:24');
 await p.evaluate(() => window.wiggle2goto(24)); await wait(1000); grid = await gridOf();
 await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('finale: escaped 3★', s.phase === 'escaped' && s.stars === 3); await wait(1500); await shot('10-finale');
-await tap(770, 1852); await wait(800); s = await st(); await shot('11-after-finale');
+await bandTap(770, 1852); await wait(800); s = await st(); await shot('11-after-finale');
 await shot('11-celebration');
 await tap(540, 1505); await wait(800); s = await st(); check('chapter celebration CONTINUE -> home', s.scene === 'home', s.scene);
 
@@ -154,7 +158,7 @@ await homeTap(930, 1626); await wait(400); await shot('12-daily-card');
 await tap(540, 1345); await wait(1000); s = await st(); check('daily opens from the card', s.scene === 'game' && s.daily != null, JSON.stringify(s.daily));
 grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('daily: real taps escape 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`); await wait(1500); await shot('13-daily-done');
-await tap(770, 1852); await wait(800); s = await st(); check('daily DONE -> home, card open', s.scene === 'home'); await shot('14-daily-after');
+await bandTap(770, 1852); await wait(800); s = await st(); check('daily DONE -> home, card open', s.scene === 'home'); await shot('14-daily-after');
 await tap(920, 470); await wait(300);
 
 // ---- event: the calendar is pinned inside the Pumpkin Patch window (Oct 15 - Nov 15;
@@ -164,8 +168,8 @@ await homeTap(150, 1626); await wait(400); await shot('15-event-card');
 await tap(540, 1345); await wait(1000); s = await st(); check('event level opens', s.scene === 'game', s.scene);
 grid = await gridOf(); await build(2, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('event level 1: real taps 2★', s.phase === 'escaped' && s.stars === 2, `${s.phase} ${s.stars}`); await wait(1200);
-await tap(770, 1852); await wait(900); s = await st(); check('event NEXT -> level 2', s.scene === 'game' && s.phase === 'build');
-await tap(108, 180); await wait(500); s = await st(); check('game home button -> home', s.scene === 'home');
+await bandTap(770, 1852); await wait(900); s = await st(); check('event NEXT -> level 2', s.scene === 'game' && s.phase === 'build');
+await bandTap(108, 180); await wait(500); s = await st(); check('game home button -> home', s.scene === 'home');
 await shot('17-event-card-back'); await tap(920, 470); await wait(300);
 
 // ---- zen play with real taps ----
@@ -176,10 +180,10 @@ await tap(410, 1455); await wait(1000); s = await st();
 check('zen PLAY opens a zen level', s.scene === 'game' && s.zen === true, JSON.stringify([s.scene, s.zen]));
 grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
 check('zen: escaped, no stars awarded', s.phase === 'escaped'); await wait(1000);
-const zl = s.level; await tap(770, 1852); await wait(900); s = await st();
+const zl = s.level; await bandTap(770, 1852); await wait(900); s = await st();
 check('zen NEXT -> another random level', s.scene === 'game' && s.zen === true && s.level !== zl, JSON.stringify([s.scene, zl, s.level]));
-await tap(108, 180); await wait(500); s = await st(); check('zen game button -> zen page', s.scene === 'zen');
-await tap(108, 156); s = await st(); check('zen page home button -> home', s.scene === 'home');
+await bandTap(108, 180); await wait(500); s = await st(); check('zen game button -> zen page', s.scene === 'zen');
+await menuTap(108, 156); s = await st(); check('zen page home button -> home', s.scene === 'home');
 
 // ---- H-1: past the designed 500, chapter 21 is made from its own seeds ----
 await p.evaluate(() => window.wiggle2goto(500)); s = await until(x => x.scene === 'game' && x.level === 500, 30000);

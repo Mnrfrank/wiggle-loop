@@ -27,6 +27,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../board/routes.dart' show tapPlan;
 import '../board/snake.dart' show RunPhase;
 import '../game/wiggle_game.dart';
+import '../scenes/home_scene.dart';
 import '../scenes/game_scene.dart';
 import '../scenes/mode_panel.dart' show modeRow;
 
@@ -199,7 +200,9 @@ class GameLoop {
 
   Future<void> _tour() async {
     await wait(2500);
-    await tap(const Offset(540, 1660)); // PLAY
+    // PLAY where it really is (Q-2: on a tall phone the dock settles lower)
+    final home = game.scene;
+    await tap(home is HomeScene ? home.buttonsForTest.firstWhere((b) => b.id == 'play').rect.center : const Offset(540, 1660));
     // E-4: the first PLAY asks for a pace; Medium starts level 1
     if (!game.progress.modeChosen) {
       check('pace picker before the first level', game.sceneId == 'home');

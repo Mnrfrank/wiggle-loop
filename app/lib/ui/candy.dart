@@ -112,7 +112,7 @@ class CandyButton {
     if (icon != null && label.isEmpty) {
       canvas.save();
       canvas.translate(at.dx, at.dy);
-      icon!(canvas, keyRect.shortestSide * 0.5, ink);
+      icon!(canvas, keyRect.shortestSide * 0.58, ink); // Q-2: bigger icons
       canvas.restore();
     } else {
       final t = _glassText ??= textPainter(label, Fonts.display(_size, color: ink));
@@ -129,8 +129,8 @@ class CandyButton {
     }
     canvas.restore();
     if (cap != null) {
-      final t = _cap ??= textPainter(cap, Fonts.body(30, color: Glass.text, weight: 800));
-      t.paint(canvas, Offset(rect.center.dx - t.width / 2, rect.bottom - 46));
+      final t = _cap ??= textPainter(cap, Fonts.body(35, color: Glass.text, weight: 900)); // Q-2: bolder captions
+      t.paint(canvas, Offset(rect.center.dx - t.width / 2, rect.bottom - 48));
     }
   }
 

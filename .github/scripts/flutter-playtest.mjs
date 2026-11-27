@@ -106,7 +106,9 @@ check('level 1 solved by real taps escapes with 3 stars', esc && /stars=3/.test(
 await sleep(2500);
 shot('04-escaped');
 
-check('NEXT opens level 2', await tapUntil(770, 1852, /level 2 start/, 3, 15000)); // NEXT
+// Q-2: the play screen's dock (and NEXT) settle on a tall screen: the game logs how far
+const playDown = (() => { const m = wiggleLines().map((l) => /play layout up=(\d+) down=(\d+)/.exec(l)).filter(Boolean).pop(); return m ? +m[2] : 0; })();
+check('NEXT opens level 2', await tapUntil(770, 1852 + playDown, /level 2 start/, 3, 15000)); // NEXT
 shot('05-level2');
 
 sh('adb shell input keyevent KEYCODE_HOME');

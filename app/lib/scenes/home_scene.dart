@@ -189,9 +189,7 @@ class HomeScene extends Screen {
   double get _mapBottom => kMapBottom + _down;
   Map<String, Rect>? _baseRects;
   void _fitTall() {
-    final v = game.visibleDesign, z = game.camera.viewfinder.zoom, pad = game.safeInsets;
-    final up = (-v.top - pad.top / z - 14).clamp(0.0, 240.0).roundToDouble();
-    final down = (v.bottom - kDesignH - pad.bottom / z - 14).clamp(0.0, 240.0).roundToDouble();
+    final (up, down) = tallBands(game);
     if (up != _up || down != _down || _baseRects == null) {
       // the play-test drivers read this to tap the real keys (web: debugState, Android: the log)
       gameLog('home layout up=${up.toInt()} down=${down.toInt()}');
