@@ -19,7 +19,7 @@ abstract class MenuScreen extends Screen {
 
   /// Screen y where the scrolling content starts (a screen with a fixed header
   /// part, like the board-style preview, starts it lower).
-  double get top => 330;
+  double get top => 330 - _up; // Q-2: the header rises on a tall phone, the list starts higher
   final Scroller scroll = Scroller();
   late CandyButton _back;
   CandyButton? _action; // optional title-bar button on the right (e.g. 'Board')
@@ -27,10 +27,10 @@ abstract class MenuScreen extends Screen {
   Offset? _downAt;
   int? _swipePointer; // E-9: a swipe belongs to the finger that started it
   // the header is looked up each frame (cached), so it follows the board live
-  TextPainter get _title => cachedText(title, Fonts.display(80, color: _night ? Palette.white : ink));
+  TextPainter get _title => cachedText(title, Fonts.display(88, color: _night ? Palette.white : ink)); // Q-2: bigger
   TextPainter get _sub => cachedText(subtitle,
-      Fonts.body(38, color: _night ? Palette.white.withValues(alpha: 0.8) : harmony.inkSoft),
-      maxWidth: 760); // E-10: kept clear of the back key (it ends at x 174, y 216)
+      Fonts.body(40, color: _night ? Palette.white.withValues(alpha: 0.85) : harmony.inkSoft, weight: 800),
+      maxWidth: 860); // Q-2: bigger, one line on most pages // E-10: kept clear of the back key (it ends at x 174, y 216)
 
   /// The player's hour of the journey (their place on the map).
   /// H-1: past chapter 20 a new day begins every 20 chapters (as the map).
@@ -44,6 +44,7 @@ abstract class MenuScreen extends Screen {
   /// white under the night sky of the last chapters.
   Color get onSkyInk => _night ? Palette.white : ink;
   double t = 0;
+  double _up = 0; // Q-2: how far the header rose (tall phones)
 
   double get contentHeight;
   void paintContent(Canvas canvas); // content coords: y=0 at the top of the list
@@ -86,6 +87,12 @@ abstract class MenuScreen extends Screen {
   @override
   void update(double dt) {
     t += dt;
+    final up = tallUp;
+    if (up != _up) {
+      _up = up;
+      _back.rect = Rect.fromLTWH(44, 96 - up, 130, 120);
+      _action?.rect = Rect.fromLTWH(830, 96 - up, 206, 120);
+    }
     // E-9: the visible height can change (split screen, a foldable): keep the scroll range right
     scroll.max = math.max(0, contentHeight - (game.visibleDesign.bottom - 40 - top));
     scroll.update(dt);
@@ -165,8 +172,8 @@ abstract class MenuScreen extends Screen {
     canvas.translate(0, top - scroll.offset);
     paintContent(canvas);
     canvas.restore();
-    _title.paint(canvas, Offset(540 - _title.width / 2, 110));
-    _sub.paint(canvas, Offset(540 - _sub.width / 2, 228));
+    _title.paint(canvas, Offset(540 - _title.width / 2, 110 - _up));
+    _sub.paint(canvas, Offset(540 - _sub.width / 2, 228 - _up));
     _back.render(canvas);
     _action?.render(canvas);
     paintOverlay(canvas);

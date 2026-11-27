@@ -73,6 +73,22 @@ abstract class Screen extends PositionComponent with HasGameReference<WiggleGame
 
   /// System back (Android back button / gesture).
   bool onBack() => false;
+
+  // ===== Q-2: TALL SCREENS ON EVERY PAGE =====
+  /// The 1080x1920 design is fitted inside the safe area; a tall phone shows
+  /// more above and below it. A page's header rises by [tallUp] (clear of the
+  /// status bar) and its bottom keys settle by [tallDown] (clear of the gesture
+  /// bar), each at most 240 design px; both are 0 on a 16:9 phone.
+  double get tallUp => tallBands(game).$1;
+  double get tallDown => tallBands(game).$2;
+}
+
+/// How far a page's header may rise and its bottom keys settle (design px).
+(double, double) tallBands(WiggleGame game) {
+  final v = game.visibleDesign, z = game.camera.viewfinder.zoom, pad = game.safeInsets;
+  final up = (-v.top - pad.top / z - 14).clamp(0.0, 240.0).roundToDouble();
+  final down = (v.bottom - kDesignH - pad.bottom / z - 14).clamp(0.0, 240.0).roundToDouble();
+  return (up, down);
 }
 
 /// Vertical drag scrolling with inertia; [tapAt] reports a press that never

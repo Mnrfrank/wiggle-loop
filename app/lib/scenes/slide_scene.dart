@@ -122,14 +122,14 @@ class SlideScene extends Screen {
     _hammer = _key('hammer', 0);
     _swap = _key('swap', 1);
     _wand = _key('wand', 2);
-    _undo = CandyButton(id: 'undo', rect: _keyRect(3), label: 'Undo', fontSize: 38, look: ButtonLook.key, onTap: _doUndo);
+    _undo = CandyButton(id: 'undo', rect: _keyRect(3), label: 'Undo', fontSize: 40, look: ButtonLook.key, onTap: _doUndo);
     _buttons = [_back, _restart, _go, _hammer, _swap, _wand, _undo];
     add(PaintLayer(_paint));
   }
 
   Rect _keyRect(int i) => Rect.fromLTWH(48 + i * 250.0, 1500, 234, 112);
   CandyButton _key(String name, int i) =>
-      CandyButton(id: name, rect: _keyRect(i), label: name, fontSize: 36, look: ButtonLook.key, onTap: () => _toggleTool(name));
+      CandyButton(id: name, rect: _keyRect(i), label: name, fontSize: 40, look: ButtonLook.key, onTap: () => _toggleTool(name));
 
   void _load(int L) {
     level = buildSlideLevel(L);
@@ -636,8 +636,23 @@ class SlideScene extends Screen {
   }
 
   // ---- the loop -------------------------------------------------------------
+  // Q-2: tall screens — the header rises, the message, boosters and GO settle
+  double _up = 0, _down = 0;
+  final Map<CandyButton, Rect> _base = {};
+  void _fitTall() {
+    final (up, down) = tallBands(game);
+    if (up == _up && down == _down && _base.isNotEmpty) return;
+    _up = up;
+    _down = down;
+    for (final b in _buttons) {
+      final r = _base[b] ??= b.rect;
+      b.rect = r.top < 400 ? r.translate(0, -up) : r.top >= 1400 ? r.translate(0, down) : r;
+    }
+  }
+
   @override
   void update(double dt) {
+    _fitTall();
     dt = dt.clamp(0.0, 0.05);
     now += dt;
     final d = drag;
@@ -691,13 +706,16 @@ class SlideScene extends Screen {
     c.drawRect(v, Paint()..shader = Gradient.linear(v.topCenter, v.bottomCenter, [look.page0, look.page1]));
     // header
     final title = cachedText('${level.spec.level <= kSlideLevels ? '${level.spec.level}. ' : ''}${level.name}', Fonts.display(64, color: ink), maxWidth: 680);
+    c.save();
+    c.translate(0, -_up);
     title.paint(c, Offset(540 - title.width / 2, 104));
     final sub = cachedText('Slide Lab · ${level.world.name} · ${play.n}×${play.n}', Fonts.body(34, color: ink.withValues(alpha: .75), weight: 800));
     sub.paint(c, Offset(540 - sub.width / 2, 188));
     _paintGoals(c);
+    c.restore();
     _paintBoard(c);
-    final m = cachedText(msg, Fonts.body(36, color: ink, weight: 800), maxWidth: 960);
-    m.paint(c, Offset(540 - m.width / 2, 1418));
+    final m = cachedText(msg, Fonts.body(40, color: ink, weight: 900), maxWidth: 960);
+    m.paint(c, Offset(540 - m.width / 2, 1418 + _down));
     for (final b in _visibleButtons) {
       b.render(c, pulse: b == _go && play.trackDone ? .5 + .5 * math.sin(now * 6) : 0);
     }
@@ -712,7 +730,7 @@ class SlideScene extends Screen {
             : '${play.goalMet(g) ? '✓ ' : ''}${const {'gems': 'Gems', 'chain': 'Chain', 'merges': 'Merges', 'snug': 'Snug', 'ice': 'Ice', 'crates': 'Crates'}[g.type]} ${play.progressOf(g)}/${g.need}',
       'Moves ${play.moves} · par ${level.par}',
     ];
-    final ps = [for (final s in chips) cachedText(s, Fonts.body(30, color: ink, weight: 800))];
+    final ps = [for (final s in chips) cachedText(s, Fonts.body(34, color: ink, weight: 900))]; // Q-2: bolder
     var total = ps.fold<double>(0, (a, p) => a + p.width + 44) + (ps.length - 1) * 14;
     final scale = total > 1000 ? 1000 / total : 1.0;
     c.save();

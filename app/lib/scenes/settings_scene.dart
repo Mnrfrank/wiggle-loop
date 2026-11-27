@@ -146,9 +146,9 @@ class SettingsScene extends MenuScreen {
         _Toggle('haptics', 'Vibration', 'a tick on every turn, a tap on every joint', () => _p.haptics, (v) => _p.haptics = v),
         _Toggle('reduceFx', 'Reduce effects', 'fewer sparks, glows and drifting motes', () => _p.reduceFx, (v) => _p.reduceFx = v),
         // O-1: the trail party (Reduce effects keeps just the tile glow)
-        _Toggle('celebrate', 'Celebrations', 'a little party on every tile the snake crosses', () => _p.celebrate, (v) => _p.celebrate = v),
+        _Toggle('celebrate', 'Celebrations', 'a little party on every tile crossed', () => _p.celebrate, (v) => _p.celebrate = v),
         _Toggle('focus', 'Open levels in focus', 'start every level in focus mode', () => _p.focus, (v) => _p.focus = v),
-        _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz — off (or Reduce effects) holds 60 Hz', () => _p.highRefresh,
+        _Toggle('highRefresh', 'Smooth motion', 'up to 120 Hz · off keeps 60 Hz', () => _p.highRefresh,
             (v) => _p.highRefresh = v), // E-6
         _Mode(),
       ]
@@ -355,7 +355,7 @@ class SettingsScene extends MenuScreen {
     c.drawCircle(mark, 22, Paint()..color = harmony.next);
     final i = cachedText('i', Fonts.display(32, color: harmony.nextText));
     i.paint(c, mark - Offset(i.width / 2, i.height / 2 + 1));
-    cachedText(l.text(), Fonts.body(29, color: harmony.inkSoft), maxWidth: box.width - 118).paint(c, Offset(box.left + 88, box.top + 22));
+    cachedText(l.text(), Fonts.body(31, color: harmony.inkSoft, weight: 750), maxWidth: box.width - 118).paint(c, Offset(box.left + 88, box.top + 22));
   }
 
   void _title(Canvas c, String t, String? sub, double y, double h) {
@@ -365,7 +365,7 @@ class SettingsScene extends MenuScreen {
       return;
     }
     tt.paint(c, Offset(_x + 40, y + h / 2 - 44));
-    cachedText(sub, Fonts.body(30, color: harmony.inkSoft), maxWidth: 640).paint(c, Offset(_x + 40, y + h / 2 + 8));
+    cachedText(sub, Fonts.body(32, color: harmony.inkSoft, weight: 750), maxWidth: 640).paint(c, Offset(_x + 40, y + h / 2 + 8));
   }
 
   void _toggle(Canvas c, _Toggle t) {
@@ -484,7 +484,7 @@ class SettingsScene extends MenuScreen {
         ..strokeWidth = 3
         ..color = lit ? harmony.nextLip : harmony.cardLip);
     }
-    final pct = cachedText(v == 0 ? 'off' : '${v * 25}%', Fonts.body(28, color: harmony.inkSoft, weight: 800));
+    final pct = cachedText(v == 0 ? 'off' : '${v * 25}%', Fonts.body(30, color: harmony.inkSoft, weight: 800));
     pct.paint(c, Offset(_dot(0, l.y, l.h).dx - 70 - pct.width / 2, l.y + l.h / 2 - pct.height / 2));
   }
 
@@ -492,7 +492,7 @@ class SettingsScene extends MenuScreen {
     l.icon(c, Offset(_x + 92, l.y + l.h / 2));
     final tt = cachedText(l.title, Fonts.display(46, color: harmony.ink));
     tt.paint(c, Offset(_x + 170, l.y + l.h / 2 - 44));
-    cachedText(l.sub(), Fonts.body(30, color: harmony.inkSoft), maxWidth: 620).paint(c, Offset(_x + 170, l.y + l.h / 2 + 8));
+    cachedText(l.sub(), Fonts.body(32, color: harmony.inkSoft, weight: 750), maxWidth: 620).paint(c, Offset(_x + 170, l.y + l.h / 2 + 8));
     _chevron(c, l.y, l.h);
   }
 

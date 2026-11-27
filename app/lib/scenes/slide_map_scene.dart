@@ -8,12 +8,13 @@ import 'dart:ui';
 import '../slide/slide_core.dart';
 import '../ui/candy.dart';
 import '../ui/glass.dart';
+import '../ui/kit.dart' show Icons2;
 import '../ui/theme.dart';
 import 'menu_screen.dart';
 import 'slide_art.dart';
 
 class SlideMapScene extends MenuScreen {
-  SlideMapScene() : super('Slide Lab', 'A test mode in the beta · slide, merge, blast');
+  SlideMapScene() : super('Slide Lab', 'Slide, merge, blast · a beta test mode');
 
   @override
   String get id => 'slidemap';
@@ -69,8 +70,15 @@ class SlideMapScene extends MenuScreen {
                 ..strokeWidth = 6
                 ..color = look.lit);
         }
-        final n = cachedText(isOpen ? '$L' : '·', Fonts.display(52, color: isOpen ? const Color(0xFFFFFFFF) : const Color(0x99FFFFFF)));
-        n.paint(canvas, o - Offset(n.width / 2, n.height / 2 + (st > 0 ? 12 : 0)));
+        if (isOpen) {
+          final n = cachedText('$L', Fonts.display(58, color: const Color(0xFFFFFFFF)));
+          n.paint(canvas, o - Offset(n.width / 2, n.height / 2 + (st > 0 ? 12 : 0)));
+        } else {
+          canvas.save(); // Q-2: a clear lock instead of a tiny dot
+          canvas.translate(o.dx, o.dy);
+          Icons2.lock(canvas, 46, const Color(0xB3FFFFFF));
+          canvas.restore();
+        }
         if (st > 0) {
           final sp = cachedText('★' * st, Fonts.body(30, color: const Color(0xFFFFD23F), weight: 900));
           sp.paint(canvas, o + Offset(-sp.width / 2, 22));

@@ -23,7 +23,7 @@ import 'menu_screen.dart';
 const double kZenHour = 0.7;
 
 class ZenScene extends MenuScreen {
-  ZenScene() : super('Zen', 'A random level · the snake follows you, no rush');
+  ZenScene() : super('Zen', 'A random level · the snake follows you');
 
   @override
   String get id => 'zen';

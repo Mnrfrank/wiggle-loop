@@ -130,8 +130,30 @@ class GameScene extends Screen {
   static const _timedSlots = [Offset(318, 345), Offset(408, 345), Offset(498, 345)];
   static const _centredSlots = [Offset(450, 345), Offset(540, 345), Offset(630, 345)];
 
+  // ===== Q-2: TALL SCREENS =====
+  // On a tall phone the top bar, the star/timer chips and the painting window
+  // rise into the top band, and the dock and everything under the board (tips,
+  // hints, cards, NEXT / RETRY) settle into the bottom band; the board stays.
+  double hudUp = 0, hudDown = 0;
+  final Map<CandyButton, Rect> _baseRects = {};
+  List<Offset> get _slots => [
+        for (final o in cam.on ? _focusSlots : (timed ? _timedSlots : _centredSlots)) o.translate(0, -hudUp)
+      ];
+  void _fitTall() {
+    final (up, down) = tallBands(game);
+    if (up == hudUp && down == hudDown && _baseRects.isNotEmpty) return;
+    hudUp = up;
+    hudDown = down;
+    gameLog('play layout up=${up.toInt()} down=${down.toInt()}'); // the Android play-test reads it
+    for (final b in [..._buttons, ..._focusButtons]) {
+      final r = _baseRects[b] ??= b.rect;
+      b.rect = r.top < 400 ? r.translate(0, -up) : r.top >= 1450 ? r.translate(0, down) : r;
+    }
+    view.starSlots = _slots;
+  }
+
   void _applyFocusLayout() {
-    view.starSlots = cam.on ? _focusSlots : (timed ? _timedSlots : _centredSlots);
+    view.starSlots = _slots;
     _touches.clear();
     _pinch = null;
     _panning = false;
@@ -991,7 +1013,7 @@ class GameScene extends Screen {
       if (welcome!.tap()) game.uiFeedback(); // H-3: the first tap begins the chapter
       return;
     }
-    if (guide != null && !paused && !cam.on && guideSkip.inflate(10).contains(p) &&
+    if (guide != null && !paused && !cam.on && guideSkip.translate(0, hudDown).inflate(10).contains(p) &&
         (run.phase == RunPhase.build || run.phase == RunPhase.run)) {
       game.uiFeedback();
       _skipGuide();
@@ -1133,6 +1155,7 @@ class GameScene extends Screen {
 
   @override
   void update(double dt) {
+    _fitTall();
     if (toastLeft > 0) toastLeft -= math.min(dt, 0.05) * 1000; // a slow frame never eats a toast
     final w = welcome;
     if (w != null) {
@@ -1231,7 +1254,7 @@ class _Hud extends Component {
                 : finale
                     ? 'Chapter ${l.chapter} · Finale'
                     : 'Chapter ${l.chapter} · Level ${scene.index % kLevelsPerChapter + 1}', // E-11: the map slot, not the generated order
-        Fonts.display(52, color: Glass.text));
+        Fonts.display(58, color: Glass.text)); // Q-2: bigger title
     _sub = textPainter(
         ds != null
             ? '${ds.weekdayName}  ·  ${ds.label}  ·  ${l.grid}×${l.grid}  ·  ${l.speed}s per tile'
@@ -1240,7 +1263,7 @@ class _Hud extends Component {
                 : scene.zen
                 ? '${l.grid}×${l.grid}  ·  the snake follows you, no rush'
                 : '${scene.tier!.label}${scene.little ? ' · little board' : ''}${scene.fresh != null ? ' · fresh' : ''}  ·  ${l.painting}  ·  ${l.grid}×${l.grid}',
-        Fonts.body(31, color: Glass.textSoft), maxWidth: 690);
+        Fonts.body(34, color: Glass.textSoft, weight: 800), maxWidth: 690);
     _dailyLine = null;
     _timeLine = null;
     _rivalLine = null;
@@ -1305,11 +1328,14 @@ class _Hud extends Component {
     final live = run.phase == RunPhase.build || run.phase == RunPhase.run;
     if (!focus) {
       // the glass top bar: map key, title + subtitle, pause key
+      canvas.save();
+      canvas.translate(0, -s.hudUp); // Q-2
       glassRect(canvas, const Rect.fromLTWH(40, 100, 1000, 150), radius: 75);
       _title.paint(canvas, Offset(204, 175 - 4 - _title.height + 12));
       _sub.paint(canvas, const Offset(206, 186));
+      canvas.restore();
       // ...and the glass dock under the board while the level is being played
-      if (live) glassRect(canvas, const Rect.fromLTWH(60, 1736, 960, 172), radius: 86);
+      if (live) glassRect(canvas, Rect.fromLTWH(60, 1736 + s.hudDown, 960, 172), radius: 86);
     }
     if (!s.zen) {
       // the star chip: three slots, gold as each star lands
@@ -1334,9 +1360,11 @@ class _Hud extends Component {
       }
     }
     if (s.medals != null && live) {
-      _timerChip(canvas, s, focus ? const Offset(712, 175) : const Offset(724, 345));
+      _timerChip(canvas, s, (focus ? const Offset(712, 175) : const Offset(724, 345)).translate(0, -s.hudUp));
     }
     if (!focus && (live || run.phase == RunPhase.escaped)) _livePainting(canvas, s);
+    canvas.save();
+    canvas.translate(0, s.hudDown); // Q-2: what sits under the board settles with the dock
     switch (run.phase) {
       case RunPhase.build:
       case RunPhase.run:
@@ -1410,7 +1438,7 @@ class _Hud extends Component {
           if (ns != null) {
             _skinToast ??= textPainter('New skin unlocked: ${ns.name}!', Fonts.body(40, color: Glass.text, weight: 900));
             // E-1: a glass pill with a gold star (was a candy card)
-            final r = Rect.fromCenter(center: const Offset(540, 470), width: _skinToast!.width + 150, height: 96);
+            final r = Rect.fromCenter(center: Offset(540, 470 - s.hudDown), width: _skinToast!.width + 150, height: 96); // (over the board)
             glassRect(canvas, r, radius: 48, lift: 8);
             canvas.drawPath(starPath(24).shift(Offset(r.left + 52, r.center.dy)), Paint()..color = Palette.star);
             _skinToast!.paint(canvas, Offset(r.left + 96, r.center.dy - _skinToast!.height / 2));
@@ -1443,6 +1471,7 @@ class _Hud extends Component {
           });
         }
     }
+    canvas.restore();
     for (final b in s.buttons) {
       b.render(canvas, pulse: b.id == 'next' ? math.sin(v.nowMs / 260) * 0.03 : 0);
       if (b.id == 'hint' && b.visible) {
@@ -1466,7 +1495,7 @@ class _Hud extends Component {
     if (focus && za < 1100) {
       final tp = cachedText('${(s.cam.zoom * 100).round()}%', Fonts.display(40, color: Palette.white));
       final a = za < 800 ? 1.0 : 1 - (za - 800) / 300;
-      final r = Rect.fromCenter(center: const Offset(867, 1740), width: tp.width + 56, height: 70);
+      final r = Rect.fromCenter(center: Offset(867, 1740 + s.hudDown), width: tp.width + 56, height: 70);
       canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(35)), Paint()..color = harmony.ink.withValues(alpha: 0.85 * a));
       if (a > 0.5) tp.paint(canvas, r.center - Offset(tp.width / 2, tp.height / 2));
     }
@@ -1580,7 +1609,7 @@ class _Hud extends Component {
     final run = s.run, path = s.level.meta!.path.length;
     final now = run.phase == RunPhase.escaped ? 1.0 : (run.dist / math.max(1, path)).clamp(0.0, 1.0);
     final f = (before + now) / kLevelsPerChapter;
-    const o = Offset(146, 345);
+    final o = Offset(146, 345 - s.hudUp);
     frostPebble(canvas, o, 60);
     canvas.drawCircle(o, 50, _paperPaint);
     canvas.save();
