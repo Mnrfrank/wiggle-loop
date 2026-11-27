@@ -12,6 +12,7 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../game/wiggle_game.dart' show gameLog;
 import '../meta/labs.dart';
 import '../levels/chapters.dart';
 import '../levels/endless.dart' show chapterSpec;
@@ -144,9 +145,9 @@ class HomeScene extends Screen {
       if (labsOn)
         CandyButton(
             id: 'labs',
-            rect: const Rect.fromLTWH(724, 96, 176, 116),
+            rect: const Rect.fromLTWH(774, 96, 130, 116),
             label: 'Lab',
-            fontSize: 44,
+            fontSize: 40,
             look: ButtonLook.soloKey,
             onTap: game.showSlideMap),
       CandyButton(
@@ -176,7 +177,40 @@ class HomeScene extends Screen {
           look: ButtonLook.key,
           onTap: go);
 
-  double _screenY(double contentY) => kMapBottom - (contentY - _scroll.offset);
+  double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
+
+  // ===== Q-1f: TALL PHONES — the header rises, the dock settles =====
+  // The owner: on a tall phone the map sat in the middle with empty sky above
+  // and below. The 1080x1920 design is fitted inside the safe area; whatever the
+  // screen shows beyond it, the top bar moves up into (clear of the status bar)
+  // and the dock moves down into (clear of the gesture bar), and the map grows
+  // into the room between. On a 16:9 phone both shifts are 0 (layout as before).
+  double _up = 0, _down = 0;
+  double get _mapBottom => kMapBottom + _down;
+  Map<String, Rect>? _baseRects;
+  void _fitTall() {
+    final v = game.visibleDesign, z = game.camera.viewfinder.zoom, pad = game.safeInsets;
+    final up = (-v.top - pad.top / z - 14).clamp(0.0, 240.0).roundToDouble();
+    final down = (v.bottom - kDesignH - pad.bottom / z - 14).clamp(0.0, 240.0).roundToDouble();
+    if (up != _up || down != _down || _baseRects == null) {
+      // the play-test drivers read this to tap the real keys (web: debugState, Android: the log)
+      gameLog('home layout up=${up.toInt()} down=${down.toInt()}');
+    }
+    _up = up;
+    _down = down;
+    final base = _baseRects ??= {for (final b in _buttons) b.id: b.rect};
+    for (final b in _buttons) {
+      final r = base[b.id]!;
+      b.rect = r.top < 400 ? r.translate(0, -_up) : r.translate(0, _down);
+    }
+  }
+
+  /// How far the header rose / the dock settled (tests and play-test drivers).
+  double get headerShift => _up;
+  double get dockShift => _down;
+
+  /// A touch in the dock's band, mapped back to where the badges are laid out.
+  Offset _dockP(Offset p) => p.translate(0, -_down);
 
   /// Where on the climb the view is (0 = chapter 1, 1 = chapter 20): the sky's time of day.
   /// H-1: past chapter 20 a new day begins every 20 chapters.
@@ -218,13 +252,13 @@ class HomeScene extends Screen {
       if (events.tapOutside(p)) events.close();
       return;
     }
-    if (daily.hitBadge(p) && _btnPointer == null) {
+    if (daily.hitBadge(_dockP(p)) && _btnPointer == null) {
       _badgeDown = true;
       _btnPointer = pointer;
       game.keyDown();
       return;
     }
-    if (events.hitBadge(p) && _btnPointer == null) {
+    if (events.hitBadge(_dockP(p)) && _btnPointer == null) {
       _eventDown = true;
       _btnPointer = pointer;
       game.keyDown();
@@ -260,7 +294,7 @@ class HomeScene extends Screen {
     if (pointer == _btnPointer && _badgeDown) {
       _badgeDown = false;
       _btnPointer = null;
-      if (daily.hitBadge(p)) {
+      if (daily.hitBadge(_dockP(p))) {
         game.uiFeedback();
         daily.show();
       }
@@ -269,7 +303,7 @@ class HomeScene extends Screen {
     if (pointer == _btnPointer && _eventDown) {
       _eventDown = false;
       _btnPointer = null;
-      if (events.hitBadge(p)) {
+      if (events.hitBadge(_dockP(p))) {
         game.uiFeedback();
         events.show();
       }
@@ -328,7 +362,7 @@ class HomeScene extends Screen {
   }
 
   Iterable<int> _visibleNodes() sync* {
-    final top = _scroll.offset + kMapBottom - 150, bottom = _scroll.offset - 500;
+    final top = _scroll.offset + _mapBottom - 150 + _up, bottom = _scroll.offset - 500;
     // H-1: start at the chapter under the view (25,000 levels: never scan from 0)
     final c0 = math.max(0, (bottom / kChapterSpan).floor() - 1);
     for (var i = c0 * kLevelsPerChapter; i <= _lastShown; i++) {
@@ -342,6 +376,7 @@ class HomeScene extends Screen {
   @override
   void update(double dt) {
     _t += dt;
+    _fitTall();
     _scroll.update(dt);
     daily.update(dt);
     modes.update(dt);
@@ -355,14 +390,14 @@ class HomeScene extends Screen {
   void _paint(Canvas canvas) {
     final v = game.visibleDesign;
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, kDockTop + 30)); // E-13: nothing drawn deep under the dock
+    canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, kDockTop + 30 + _down)); // E-13: nothing drawn deep under the dock
     final nodes = _visibleNodes().toList(); // once per frame
     _road(canvas, nodes);
     // H-1: only the chapter cards near the view
-    final cTop = math.min(_lastShown ~/ kLevelsPerChapter, ((_scroll.offset + kMapBottom + 200) / kChapterSpan).floor() + 1);
+    final cTop = math.min(_lastShown ~/ kLevelsPerChapter, ((_scroll.offset + _mapBottom + 200 + _up) / kChapterSpan).floor() + 1);
     for (var c = math.max(0, ((_scroll.offset - 600) / kChapterSpan).floor()); c <= cTop; c++) {
       final y = _screenY(headerContentY(c));
-      if (y > -200 && y < 1760) _header(canvas, c, y);
+      if (y > v.top - 200 && y < 1760 + _down) _header(canvas, c, y);
     }
     for (final i in nodes) {
       _node(canvas, i);
@@ -370,8 +405,11 @@ class HomeScene extends Screen {
     canvas.restore();
     _topBar(canvas);
     _bottomBar(canvas);
+    canvas.save();
+    canvas.translate(0, _down);
     daily.renderBadge(canvas);
     events.renderBadge(canvas);
+    canvas.restore();
     daily.renderCard(canvas, v);
     events.renderCard(canvas, v);
     modes.render(canvas, v);
@@ -549,28 +587,38 @@ class HomeScene extends Screen {
     final v = game.visibleDesign;
     // the sky deepens toward the top so the trail slips under the bar
     final (top, _) = skyAt(skyHour(_journey), tint: harmony.ink);
-    canvas.drawRect(Rect.fromLTRB(v.left, v.top, v.right, 300),
-        Paint()..shader = Gradient.linear(Offset(0, v.top), const Offset(0, 300), [top, top.withValues(alpha: 0)]));
+    canvas.drawRect(Rect.fromLTRB(v.left, v.top, v.right, 300 - _up),
+        Paint()..shader = Gradient.linear(Offset(0, v.top), Offset(0, 300 - _up), [top, top.withValues(alpha: 0)]));
+    canvas.save();
+    canvas.translate(0, -_up);
     // star chip (glass)
     glassRect(canvas, const Rect.fromLTWH(40, 104, 250, 100), radius: 50, lift: 8);
     canvas.drawPath(starPath(30).shift(const Offset(98, 154)), Paint()..color = Palette.star);
     final st = cachedText('${game.progress.totalStars}', Fonts.display(50, color: Glass.text));
     st.paint(canvas, Offset(142, 154 - st.height / 2));
     final night = nightAt(skyHour(_journey));
-    final logo = cachedText('Wiggle Loop', Fonts.display(74, color: night > 0.5 ? Palette.white : harmony.ink));
-    logo.paint(canvas, Offset(604 - logo.width / 2, 152 - logo.height / 2));
+    // Q-1f: with the Lab key the title sits between the star chip and the keys (never under them)
+    final lab = _buttons.any((b) => b.id == 'labs');
+    final logo = cachedText('Wiggle Loop', Fonts.display(lab ? 64 : 74, color: night > 0.5 ? Palette.white : harmony.ink));
+    final lx = lab ? 532.0 : 604.0, room = lab ? 440.0 : 600.0, ls = math.min(1.0, room / logo.width);
+    canvas.save();
+    canvas.translate(lx, 152);
+    canvas.scale(ls); // never wider than the room between the star chip and the keys
+    logo.paint(canvas, Offset(-logo.width / 2, -logo.height / 2));
+    canvas.restore();
+    canvas.restore();
     for (final b in _buttons) {
-      if (b.id == 'settings') b.render(canvas);
+      if (b.id == 'settings' || b.id == 'labs') b.render(canvas);
     }
   }
 
   void _bottomBar(Canvas canvas) {
     final v = game.visibleDesign;
     // the glass dock: PLAY is the one solid action, the rest are glass keys
-    final dock = Rect.fromLTRB(v.left + 24, kDockTop, v.right - 24, math.min(v.bottom - 16, 1904));
+    final dock = Rect.fromLTRB(v.left + 24, kDockTop + _down, v.right - 24, math.min(v.bottom - 16, 1904 + _down));
     glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
-      if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
+      if (b.id != 'settings' && b.id != 'labs') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
     }
   }
 

@@ -75,7 +75,10 @@ async function tapUntil(dx, dy, re, tries = 4, ms = 10000) {
   }
   return false;
 }
-const picker = await tapUntil(540, 1626, /pace picker open|level 1 start/); // PLAY (E-10 dock)
+// Q-1f: on a tall screen the home dock settles toward the bottom: the game logs how far
+const homeDown = (() => { const m = wiggleLines().map((l) => /home layout up=(\d+) down=(\d+)/.exec(l)).filter(Boolean).pop(); return m ? +m[2] : 0; })();
+console.log('home dock moved down', homeDown);
+const picker = await tapUntil(540, 1626 + homeDown, /pace picker open|level 1 start/); // PLAY (E-10 dock)
 if (picker && !count(/level 1 start/)) {
   await sleep(1200); // the card slides in
   await tapUntil(540, 1029, /pace picked/); // E-4 pace picker: Medium (level 1 then plays its little board, E-3/E-11)

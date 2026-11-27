@@ -152,13 +152,13 @@ class SlideScene extends Screen {
   static const Map<String, String> _goalText = {
     'gems': 'collect {n} gems',
     'chain': 'a colour chain of {n}',
-    'merges': '{n} merges',
+    'merges': '{n} merge{s}',
     'snug': '{n} snug joints',
     'ice': 'crack {n} ice',
     'crates': 'break {n} crates',
   };
   String _goalLine() {
-    final g = [for (final x in level.goals.where((g) => g.type != 'escape')) _goalText[x.type]!.replaceAll('{n}', '${x.need}')];
+    final g = [for (final x in level.goals.where((g) => g.type != 'escape')) _goalText[x.type]!.replaceAll('{n}', '${x.need}').replaceAll('{s}', x.need == 1 ? '' : 's')];
     return g.isEmpty ? 'Lead the snake from the burrow to the flag' : 'Goals: ${g.join(' · ')}';
   }
 
@@ -362,7 +362,7 @@ class SlideScene extends Screen {
               [('Back to before the run', _rewind), ('Restart', () => game.startSlide(level.spec.level))]);
         case 'missed':
           _sound('sfx_fail');
-          final m = play.missed.map((g) => _goalText[g.type]!.replaceAll('{n}', '${g.need}')).join(' and ');
+          final m = play.missed.map((g) => _goalText[g.type]!.replaceAll('{n}', '${g.need}').replaceAll('{s}', g.need == 1 ? '' : 's')).join(' and ');
           _showOverlay('missed', 'So close!', 'The snake escaped, but $m ${play.missed.length > 1 ? 'were' : 'was'} still to do.',
               [('Back to before the run', _rewind), ('Restart', () => game.startSlide(level.spec.level))]);
         case 'win':
@@ -659,7 +659,7 @@ class SlideScene extends Screen {
     if (w != null && now - w > .65 && overlay == null) {
       final next = level.spec.level + 1;
       _showOverlay('win', _winStars == 3 ? 'Perfect!' : _winStars == 2 ? 'Great!' : 'Cleared!',
-          '${'★' * _winStars}${'☆' * (3 - _winStars)}\n${play.missed.isEmpty ? '' : 'Goals missed: ${play.missed.map((g) => _goalText[g.type]!.replaceAll('{n}', '${g.need}')).join(', ')} (meet them all for more stars)\n'}${play.moves} moves (par ${level.par}) · score ${play.score}${_winBonus ? '\n+1 Hammer, Swap and Wand for three stars' : ''}',
+          '${'★' * _winStars}${'☆' * (3 - _winStars)}\n${play.missed.isEmpty ? '' : 'Goals missed: ${play.missed.map((g) => _goalText[g.type]!.replaceAll('{n}', '${g.need}').replaceAll('{s}', g.need == 1 ? '' : 's')).join(', ')} (meet them all for more stars)\n'}${play.moves} moves (par ${level.par}) · score ${play.score}${_winBonus ? '\n+1 Hammer, Swap and Wand for three stars' : ''}',
           [('Replay', () => game.startSlide(level.spec.level)), (next > kSlideLevels && level.spec.level == kSlideLevels ? 'Endless' : 'Next level', () => game.startSlide(next))]);
     }
     _parts.removeWhere((p) => now - p.t0 > p.life);
@@ -1185,7 +1185,9 @@ class SlideScene extends Screen {
   void _paintOverlay(Canvas c) {
     final v = game.visibleDesign;
     c.drawRect(v, Paint()..color = const Color(0x8C0A0C1E));
+    // Q-1f: a long title is scaled down to fit inside the card (it ran off both edges on level 2)
     final title = cachedText(_ovTitle, Fonts.display(76, color: const Color(0xFFFFFFFF)));
+    final tScale = math.min(1.0, 820 / title.width);
     final text = cachedText(_ovText, Fonts.body(36, color: const Color(0xF2FFFFFF), weight: 700), maxWidth: 820);
     final h = 90 + title.height + 30 + text.height + 60 + 130 + 70;
     final top = 960 - h / 2;
@@ -1195,7 +1197,11 @@ class SlideScene extends Screen {
       final t = cachedText('NEW', Fonts.display(34, color: look.lit));
       t.paint(c, Offset(540 - t.width / 2, top + 36));
     }
-    title.paint(c, Offset(540 - title.width / 2, top + 80));
+    c.save();
+    c.translate(540, top + 80 + title.height / 2);
+    c.scale(tScale);
+    title.paint(c, Offset(-title.width / 2, -title.height / 2));
+    c.restore();
     text.paint(c, Offset(540 - text.width / 2, top + 80 + title.height + 30));
     final by = top + h - 70 - 130;
     for (final b in _ovButtons) {

@@ -102,6 +102,46 @@ void main() {
     expect(game.scene, isA<SlideMapScene>());
   });
 
+  testWithGame<WiggleGame>('Q-1f: on a tall phone the header rises and the dock settles; the Lab key never covers the title', WiggleGame.new, (game) async {
+    await game.ready();
+    labsOverride = true;
+    game.onGameResize(Vector2(1080, 1920));
+    game.showHome();
+    await game.ready();
+    game.update(1 / 60);
+    var home = game.scene as HomeScene;
+    Rect key(String id) => home.buttonsForTest.firstWhere((b) => b.id == id).rect;
+    expect(key('play'), kPlayRect, reason: '16:9: the dock stays where it was');
+    expect(key('settings').top, 96);
+    // the title is drawn at most 440 px wide centred at 532: between the star chip (ends 290) and the Lab key
+    expect(532 + 220, lessThan(key('labs').left));
+    expect(532 - 220, greaterThan(290));
+    await shot(game, 'home169');
+    // a tall phone (1080×2400)
+    game.onGameResize(Vector2(1080, 2400));
+    game.update(1 / 60);
+    home = game.scene as HomeScene;
+    final v = game.visibleDesign;
+    expect(key('settings').top, lessThan(96 - 100), reason: 'the header rises into the top band');
+    expect(key('play').top, greaterThan(kPlayRect.top + 100), reason: 'the dock settles into the bottom band');
+    expect(key('settings').top, greaterThan(v.top), reason: 'still on screen');
+    expect(key('skins').bottom, lessThan(v.bottom), reason: 'still on screen');
+    for (var i = 0; i < 20; i++) {
+      game.update(1 / 60);
+    }
+    final rec = PictureRecorder();
+    game.renderTree(Canvas(rec));
+    rec.endRecording().dispose();
+    if (Platform.environment['WIGGLE_SHOT'] == '1') {
+      final r2 = PictureRecorder();
+      game.renderTree(Canvas(r2));
+      final img = await r2.endRecording().toImage(1080, 2400);
+      final png = await img.toByteData(format: ImageByteFormat.png);
+      File('../tools/out/slide_hometall.png').writeAsBytesSync(png!.buffer.asUint8List());
+    }
+    labsOverride = false;
+  });
+
   testWithGame<WiggleGame>('play: map → level, turn, slide, merge, run the snake to a win', WiggleGame.new, (game) async {
     await game.ready();
     game.onGameResize(Vector2(1080, 1920));
