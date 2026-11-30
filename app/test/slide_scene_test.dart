@@ -102,7 +102,7 @@ void main() {
     expect(game.scene, isA<SlideMapScene>());
   });
 
-  testWithGame<WiggleGame>('Q-1f: on a tall phone the header rises and the dock settles; the Lab key never covers the title', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('Q-1f/R-1: on a tall phone the header rises and the dock settles; the Lab key sits in the dock', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
     game.onGameResize(Vector2(1080, 1920));
@@ -113,9 +113,14 @@ void main() {
     Rect key(String id) => home.buttonsForTest.firstWhere((b) => b.id == id).rect;
     expect(key('play'), kPlayRect, reason: '16:9: the dock stays where it was');
     expect(key('settings').top, 96);
-    // the title is drawn at most 440 px wide centred at 532: between the star chip (ends 290) and the Lab key
-    expect(532 + 220, lessThan(key('labs').left));
-    expect(532 - 220, greaterThan(290));
+    // R-1: four dock keys in a row, none overlapping, all inside the dock
+    final row = ['gallery', 'zen', 'labs', 'skins'].map(key).toList();
+    for (var i = 0; i < 3; i++) {
+      expect(row[i].right + 10, lessThan(row[i + 1].left));
+    }
+    expect(row.first.left, greaterThan(24 + 20));
+    expect(row.last.right, lessThan(1056 - 20));
+    expect(key('labs').center.dy, key('gallery').center.dy);
     await shot(game, 'home169');
     // a tall phone (1080×2400)
     game.onGameResize(Vector2(1080, 2400));

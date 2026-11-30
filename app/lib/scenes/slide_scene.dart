@@ -122,14 +122,23 @@ class SlideScene extends Screen {
     _hammer = _key('hammer', 0);
     _swap = _key('swap', 1);
     _wand = _key('wand', 2);
-    _undo = CandyButton(id: 'undo', rect: _keyRect(3), label: 'Undo', fontSize: 40, look: ButtonLook.key, onTap: _doUndo);
+    _undo = CandyButton(id: 'undo', rect: _keyRect(3), label: 'Undo', icon: Icons2.rewind, fontSize: 38, look: ButtonLook.key, onTap: _doUndo);
     _buttons = [_back, _restart, _go, _hammer, _swap, _wand, _undo];
     add(PaintLayer(_paint));
   }
 
-  Rect _keyRect(int i) => Rect.fromLTWH(48 + i * 250.0, 1500, 234, 112);
-  CandyButton _key(String name, int i) =>
-      CandyButton(id: name, rect: _keyRect(i), label: name, fontSize: 40, look: ButtonLook.key, onTap: () => _toggleTool(name));
+  // R-1: the boosters sit in a dark glass dock (the canvas mock-up), each a
+  // glass key with its own icon and a count badge
+  Rect _keyRect(int i) => Rect.fromLTWH(64 + i * 242.0, 1500, 226, 112);
+  static const Rect kBoosterDock = Rect.fromLTWH(36, 1478, 1008, 156);
+  CandyButton _key(String name, int i) => CandyButton(
+      id: name,
+      rect: _keyRect(i),
+      label: name,
+      icon: const {'hammer': Icons2.hammer, 'swap': Icons2.swap, 'wand': Icons2.wand}[name],
+      fontSize: 38,
+      look: ButtonLook.key,
+      onTap: () => _toggleTool(name));
 
   void _load(int L) {
     level = buildSlideLevel(L);
@@ -208,6 +217,77 @@ class SlideScene extends Screen {
     }
   }
 
+  // ===== R-1: SUPER BLAST MOMENT =====
+  (String, Offset, double, int)? _blastShow;
+  static const double _blastDur = 1.7;
+
+  /// Tests: show the blast moment as a real super blast would.
+  void showBlastForTest(String name, int cleared) => _blastShow = (name, kSlideBoard.center, now, cleared);
+
+  void _paintBlastShow(Canvas c) {
+    final b = _blastShow;
+    if (b == null) return;
+    final (name, at, t0, cleared) = b;
+    final k = (now - t0) / _blastDur;
+    if (k >= 1) {
+      _blastShow = null;
+      return;
+    }
+    final v = game.visibleDesign;
+    final fade = k < .12 ? k / .12 : k > .7 ? (1 - (k - .7) / .3) : 1.0;
+    final lowFx = game.lowFx;
+    // the flash: white at the blast, gold, pink, a dusk veil at the edges
+    c.drawRect(
+        v,
+        Paint()
+          ..shader = Gradient.radial(at, 1300, [
+            Color.fromRGBO(255, 255, 255, .85 * fade * (1 - k * .6)),
+            Color.fromRGBO(255, 210, 63, .55 * fade),
+            Color.fromRGBO(224, 69, 123, .28 * fade),
+            Color.fromRGBO(43, 35, 80, .45 * fade),
+          ], const [0, .18, .45, 1]));
+    if (!lowFx) {
+      final rays = Paint()
+        ..strokeCap = StrokeCap.round
+        ..color = Color.fromRGBO(255, 255, 255, .5 * fade);
+      for (var i = 0; i < 16; i++) {
+        final a = i / 16 * math.pi * 2 + now * .5, r0 = 140 + 600 * k, r1 = r0 + 260 + (i % 3) * 90;
+        c.drawLine(at + Offset(math.cos(a), math.sin(a)) * r0, at + Offset(math.cos(a), math.sin(a)) * r1, rays..strokeWidth = i.isEven ? 16 : 7);
+      }
+    }
+    for (final (r, col) in [(.0, const Color(0xFFFFFFFF)), (.12, const Color(0xFFFFD23F))]) {
+      final kk = (k - r).clamp(0.0, 1.0);
+      c.drawCircle(at, 80 + 900 * kk, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 14 * (1 - kk)
+        ..color = col.withValues(alpha: (1 - kk) * .8));
+    }
+    // the name, big, over the board's top
+    final pop = k < .18 ? _easeOutBack(k / .18) : 1.0;
+    final top = kSlideBoard.top - 40;
+    c.saveLayer(null, Paint()..color = Color.fromRGBO(255, 255, 255, fade));
+    final tag = cachedText('POWER + POWER', Fonts.body(34, color: const Color(0xFFFFFFFF), weight: 900));
+    final tr = Rect.fromCenter(center: Offset(540, top - 150), width: tag.width + 50, height: 58);
+    c.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(29)), Paint()..color = const Color(0xFF2B2350));
+    tag.paint(c, tr.center - Offset(tag.width / 2, tag.height / 2));
+    final big = cachedText(name.toUpperCase(), Fonts.display(110, color: const Color(0xFFFFFFFF)));
+    final lip = cachedText(name.toUpperCase(), Fonts.display(110, color: const Color(0xFFA92A5C)));
+    final s = math.min(1.0, 980 / big.width) * pop;
+    c.save();
+    c.translate(540, top - 50);
+    c.scale(s);
+    lip.paint(c, Offset(-lip.width / 2, -lip.height / 2 + 9));
+    big.paint(c, Offset(-big.width / 2, -big.height / 2));
+    c.restore();
+    if (cleared > 0) {
+      final ct = cachedText('+$cleared cleared', Fonts.body(36, color: const Color(0xFFFFFFFF), weight: 900));
+      final cr = Rect.fromCenter(center: Offset(540, kSlideBoard.bottom + 50), width: ct.width + 56, height: 64);
+      c.drawRRect(RRect.fromRectAndRadius(cr, const Radius.circular(32)), Paint()..color = const Color(0xE62B2350));
+      ct.paint(c, cr.center - Offset(ct.width / 2, ct.height / 2));
+    }
+    c.restore();
+  }
+
   void word(String text, Offset o, Color c, [double big = 1]) => _words.add(_Word(text, o.dx, o.dy, c, now, big));
   void ring(Offset o, Color c, [double size = 1, double life = .48]) => _rings.add(_Ring(o.dx, o.dy, c, size, now, life));
 
@@ -264,7 +344,8 @@ class SlideScene extends Screen {
         case 'blast':
           final (bx, by) = (f.x, f.y);
           _beams.add((bx, by, now, f.text != 'Firework!'));
-          word(f.text!, at.translate(0, -cell * .45), const Color(0xFFFF7A59), 1.6);
+          // R-1: the super blast moment (the canvas mock-up): flash, rays, the blast's name
+          _blastShow = (f.text!, at, now, f.cells.length);
           for (var i = 0; i < 6; i++) {
             burst(at, 14, colourOf(i % play.pack.length), speed: 1.7, shapes: const [1, 2, 3, 5], life: 1);
           }
@@ -664,9 +745,9 @@ class SlideScene extends Screen {
     for (final b in [..._buttons, ..._ovButtons]) {
       b.update(dt);
     }
-    _hammer.label = 'Hammer ${game.progress.slideBoost['hammer'] ?? 0}';
-    _swap.label = 'Swap ${game.progress.slideBoost['swap'] ?? 0}';
-    _wand.label = 'Wand ${game.progress.slideBoost['wand'] ?? 0}';
+    _hammer.label = 'Hammer';
+    _swap.label = 'Swap';
+    _wand.label = 'Wand';
     _hammer.on = tool == 'hammer';
     _swap.on = tool == 'swap';
     _wand.on = tool == 'wand';
@@ -714,11 +795,28 @@ class SlideScene extends Screen {
     _paintGoals(c);
     c.restore();
     _paintBoard(c);
-    final m = cachedText(msg, Fonts.body(40, color: ink, weight: 900), maxWidth: 960);
-    m.paint(c, Offset(540 - m.width / 2, 1418 + _down));
+    // R-1: the message on a dark glass pill, the boosters in a glass dock
+    final m = cachedText(msg, Fonts.body(38, color: const Color(0xFFFFFFFF), weight: 900), maxWidth: 940);
+    final mr = Rect.fromCenter(center: Offset(540, 1418 + _down + m.height / 2), width: m.width + 70, height: m.height + 28);
+    glassRect(c, mr, radius: math.min(46, mr.height / 2), lift: 4);
+    m.paint(c, Offset(540 - m.width / 2, mr.top + 14));
+    if (_visibleButtons.contains(_hammer)) glassRect(c, kBoosterDock.translate(0, _down), radius: 56, lift: 8);
     for (final b in _visibleButtons) {
       b.render(c, pulse: b == _go && play.trackDone ? .5 + .5 * math.sin(now * 6) : 0);
     }
+    for (final (b, k) in [(_hammer, 'hammer'), (_swap, 'swap'), (_wand, 'wand')]) {
+      if (!_visibleButtons.contains(b)) continue;
+      final n = game.progress.slideBoost[k] ?? 0;
+      final o = Offset(b.rect.right - 18, b.rect.top + 6);
+      c.drawCircle(o, 25, Paint()..color = n > 0 ? const Color(0xFFFF7A45) : const Color(0xFF8C86A6));
+      c.drawCircle(o, 25, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = const Color(0xFFFFFFFF));
+      final t = cachedText('$n', Fonts.body(28, color: const Color(0xFFFFFFFF), weight: 900));
+      t.paint(c, o - Offset(t.width / 2, t.height / 2));
+    }
+    _paintBlastShow(c);
     if (overlay != null) _paintOverlay(c);
   }
 
@@ -726,22 +824,38 @@ class SlideScene extends Screen {
     final chips = <String>[
       for (final g in level.goals)
         g.type == 'escape'
-            ? (play.goalMet(g) ? '✓ Escaped' : 'Reach the flag')
-            : '${play.goalMet(g) ? '✓ ' : ''}${const {'gems': 'Gems', 'chain': 'Chain', 'merges': 'Merges', 'snug': 'Snug', 'ice': 'Ice', 'crates': 'Crates'}[g.type]} ${play.progressOf(g)}/${g.need}',
+            ? (play.goalMet(g) ? 'Escaped' : 'Reach the flag')
+            : '${const {'gems': 'Gems', 'chain': 'Chain', 'merges': 'Merges', 'snug': 'Snug', 'ice': 'Ice', 'crates': 'Crates'}[g.type]} ${play.progressOf(g)}/${g.need}',
       'Moves ${play.moves} · par ${level.par}',
     ];
     final ps = [for (final s in chips) cachedText(s, Fonts.body(34, color: ink, weight: 900))]; // Q-2: bolder
-    var total = ps.fold<double>(0, (a, p) => a + p.width + 44) + (ps.length - 1) * 14;
+    bool done(int i) => i < level.goals.length && play.goalMet(level.goals[i]);
+    double pad(int i) => done(i) ? 44 + 40 : 44; // R-1: a drawn check (the fonts have no ✓ glyph)
+    var total = 0.0;
+    for (var i = 0; i < ps.length; i++) {
+      total += ps[i].width + pad(i);
+    }
+    total += (ps.length - 1) * 14;
     final scale = total > 1000 ? 1000 / total : 1.0;
     c.save();
     c.translate(540, 300);
     c.scale(scale);
     var x = -total / 2;
     for (final (i, p) in ps.indexed) {
-      final w = p.width + 44, done = i < level.goals.length && play.goalMet(level.goals[i]);
+      final ok = done(i), w = p.width + pad(i);
       final r = RRect.fromRectAndRadius(Rect.fromLTWH(x, -30, w, 60), const Radius.circular(30));
-      c.drawRRect(r, Paint()..color = done ? look.lit.withValues(alpha: .55) : (look.dark ? const Color(0x24FFFFFF) : const Color(0x94FFFFFF)));
-      p.paint(c, Offset(x + 22, -p.height / 2));
+      c.drawRRect(r, Paint()..color = ok ? const Color(0xE63CE0A8) : (look.dark ? const Color(0x24FFFFFF) : const Color(0x94FFFFFF)));
+      if (ok) {
+        c.drawRRect(r, Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = const Color(0xFFFFFFFF));
+        c.save();
+        c.translate(x + 22 + 16, 0);
+        Icons2.check(c, 40, const Color(0xFF14573F));
+        c.restore();
+      }
+      p.paint(c, Offset(x + 22 + (ok ? 40 : 0), -p.height / 2));
       x += w + 14;
     }
     c.restore();

@@ -17,6 +17,17 @@ class MainActivity : FlutterActivity() {
             if (call.method == "highRefresh") {
                 setHighRefresh(call.arguments as? Boolean ?: true)
                 result.success(true)
+            } else if (call.method == "deviceClass") {
+                // R-1: how much texture this phone can hold (picks the sprite tier)
+                val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                val mi = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                result.success(mapOf(
+                    "ramMb" to (mi.totalMem / (1024 * 1024)).toInt(),
+                    "lowRam" to am.isLowRamDevice,
+                    "memClassMb" to am.largeMemoryClass,
+                    "sdk" to android.os.Build.VERSION.SDK_INT
+                ))
             } else {
                 result.notImplemented()
             }

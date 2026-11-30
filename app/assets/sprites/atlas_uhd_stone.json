@@ -1,0 +1,95 @@
+{
+ "frames": {
+  "stone_burrow": [
+   2,
+   2,
+   512,
+   512
+  ],
+  "stone_critter": [
+   518,
+   2,
+   512,
+   512
+  ],
+  "stone_flag": [
+   1034,
+   2,
+   512,
+   512
+  ],
+  "stone_key": [
+   1550,
+   2,
+   512,
+   512
+  ],
+  "stone_lock": [
+   2,
+   518,
+   512,
+   512
+  ],
+  "stone_pickup_apple": [
+   518,
+   518,
+   512,
+   512
+  ],
+  "stone_pickup_bubble": [
+   1034,
+   518,
+   512,
+   512
+  ],
+  "stone_pickup_hourglass": [
+   1550,
+   518,
+   512,
+   512
+  ],
+  "stone_pickup_shell": [
+   2,
+   1034,
+   512,
+   512
+  ],
+  "stone_portal": [
+   518,
+   1034,
+   512,
+   512
+  ],
+  "stone_restpad": [
+   1034,
+   1034,
+   512,
+   512
+  ],
+  "stone_rock": [
+   1550,
+   1034,
+   512,
+   512
+  ],
+  "stone_signpost": [
+   2,
+   1550,
+   512,
+   512
+  ],
+  "stone_snake_ball": [
+   518,
+   1550,
+   512,
+   512
+  ],
+  "stone_star": [
+   1034,
+   1550,
+   512,
+   512
+  ]
+ },
+ "tile": 512
+}

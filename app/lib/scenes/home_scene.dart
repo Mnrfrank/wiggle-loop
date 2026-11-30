@@ -28,6 +28,7 @@ import '../ui/theme.dart';
 import 'daily_panel.dart';
 import 'event_panel.dart';
 import 'mode_panel.dart';
+import 'whats_new.dart';
 
 const double _step = 165; // content distance between nodes
 const double _section = 380; // extra space for each chapter header (E-13: level 1's stars clear the card)
@@ -38,6 +39,13 @@ const double _section = 380; // extra space for each chapter header (E-13: level
 const double kDockTop = 1520;
 const Rect kPlayRect = Rect.fromLTWH(300, 1556, 480, 140);
 const double kNavY = 1802; // nav keys 240 × 112, centred at x 180 / 540 / 900
+// R-1 (beta): four nav keys — Gallery · Zen · Lab · Skins
+const List<double> kNavX4 = [168, 412, 668, 912];
+const double kNavW4 = 228;
+
+/// R-1: the "NEW UPDATE · Slide Lab" banner under the header (beta).
+const Rect kLabBanner = Rect.fromLTWH(48, 236, 984, 132);
+const Rect kLabBannerClose = Rect.fromLTWH(940, 256, 92, 92);
 // screen y where content y = scroll: E-13 keeps the lowest chapter card ~70 px clear of the dock
 const double kMapBottom = 1450;
 
@@ -98,6 +106,16 @@ class HomeScene extends Screen {
   final bool openDaily; // F-10: come back from the daily puzzle with its card open
   late final DailyPanel daily;
   late final ModePanel modes; // E-4: Easy · Medium · Hard before the first level
+  late final WhatsNewPanel whatsNew; // R-1 (beta)
+
+  // ===== R-1: THE NEW-UPDATE BANNER (beta) =====
+  /// Shown under the header until Slide Lab has been opened (or the × is tapped).
+  bool get labBannerOn =>
+      labsOn && !game.progress.seen.contains('lab.opened') && !game.progress.seen.contains('lab.banner.off');
+  bool get labIsNew => labsOn && !game.progress.seen.contains('lab.opened');
+  Rect get _banner => kLabBanner.translate(0, -_up);
+  Rect get _bannerX => kLabBannerClose.translate(0, -_up);
+  String? _bannerDown;
 
   /// Starts campaign level [i] — after the pace picker, the first time.
   void _start(int i) => game.progress.modeChosen ? game.startGame(i) : modes.show(i);
@@ -138,18 +156,17 @@ class HomeScene extends Screen {
           label: 'PLAY  ${next + 1}',
           fontSize: 74,
           onTap: () => _start(next)),
-      _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
-      _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
-      _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
-      // ===== Q-1: the Slide Lab key (beta builds only) =====
-      if (labsOn)
-        CandyButton(
-            id: 'labs',
-            rect: const Rect.fromLTWH(774, 96, 130, 116),
-            label: 'Lab',
-            fontSize: 40,
-            look: ButtonLook.soloKey,
-            onTap: game.showSlideMap),
+      // ===== R-1: the Slide Lab key sits in the dock with the others (beta builds only) =====
+      if (labsOn) ...[
+        _nav('gallery', kNavX4[0], 'Gallery', Icons2.gallery, game.showGallery, four: true),
+        _nav('zen', kNavX4[1], 'Zen', Icons2.zen, game.showZen, four: true),
+        _nav('labs', kNavX4[2], 'Lab', Icons2.lab, game.showSlideMap, four: true),
+        _nav('skins', kNavX4[3], 'Skins', Icons2.skins, game.showSkins, four: true),
+      ] else ...[
+        _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
+        _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
+        _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
+      ],
       CandyButton(
           id: 'settings',
           rect: const Rect.fromLTWH(918, 96, 120, 116),
@@ -164,16 +181,20 @@ class HomeScene extends Screen {
     if (pickPaceFor != null) modes.show(pickPaceFor!);
     events = EventPanel(game);
     if (openEvent) events.show();
+    // R-1: the first beta map announces Slide Lab once (never over another card or a self-playing run)
+    whatsNew = WhatsNewPanel(game);
+    if (labsOn && pickPaceFor == null && !openDaily && !openEvent && game.gameLoop == null) whatsNew.maybeShow();
     addAll([CalmSky(journey: () => _journey, scroll: () => _scroll.offset), PaintLayer(_paint)]);
   }
 
-  CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go) =>
+  CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go,
+          {bool four = false}) =>
       CandyButton(
           id: id,
-          rect: Rect.fromCenter(center: Offset(cx, kNavY), width: 240, height: 112),
+          rect: Rect.fromCenter(center: Offset(cx, kNavY), width: four ? kNavW4 : 240, height: 112),
           label: label,
           icon: icon,
-          fontSize: 42,
+          fontSize: four ? 37 : 42,
           look: ButtonLook.key,
           onTap: go);
 
@@ -228,6 +249,13 @@ class HomeScene extends Screen {
 
   @override
   void pointerDown(int pointer, Offset p, double ts) {
+    if (whatsNew.open) {
+      if (_btnPointer == null) {
+        _btnPointer = pointer;
+        whatsNew.pointerDown(p);
+      }
+      return;
+    }
     if (modes.open) {
       if (modes.tapOutside(p)) {
         modes.close();
@@ -262,6 +290,12 @@ class HomeScene extends Screen {
       game.keyDown();
       return;
     }
+    if (labBannerOn && _btnPointer == null && _banner.contains(p)) {
+      _bannerDown = _bannerX.inflate(6).contains(p) ? 'close' : 'open';
+      _btnPointer = pointer;
+      game.keyDown();
+      return;
+    }
     for (final b in _active) {
       if (b.hit(p) && _btnPointer == null) {
         _pressed = b..down = true;
@@ -275,13 +309,34 @@ class HomeScene extends Screen {
 
   @override
   void pointerMove(int pointer, Offset p, double ts) {
-    if (modes.open) return;
+    if (modes.open || whatsNew.open) return;
     if (pointer == _btnPointer && _scroll.dragging) return;
     _scroll.move(pointer, p, ts);
   }
 
   @override
   void pointerUp(int pointer, Offset p, double ts) {
+    if (whatsNew.open) {
+      if (pointer == _btnPointer) {
+        _btnPointer = null;
+        whatsNew.pointerUp(p);
+      }
+      return;
+    }
+    if (pointer == _btnPointer && _bannerDown != null) {
+      final d = _bannerDown;
+      _bannerDown = null;
+      _btnPointer = null;
+      if (!_banner.contains(p)) return;
+      game.uiFeedback();
+      if (d == 'close') {
+        game.progress.seen.add('lab.banner.off');
+        game.saveProgress();
+      } else {
+        game.showSlideMap();
+      }
+      return;
+    }
     if (modes.open) {
       if (pointer == _btnPointer) {
         _btnPointer = null;
@@ -326,7 +381,7 @@ class HomeScene extends Screen {
   // the road climbs: wheel down brings the lower (earlier) levels back
   @override
   void wheel(Offset p, double dy) {
-    if (!daily.open && !events.open && !modes.open) _scroll.nudge(-dy);
+    if (!daily.open && !events.open && !modes.open && !whatsNew.open) _scroll.nudge(-dy);
   }
 
   @override
@@ -334,6 +389,8 @@ class HomeScene extends Screen {
     _scroll.cancel(pointer);
     if (pointer == _btnPointer) {
       modes.cancel();
+      whatsNew.cancel();
+      _bannerDown = null;
       _badgeDown = false;
       _eventDown = false;
       _pressed?.down = false;
@@ -379,6 +436,10 @@ class HomeScene extends Screen {
     daily.update(dt);
     modes.update(dt);
     events.update(dt);
+    whatsNew
+      ..up = _up
+      ..down = _down
+      ..update(dt);
     for (final b in _buttons) {
       b.update(dt);
     }
@@ -411,6 +472,7 @@ class HomeScene extends Screen {
     daily.renderCard(canvas, v);
     events.renderCard(canvas, v);
     modes.render(canvas, v);
+    whatsNew.render(canvas, v);
   }
 
   // the trail: a soft milky ribbon, glowing in the "done" colour up to the
@@ -595,10 +657,10 @@ class HomeScene extends Screen {
     final st = cachedText('${game.progress.totalStars}', Fonts.display(50, color: Glass.text));
     st.paint(canvas, Offset(142, 154 - st.height / 2));
     final night = nightAt(skyHour(_journey));
-    // Q-1f: with the Lab key the title sits between the star chip and the keys (never under them)
-    final lab = _buttons.any((b) => b.id == 'labs');
-    final logo = cachedText('Wiggle Loop', Fonts.display(lab ? 64 : 74, color: night > 0.5 ? Palette.white : harmony.ink));
-    final lx = lab ? 532.0 : 604.0, room = lab ? 440.0 : 600.0, ls = math.min(1.0, room / logo.width);
+    // R-1: the Lab key moved into the dock, so the title has the whole room again
+    final logo = cachedText('Wiggle Loop', Fonts.display(74, color: night > 0.5 ? Palette.white : harmony.ink));
+    const lx = 604.0, room = 600.0;
+    final ls = math.min(1.0, room / logo.width);
     canvas.save();
     canvas.translate(lx, 152);
     canvas.scale(ls); // never wider than the room between the star chip and the keys
@@ -606,8 +668,38 @@ class HomeScene extends Screen {
     canvas.restore();
     canvas.restore();
     for (final b in _buttons) {
-      if (b.id == 'settings' || b.id == 'labs') b.render(canvas);
+      if (b.id == 'settings') b.render(canvas);
     }
+    if (labBannerOn) _labBanner(canvas);
+  }
+
+  /// R-1: a frosted card under the header — a pink power block, "NEW UPDATE",
+  /// "Slide Lab · merge blocks, super blasts", a chevron and a small ×.
+  void _labBanner(Canvas canvas) {
+    final r = _banner.shift(Offset(0, _bannerDown == 'open' ? 5 : 0));
+    frostCard(canvas, r, radius: 48, alpha: 0.86);
+    final ic = Rect.fromLTWH(r.left + 22, r.top + 18, 96, 96);
+    final icr = RRect.fromRectAndRadius(ic, const Radius.circular(26));
+    canvas.drawRRect(icr.shift(const Offset(0, 6)), Paint()..color = const Color(0xFFA92A5C));
+    canvas.drawRRect(icr, Paint()..shader = Gradient.linear(ic.topLeft, ic.bottomRight, const [Color(0xFFFF9AC6), Color(0xFF8A5CF0)]));
+    canvas.save();
+    canvas.translate(ic.center.dx, ic.center.dy);
+    Icons2.lab(canvas, 70, Palette.white);
+    canvas.restore();
+    final tag = cachedText('NEW UPDATE', Fonts.body(26, color: Palette.white, weight: 900));
+    final tr = Rect.fromLTWH(r.left + 140, r.top + 18, tag.width + 28, 40);
+    canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = const Color(0xFFE0457B));
+    tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
+    final t = cachedText('Slide Lab', Fonts.display(44, color: harmony.ink));
+    t.paint(canvas, Offset(tr.right + 16, tr.center.dy - t.height / 2));
+    final sub = cachedText('Merge blocks · super blasts · tap to try', Fonts.body(30, color: harmony.inkSoft, weight: 800), maxWidth: 680);
+    sub.paint(canvas, Offset(r.left + 140, r.top + 70));
+    final x = _bannerX.center;
+    canvas.drawCircle(x, 30, Paint()..color = harmony.ink.withValues(alpha: _bannerDown == 'close' ? 0.22 : 0.1));
+    canvas.save();
+    canvas.translate(x.dx, x.dy);
+    Icons2.close(canvas, 40, harmony.ink);
+    canvas.restore();
   }
 
   void _bottomBar(Canvas canvas) {
@@ -616,12 +708,27 @@ class HomeScene extends Screen {
     final dock = Rect.fromLTRB(v.left + 24, kDockTop + _down, v.right - 24, math.min(v.bottom - 16, 1904 + _down));
     glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
-      if (b.id != 'settings' && b.id != 'labs') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
+      if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
+    }
+    // R-1: a NEW tag on the Lab key until Slide Lab has been opened
+    if (labIsNew) {
+      final lab = _buttons.firstWhere((b) => b.id == 'labs').rect;
+      final tag = cachedText('NEW', Fonts.body(26, color: Palette.white, weight: 900));
+      final bob = math.sin(_t * 3) * 3;
+      final tr = Rect.fromCenter(center: Offset(lab.right - 30, lab.top - 6 + bob), width: tag.width + 26, height: 40);
+      canvas.drawRRect(RRect.fromRectAndRadius(tr.shift(const Offset(0, 3)), const Radius.circular(20)), Paint()..color = const Color(0xFFA92A5C));
+      canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = const Color(0xFFE0457B));
+      tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
     }
   }
 
   @override
   bool onBack() {
+    if (whatsNew.open) {
+      whatsNew.close();
+      _btnPointer = null;
+      return true;
+    }
     if (daily.open || events.open || modes.open) {
       daily.close();
       events.close();

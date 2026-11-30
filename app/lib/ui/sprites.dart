@@ -8,6 +8,8 @@ import 'dart:ui';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../meta/texture_tier.dart';
+
 class SpriteAtlas {
   SpriteAtlas(this.image, this.frames);
 
@@ -21,11 +23,20 @@ class SpriteAtlas {
   /// plus that look's object set and tube kind (the full sheet holds all four
   /// looks: 29.7 MB of texture at 256 px; one look needs 11-17 MB). Null keeps
   /// everything.
-  static Future<SpriteAtlas?> load({bool hd = false, SpriteLook? look}) async {
+  ///
+  /// R-1 [tier] (beats [hd]): Ultra loads only the 512 px pages its look
+  /// needs and packs them into one sheet; it falls back to HD when they are
+  /// missing or [look] is null.
+  static Future<SpriteAtlas?> load({bool hd = false, SpriteTier? tier, SpriteLook? look}) async {
+    final t = tier ?? (hd ? SpriteTier.hd : SpriteTier.standard);
+    if (t == SpriteTier.ultra && look != null) {
+      final u = await _loadUltra(look);
+      if (u != null) return u;
+    }
     SpriteAtlas? a;
-    if (hd) {
+    if (t != SpriteTier.standard) {
       a = await _load('atlas_hd');
-      a?.hd = true;
+      a?.tier = SpriteTier.hd;
     }
     a ??= await _load('atlas');
     if (a == null || look == null) return a;
@@ -36,8 +47,35 @@ class SpriteAtlas {
       if (a.hd) extra = await _load('atlas_real_hd');
       extra ??= await _load('atlas_real');
     }
-    return a._trimmedTo(look, extra: extra);
+    return a._trimmedTo(look, extras: [?extra]);
   }
+
+  // ===== R-1: ULTRA (512 px) PAGES =====
+  static Future<SpriteAtlas?> _loadUltra(SpriteLook look) async {
+    final base = await _load('atlas_uhd_base');
+    if (base == null) return null;
+    final pages = [
+      if (look.objectSet == 'real') 'atlas_real_uhd' else if (look.objectSet != null) 'atlas_uhd_${look.objectSet}',
+      if (look.tubeKind != null) 'atlas_uhd_tube_${look.tubeKind}',
+    ];
+    final extras = <SpriteAtlas>[];
+    for (final p in pages) {
+      final a = await _load(p);
+      if (a == null) {
+        base.image.dispose();
+        for (final e in extras) {
+          e.image.dispose();
+        }
+        return null; // a page is missing: the caller falls back to HD
+      }
+      extras.add(a);
+    }
+    base.tier = SpriteTier.ultra;
+    return base._trimmedTo(look, extras: extras, force: true);
+  }
+
+  /// The largest texture side the trimmed sheet may have (GPU limit on most phones).
+  static const double kMaxSheet = 4096;
 
   /// The look this sheet was trimmed for (null: it holds every look).
   SpriteLook? look;
@@ -45,39 +83,54 @@ class SpriteAtlas {
   /// Whether this sheet has the sprites [l] draws.
   bool covers(SpriteLook l) => look == null || look == l;
 
-  SpriteAtlas _trimmedTo(SpriteLook l, {SpriteAtlas? extra}) {
+  SpriteAtlas _trimmedTo(SpriteLook l, {List<SpriteAtlas> extras = const [], bool force = false}) {
     final keep = [
       for (final n in frames.keys)
         if (l.keeps(n)) n,
-      ...?extra?.frames.keys,
+      for (final e in extras) ...e.frames.keys,
     ]..sort();
-    if (extra == null && keep.length == frames.length) return this..look = l;
-    Rect frameOf(String n) => frames[n] ?? extra!.frames[n]!;
+    if (!force && extras.isEmpty && keep.length == frames.length) return this..look = l;
+    (Image, Rect) frameOf(String n) {
+      final f = frames[n];
+      if (f != null) return (image, f);
+      for (final e in extras) {
+        final g = e.frames[n];
+        if (g != null) return (e.image, g);
+      }
+      throw StateError(n);
+    }
+
     var cell = 0.0;
     for (final n in keep) {
-      cell = math.max(cell, math.max(frameOf(n).width, frameOf(n).height));
+      final r = frameOf(n).$2;
+      cell = math.max(cell, math.max(r.width, r.height));
     }
     const pad = 2.0;
     final cols = math.sqrt(keep.length).ceil(), rows = (keep.length / cols).ceil();
-    final step = cell + pad * 2;
+    // R-1: an Ultra look that holds many sprites is drawn a little smaller so
+    // the sheet stays within one 4096 px texture
+    final k = math.min(1.0, (kMaxSheet / cols - pad * 2) / cell);
+    final step = (cell * k).floorToDouble() + pad * 2;
     final rec = PictureRecorder();
     final c = Canvas(rec);
-    final paint = Paint()..filterQuality = FilterQuality.none; // 1:1 copies
+    final paint = Paint()..filterQuality = k < 1 ? FilterQuality.high : FilterQuality.none; // 1:1 copies unless scaled
     final out = <String, Rect>{};
     for (var i = 0; i < keep.length; i++) {
-      final fromExtra = !frames.containsKey(keep[i]);
-      final src = frameOf(keep[i]);
-      final dst = Rect.fromLTWH((i % cols) * step + pad, (i ~/ cols) * step + pad, src.width, src.height);
-      c.drawImageRect(fromExtra ? extra!.image : image, src, dst, paint);
+      final (img, src) = frameOf(keep[i]);
+      final w = k < 1 ? (src.width * k).floorToDouble() : src.width, h = k < 1 ? (src.height * k).floorToDouble() : src.height;
+      final dst = Rect.fromLTWH((i % cols) * step + pad, (i ~/ cols) * step + pad, w, h);
+      c.drawImageRect(img, src, dst, paint);
       out[keep[i]] = dst;
     }
     final pic = rec.endRecording();
     final img = pic.toImageSync((cols * step).ceil(), (rows * step).ceil());
     pic.dispose(); // N-1: the recording isn't needed once it is an image
     image.dispose(); // the full sheet goes
-    extra?.image.dispose();
+    for (final e in extras) {
+      e.image.dispose();
+    }
     return SpriteAtlas(img, out)
-      ..hd = hd
+      ..tier = tier
       ..decodeScale = decodeScale
       ..look = l;
   }
@@ -87,8 +140,11 @@ class SpriteAtlas {
   /// would never be seen); every frame rect follows.
   static Future<SpriteAtlas?> loadNamed(String name, {double scale = 1}) => _load(name, scale: scale);
 
-  /// Whether this is the 360 px HD set.
-  bool hd = false;
+  /// R-1: which set this is (Standard 256 / HD 360 / Ultra 512).
+  SpriteTier tier = SpriteTier.standard;
+
+  /// Whether this is a sharp set (HD or Ultra).
+  bool get hd => tier != SpriteTier.standard;
 
   /// E-13: how this sheet was decoded (1 = full size).
   double decodeScale = 1;
