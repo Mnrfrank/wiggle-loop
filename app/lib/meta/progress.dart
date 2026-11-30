@@ -94,6 +94,7 @@ class Progress {
   final Set<int> zenPlayed = {};
   int zenSize = 0;
   SkyMode sky = SkyMode.calm; // E-2: the background choice
+  String textures = 'auto'; // R-1: texture detail (TextureChoice name)
 
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
@@ -154,6 +155,7 @@ class Progress {
         'zenPlayed': zenPlayed.toList(),
         'mode': mode.name,
         'sky': sky.name,
+        'textures': textures,
         'recent': [for (final r in recent) r ? 1 : 0],
         'zenSize': zenSize,
         'trophies': trophies.toList(),
@@ -228,6 +230,7 @@ class Progress {
       final sn = j['seen'];
       if (sn is List) p.seen.addAll(sn.whereType<String>());
       p.sky = SkyMode.values.where((m) => m.name == j['sky']).firstOrNull ?? SkyMode.calm;
+      p.textures = j['textures'] is String ? j['textures'] as String : 'auto';
       p.mode = GameMode.values.where((m) => m.name == j['mode']).firstOrNull ?? GameMode.normal;
       final rc = j['recent'];
       if (rc is List) p.recent.addAll(rc.whereType<num>().map((n) => n != 0).take(12));
@@ -332,6 +335,7 @@ class Progress {
       ..addAll(o.zenPlayed);
     zenSize = o.zenSize;
     sky = o.sky;
+    textures = o.textures;
     mode = o.mode;
     recent
       ..clear()
@@ -380,6 +384,7 @@ class Progress {
       ..musicLevel = musicLevel
       ..sfxLevel = sfxLevel
       ..sky = sky
+      ..textures = textures
       ..mode = mode
       ..modeChosen = modeChosen
       ..fresh = fresh

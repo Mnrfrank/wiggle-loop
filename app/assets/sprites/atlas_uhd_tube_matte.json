@@ -1,0 +1,41 @@
+{
+ "frames": {
+  "tube_corner_matte": [
+   2,
+   2,
+   512,
+   512
+  ],
+  "tube_cross_matte": [
+   518,
+   2,
+   512,
+   512
+  ],
+  "tube_exitstub_matte": [
+   1034,
+   2,
+   512,
+   512
+  ],
+  "tube_straight_matte": [
+   2,
+   518,
+   512,
+   512
+  ],
+  "tube_stub_matte": [
+   518,
+   518,
+   512,
+   512
+  ],
+  "tube_tee_matte": [
+   1034,
+   518,
+   512,
+   512
+  ]
+ },
+ "tile": 512
+}

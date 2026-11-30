@@ -40,9 +40,34 @@ class SlideMapScene extends MenuScreen {
   @override
   void paintContent(Canvas canvas) {
     final total = game.progress.slideStars.values.fold<int>(0, (a, b) => a + b), b = game.progress.slideBoost;
-    final head = cachedText('$total / ${kSlideLevels * 3} stars · Hammer ${b['hammer'] ?? 0} · Swap ${b['swap'] ?? 0} · Wand ${b['wand'] ?? 0}',
-        Fonts.body(34, color: onSkyInk, weight: 800));
-    head.paint(canvas, Offset(540 - head.width / 2, 30));
+    // R-1: stars and boosters on one dark glass bar (the canvas mock-up), with a BETA tag
+    final bar = Rect.fromLTWH(50, 10, 980, 100);
+    glassRect(canvas, bar, radius: 50, lift: 6);
+    const white = Color(0xFFFFFFFF);
+    final items = <(void Function(Canvas, double, Color)?, String)>[
+      (null, '$total / ${kSlideLevels * 3}'),
+      (Icons2.hammer, '${b['hammer'] ?? 0}'),
+      (Icons2.swap, '${b['swap'] ?? 0}'),
+      (Icons2.wand, '${b['wand'] ?? 0}'),
+    ];
+    for (var i = 0; i < items.length; i++) {
+      final cx = bar.left + 70 + i * 205.0 + (i == 0 ? 0 : 60), cy = bar.center.dy;
+      final (icon, text) = items[i];
+      canvas.save();
+      canvas.translate(cx, cy);
+      if (icon == null) {
+        canvas.drawPath(starPath(24), Paint()..color = Palette.star);
+      } else {
+        icon(canvas, 52, white);
+      }
+      canvas.restore();
+      final t = cachedText(text, Fonts.display(40, color: white));
+      t.paint(canvas, Offset(cx + 36, cy - t.height / 2));
+    }
+    final beta = cachedText('BETA', Fonts.body(28, color: white, weight: 900));
+    final br = Rect.fromCenter(center: Offset(bar.right - 80, bar.center.dy), width: beta.width + 36, height: 48);
+    canvas.drawRRect(RRect.fromRectAndRadius(br, const Radius.circular(24)), Paint()..color = const Color(0xFFE0457B));
+    beta.paint(canvas, br.center - Offset(beta.width / 2, beta.height / 2));
     final next = nextLevel;
     for (var w = 0; w < kSlideWorlds.length; w++) {
       final y0 = _intro + w * _worldH;

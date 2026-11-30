@@ -23,6 +23,8 @@ import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show PrivacyResult, Sku, kPrivacyPolicyUrl, kSupportEmail;
 import '../meta/progress.dart';
 import '../meta/sky_mode.dart';
+import '../meta/labs.dart' show labsOn;
+import '../meta/texture_tier.dart';
 import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
@@ -175,6 +177,13 @@ class SettingsScene extends MenuScreen {
       [
         _Link('board', 'Board look', () => _boardName(), _boardIcon, game.showBoardStyle),
         _Link('skin', 'Snake skin', () => game.skin.name, _skinIcon, game.showSkins),
+        // ===== R-1: TEXTURE DETAIL (beta) — a tap steps Auto → Standard → HD → Ultra =====
+        if (labsOn)
+          _Link('textures', 'Texture detail', () => textureNote(TextureChoice.parse(_p.textures), game.sprites?.tier ?? SpriteTier.standard),
+              _textureIcon, () {
+            _p.textures = TextureChoice.parse(_p.textures).next.name;
+            game.texturesChanged();
+          }),
         _Sky(),
       ]
     ),
@@ -508,6 +517,15 @@ class SettingsScene extends MenuScreen {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..color = harmony.inkSoft);
+  }
+
+  /// R-1: a 2×2 of tiles, the finest one bright.
+  void _textureIcon(Canvas c, Offset o) {
+    final ink = harmony.ink;
+    for (var i = 0; i < 4; i++) {
+      final r = Rect.fromLTWH(o.dx - 30 + (i % 2) * 31, o.dy - 30 + (i ~/ 2) * 31, 28, 28);
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(7)), Paint()..color = ink.withValues(alpha: i == 3 ? 0.9 : 0.3));
+    }
   }
 
   void _boardIcon(Canvas c, Offset o) {

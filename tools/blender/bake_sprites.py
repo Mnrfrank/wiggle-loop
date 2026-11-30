@@ -33,7 +33,23 @@ OUT_DIR = os.path.join(ROOT, 'app', 'assets', 'sprites')
 RES = int(os.environ.get('WIGGLE_RES', '256'))
 HD = RES != 256
 TMP = os.path.join(ROOT, 'tools', 'out', 'sprites' + (f'_{RES}' if HD else ''))
-ATLAS = 'atlas_hd' if HD else 'atlas'
+# R-1: WIGGLE_RES=512 bakes the Ultra set (atlas_uhd_<group>.*) for strong
+# phones with sharp screens. 105 sprites at 512 px can't share one 4096 px
+# texture, so the Ultra set is split into pages by what a board look needs
+# (shared, one object set, one tube kind); the app loads only its look's pages.
+UHD = RES >= 448
+ATLAS = 'atlas_uhd' if UHD else ('atlas_hd' if HD else 'atlas')
+
+
+def uhd_group(n):
+    for p in ('glass_', 'clay_', 'stone_'):
+        if n.startswith(p):
+            return p[:-1]
+    if n.startswith('tube_'):
+        for t in ('matte', 'stone', 'gloss'):
+            if n.endswith('_' + t):
+                return 'tube_' + t
+    return 'base'
 
 
 def hexcol(h, a=1.0):
@@ -1315,10 +1331,23 @@ SPRITES = {
 
 def pack():
     """Packs every rendered sprite (all RESxRES) into a square-ish grid atlas."""
-    from PIL import Image
     names = sorted(n[:-4] for n in os.listdir(TMP) if n.endswith('.png'))
+    if UHD:
+        groups = {}
+        for n in names:
+            groups.setdefault(uhd_group(n), []).append(n)
+        for g, ns in sorted(groups.items()):
+            if g == 'tube_gloss':
+                continue  # the gloss tubes are never drawn (E-13b): not shipped in Ultra
+            pack_sheet(ns, f'{ATLAS}_{g}', square=True)
+        return
+    pack_sheet(names, ATLAS, square=not HD)
+
+
+def pack_sheet(names, atlas_name, square):
+    from PIL import Image
     cols = math.ceil(math.sqrt(len(names)))
-    if HD:
+    if not square:
         cols = 4096 // (RES + 4)  # fill the width so the sheet stays within 4096 px
     rows = math.ceil(len(names) / cols)
     pad = 2
@@ -1332,10 +1361,10 @@ def pack():
         frames[n] = [x, y, RES, RES]
     os.makedirs(OUT_DIR, exist_ok=True)
     # E-9: shipped as LOSSLESS WebP (pixel-identical to the PNG, a third smaller)
-    atlas.save(os.path.join(OUT_DIR, ATLAS + '.webp'), 'WEBP', lossless=True, quality=100, method=6, exact=True)
-    with open(os.path.join(OUT_DIR, ATLAS + '.json'), 'w') as f:
+    atlas.save(os.path.join(OUT_DIR, atlas_name + '.webp'), 'WEBP', lossless=True, quality=100, method=6, exact=True)
+    with open(os.path.join(OUT_DIR, atlas_name + '.json'), 'w') as f:
         json.dump({'tile': RES, 'frames': frames}, f, indent=1, sort_keys=True)
-    print(f'atlas {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')
+    print(f'{atlas_name} {atlas.size[0]}x{atlas.size[1]} with {len(names)} sprites')
 
 
 if __name__ == '__main__':

@@ -254,6 +254,60 @@ abstract final class Icons2 {
     c.drawCircle(Offset(s * 0.2, -s * 0.16), s * 0.13, Paint()..color = color);
   }
 
+  /// R-1: Slide Lab — a jigsaw block with a power bolt.
+  static void lab(Canvas c, double s, Color color) {
+    final r = Rect.fromCenter(center: Offset(-s * 0.04, s * 0.04), width: s * 0.62, height: s * 0.62);
+    c.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(s * 0.12)), _stroke(color, s * 0.08));
+    c.drawCircle(Offset(r.right + s * 0.05, r.center.dy), s * 0.1, Paint()..color = color); // the knob
+    c.drawPath(
+        Path()
+          ..moveTo(s * 0.02, -s * 0.2)
+          ..lineTo(-s * 0.14, s * 0.06)
+          ..lineTo(-s * 0.02, s * 0.06)
+          ..lineTo(-s * 0.08, s * 0.26)
+          ..lineTo(s * 0.1, -s * 0.02)
+          ..lineTo(-s * 0.02, -s * 0.02)
+          ..close(),
+        Paint()..color = color);
+  }
+
+  /// R-1: Slide Lab boosters.
+  static void hammer(Canvas c, double s, Color color) {
+    c.save();
+    c.rotate(-math.pi / 4);
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, -s * 0.2), width: s * 0.56, height: s * 0.24), Radius.circular(s * 0.06)),
+        Paint()..color = color);
+    c.drawLine(Offset(0, -s * 0.1), Offset(0, s * 0.38), _stroke(color, s * 0.1));
+    c.restore();
+  }
+
+  static void swap(Canvas c, double s, Color color) {
+    final st = _stroke(color, s * 0.08);
+    c.drawLine(Offset(-s * 0.3, -s * 0.14), Offset(s * 0.3, -s * 0.14), st);
+    c.drawPath(Path()..moveTo(s * 0.16, -s * 0.28)..lineTo(s * 0.3, -s * 0.14)..lineTo(s * 0.16, 0), st);
+    c.drawLine(Offset(s * 0.3, s * 0.16), Offset(-s * 0.3, s * 0.16), st);
+    c.drawPath(Path()..moveTo(-s * 0.16, s * 0.02)..lineTo(-s * 0.3, s * 0.16)..lineTo(-s * 0.16, s * 0.3), st);
+  }
+
+  static void wand(Canvas c, double s, Color color) {
+    c.drawLine(Offset(-s * 0.32, s * 0.32), Offset(s * 0.12, -s * 0.12), _stroke(color, s * 0.1));
+    final p = Paint()..color = color;
+    for (final (o, r) in [(Offset(s * 0.24, -s * 0.24), s * 0.1), (Offset(s * 0.34, s * 0.02), s * 0.05), (Offset(-s * 0.02, -s * 0.34), s * 0.05)]) {
+      c.drawPath(
+          Path()
+            ..moveTo(o.dx, o.dy - r * 1.6)
+            ..lineTo(o.dx + r * 0.5, o.dy - r * 0.5)
+            ..lineTo(o.dx + r * 1.6, o.dy)
+            ..lineTo(o.dx + r * 0.5, o.dy + r * 0.5)
+            ..lineTo(o.dx, o.dy + r * 1.6)
+            ..lineTo(o.dx - r * 0.5, o.dy + r * 0.5)
+            ..lineTo(o.dx - r * 1.6, o.dy)
+            ..lineTo(o.dx - r * 0.5, o.dy - r * 0.5)
+            ..close(),
+          p);
+    }
+  }
+
   static void gear(Canvas c, double s, Color color) {
     final p = Paint()..color = color;
     for (var i = 0; i < 8; i++) {

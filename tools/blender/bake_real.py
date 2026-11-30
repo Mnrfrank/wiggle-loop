@@ -31,7 +31,7 @@ import bpy  # noqa: E402
 RES = B.RES
 TMP = os.path.join(B.ROOT, 'tools', 'out', 'real' + (f'_{RES}' if B.HD else ''))
 B.TMP = TMP
-SHEET = 'atlas_real_hd' if B.HD else 'atlas_real'
+SHEET = 'atlas_real_uhd' if B.UHD else ('atlas_real_hd' if B.HD else 'atlas_real')  # R-1: 512 px Ultra
 PH = os.path.join(B.ROOT, 'tools', 'out', 'polyhaven')
 SAMPLES = 160
 

@@ -42,6 +42,8 @@ import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
 import '../meta/pace.dart' show Pace;
 import '../meta/sky_mode.dart';
+import '../meta/labs.dart' show labsOn;
+import '../meta/texture_tier.dart';
 import '../ui/calm_sky.dart' show skyMode, skyBoardNight;
 import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
@@ -137,8 +139,8 @@ class WiggleGame extends FlameGame {
   /// and swap it in (until then a missing piece draws its candy version).
   void _retrimSprites(BoardTheme t) {
     final gen = ++_trimGen;
-    final hd = sprites?.hd ?? false;
-    SpriteAtlas.load(hd: hd, look: _spriteLook(t)).then((a) {
+    final tier = sprites?.tier ?? SpriteTier.standard;
+    SpriteAtlas.load(tier: tier, look: _spriteLook(t)).then((a) {
       if (a == null) return;
       if (gen != _trimGen) return a.image.dispose(); // a newer look won: this sheet is never used (N-1)
       a.objectSet = t.objectSet;
@@ -194,6 +196,7 @@ class WiggleGame extends FlameGame {
     // E-8: the UHD studio snake — E-13: at half size on ordinary phones (a
     // snake piece is at most ~240 px there; 12.8 → 3.2 MB of texture), full
     // size on sharp screens and once focus zoom asks for sharp sprites
+    device = await _deviceClass(); // R-1: what this phone can hold
     snakeArt = await SpriteAtlas.loadNamed('snake', scale: wantsHdSprites(pixelScale) ? 1 : 0.5);
     fxArt = await SpriteAtlas.loadNamed('fx'); // O-1 (tiny: 9 sprites, one 780 px sheet)
     table = LevelTable(
@@ -201,7 +204,8 @@ class WiggleGame extends FlameGame {
     );
     await _loadProgress();
     // E-6 + E-13: the sprite sheet, trimmed to the player's board look
-    sprites = await SpriteAtlas.load(hd: wantsHdSprites(pixelScale), look: _spriteLook(boardTheme));
+    sprites = await SpriteAtlas.load(tier: tierFor(pixelScale), look: _spriteLook(boardTheme));
+    gameLog('R-1: sprites ${tierName(sprites?.tier ?? SpriteTier.standard)} (scale ${pixelScale.toStringAsFixed(2)}, ram ${device.ramMb} MB)');
     sprites?.objectSet = boardTheme.objectSet;
     // audio loads in the background: preparing ~40 sound players takes seconds
     // on a slow phone and must never hold back the first screen
@@ -639,7 +643,10 @@ class WiggleGame extends FlameGame {
   void showBoardStyle() => _show(BoardStyleScene());
 
   // ===== Q-1: SLIDE LAB (beta only, behind kLabs) =====
-  void showSlideMap() => _show(SlideMapScene());
+  void showSlideMap() {
+    if (progress.seen.add('lab.opened')) saveProgress(); // R-1: the NEW tag + banner go
+    _show(SlideMapScene());
+  }
   void startSlide(int level) {
     gameLog('slide lab level $level');
     _show(SlideScene(level));
@@ -833,29 +840,79 @@ class WiggleGame extends FlameGame {
 
   bool _hdLoading = false;
 
+  // ===== R-1: TEXTURE DETAIL =====
+  /// What the phone reported (RAM); unknown on iOS, the web and in tests.
+  DeviceClass device = DeviceClass.unknown;
+
+  Future<DeviceClass> _deviceClass() async {
+    if (kIsWeb) return DeviceClass.unknown;
+    try {
+      final m = await _display.invokeMethod<Map<Object?, Object?>>('deviceClass');
+      if (m == null) return DeviceClass.unknown;
+      return DeviceClass(ramMb: (m['ramMb'] as num?)?.toInt() ?? 0, lowRam: m['lowRam'] == true);
+    } catch (_) {
+      return DeviceClass.unknown; // no platform side (tests, iOS)
+    }
+  }
+
+  /// The sprite set for [scale] physical px per design px (× focus zoom).
+  SpriteTier tierFor(double scale) => pickTier(
+        choice: TextureChoice.parse(progress.textures),
+        scale: scale,
+        device: device,
+        beta: labsOn,
+        lowFx: lowFx,
+      );
+
+  /// Settings → Look → Texture detail changed: load the chosen set now.
+  void texturesChanged({bool save = true}) {
+    if (save) saveProgress();
+    final want = tierFor(pixelScale);
+    final sp = sprites;
+    if (sp == null || sp.tier == want) return;
+    final gen = ++_trimGen;
+    SpriteAtlas.load(tier: want, look: _spriteLook(boardTheme)).then((a) async {
+      if (a == null) return;
+      if (gen != _trimGen) return a.image.dispose();
+      a.objectSet = boardTheme.objectSet;
+      _retire(sprites);
+      sprites = a;
+      if (a.hd && (snakeArt?.decodeScale ?? 1) < 1) await _fullSnake();
+      themeVersion++;
+      gameLog('R-1: sprites now ${tierName(a.tier)} (${a.image.width} px sheet)');
+    });
+  }
+
+  Future<void> _fullSnake() async {
+    final full = await SpriteAtlas.loadNamed('snake'); // E-13: the full-size snake
+    if (full != null) {
+      full.objectSet = snakeArt?.objectSet;
+      _retire(snakeArt);
+      snakeArt = full;
+    }
+  }
+
   /// Zoomed in (focus mode) past what the loaded sprites can show sharply:
-  /// load the HD set once, in the background, and swap it in.
+  /// load a sharper set once, in the background, and swap it in (R-1: up to
+  /// Ultra on a phone with room for it).
   void wantSharpSprites(double effectiveScale) {
     final sp = sprites;
-    if (sp == null || sp.hd || _hdLoading || lowFx || !wantsHdSprites(effectiveScale)) return;
+    if (sp == null || _hdLoading || lowFx) return;
+    final want = tierFor(effectiveScale);
+    if (want.index <= sp.tier.index) return;
     _hdLoading = true;
-    SpriteAtlas.load(hd: true, look: _spriteLook(boardTheme)).then((a) async {
-      if (a == null || !a.hd) return;
+    final gen = ++_trimGen;
+    SpriteAtlas.load(tier: want, look: _spriteLook(boardTheme)).then((a) async {
+      if (a == null || a.tier.index <= (sprites?.tier.index ?? 0)) return a?.image.dispose();
+      if (gen != _trimGen) return a.image.dispose();
       a.objectSet = sprites?.objectSet; // E-9: the look as it is NOW (not when the load began)
       _retire(sprites);
       sprites = a;
-      // N-1: the look may have changed while the HD sheet loaded: trim for the current one
+      // N-1: the look may have changed while the sheet loaded: trim for the current one
       if (!a.covers(_spriteLook(boardTheme))) _retrimSprites(boardTheme);
-      if ((snakeArt?.decodeScale ?? 1) < 1) {
-        final full = await SpriteAtlas.loadNamed('snake'); // E-13: the full-size snake for the zoom
-        if (full != null) {
-          full.objectSet = snakeArt?.objectSet;
-          _retire(snakeArt);
-          snakeArt = full;
-        }
-      }
+      if ((snakeArt?.decodeScale ?? 1) < 1) await _fullSnake();
       themeVersion++; // every baked layer re-bakes with the new sprites
-      gameLog('E-6: HD sprites in (zoom ${effectiveScale.toStringAsFixed(2)})');
+      gameLog('E-6: ${tierName(a.tier)} sprites in (zoom ${effectiveScale.toStringAsFixed(2)})');
     }).whenComplete(() => _hdLoading = false); // E-9: a failed load may be tried again
   }
 
@@ -893,6 +950,10 @@ class WiggleGame extends FlameGame {
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;
     _applyRefresh();
+    // R-1: a struggling phone (or reduce effects) on Auto steps down from Ultra
+    if (lowFx && sprites?.tier == SpriteTier.ultra && TextureChoice.parse(progress.textures) == TextureChoice.auto) {
+      texturesChanged(save: false);
+    }
     skyMode = progress.sky; // E-2
     audio
       ..sound = progress.sound
@@ -1044,6 +1105,9 @@ class WiggleGame extends FlameGame {
       if (avg > 1 / 45) {
         lowFx = autoLowFx = true;
         _applyRefresh(); // back to 60 Hz: steadier on a struggling phone
+        if (sprites?.tier == SpriteTier.ultra && TextureChoice.parse(progress.textures) == TextureChoice.auto) {
+          texturesChanged(save: false); // R-1: and lighter textures
+        }
         gameLog('governor: ${(1 / avg).round()} fps -> lowFx');
       }
       _govTime = _govSum = 0;

@@ -39,6 +39,21 @@ flutter:
     - assets/sprites/atlas_real.json
     - assets/sprites/atlas_real_hd.webp
     - assets/sprites/atlas_real_hd.json
+    # R-1: the Ultra set (512 px), split into pages by board look; loaded only on strong phones (beta)
+    - assets/sprites/atlas_uhd_base.webp
+    - assets/sprites/atlas_uhd_base.json
+    - assets/sprites/atlas_uhd_glass.webp
+    - assets/sprites/atlas_uhd_glass.json
+    - assets/sprites/atlas_uhd_clay.webp
+    - assets/sprites/atlas_uhd_clay.json
+    - assets/sprites/atlas_uhd_stone.webp
+    - assets/sprites/atlas_uhd_stone.json
+    - assets/sprites/atlas_uhd_tube_matte.webp
+    - assets/sprites/atlas_uhd_tube_matte.json
+    - assets/sprites/atlas_uhd_tube_stone.webp
+    - assets/sprites/atlas_uhd_tube_stone.json
+    - assets/sprites/atlas_real_uhd.webp
+    - assets/sprites/atlas_real_uhd.json
     - assets/sprites/snake.webp # E-8: UHD studio snake (512 px; E-9: WebP q95 — white sprites, no visible loss)
     - assets/sprites/snake.json
     - assets/sprites/fx.webp # O-1: the trail party's pieces (Blender, white, tinted per beat)
