@@ -32,7 +32,7 @@ abstract final class Glass {
   static const Color puck = Color(0x2EFFFFFF);
   static const Color puckEdge = Color(0x52FFFFFF);
   static const Color on = Color(0xFFF4F7FF); // a switched-on key: solid white (shape, not hue alone)
-  static Color get onInk => harmony == Harmony.candy ? const Color(0xFF1B2550) : harmony.ink;
+  static Color get onInk => harmony == Harmony.candy || harmony.neon ? const Color(0xFF1B2550) : harmony.ink; // S-1: dark on the white switched-on key
 }
 
 final Paint _fill = Paint();
@@ -148,16 +148,19 @@ class Frost {
   }
 }
 
+/// S-1: soft shadows are tinted with the menus' ink — black on Neon (whose ink is light).
+Color get _shadowInk => harmony.neon ? const Color(0xFF000000) : harmony.ink;
+
 // ===== C-2: FROST CARD =====
 /// A light frosted card for the calm map and pages: milky glass over the sky
 /// with a soft shadow, a bright hairline and a brighter top rim.
 void frostCard(Canvas c, Rect r, {double radius = 44, double alpha = 0.66}) {
   final rr = RRect.fromRectAndRadius(r, Radius.circular(radius));
-  c.drawRRect(rr.shift(const Offset(0, 10)).inflate(2), _fill..color = harmony.ink.withValues(alpha: 0.10));
+  c.drawRRect(rr.shift(const Offset(0, 10)).inflate(2), _fill..color = _shadowInk.withValues(alpha: 0.10));
   c.drawRRect(rr, _fill..color = harmony.card.withValues(alpha: alpha));
   c.drawRRect(rr.deflate(1.5), _line
     ..strokeWidth = 3
-    ..color = const Color(0xD9FFFFFF));
+    ..color = harmony.rim);
   c.save();
   c.clipRRect(rr);
   c.drawRect(Rect.fromLTWH(r.left, r.top, r.width, math.min(18, r.height / 3)), _fill..color = const Color(0x33FFFFFF));
@@ -167,7 +170,7 @@ void frostCard(Canvas c, Rect r, {double radius = 44, double alpha = 0.66}) {
 /// A round frosted pebble (the map's badges): soft shadow, milky glass, bright
 /// rim, a highlight; an optional coloured [glow] ring marks something live.
 void frostPebble(Canvas c, Offset o, double r, {Color? glow}) {
-  c.drawCircle(o.translate(0, 8), r, _fill..color = harmony.ink.withValues(alpha: 0.14));
+  c.drawCircle(o.translate(0, 8), r, _fill..color = _shadowInk.withValues(alpha: 0.14));
   if (glow != null) {
     c.drawCircle(o, r + 6, _line
       ..strokeWidth = 6
@@ -184,7 +187,7 @@ void frostPebble(Canvas c, Offset o, double r, {Color? glow}) {
 /// white rim — replaces the old candy bubbles with their thick lips. Same
 /// arguments as candyCircle so call sites swap one word; the lip is ignored.
 void softDisc(Canvas c, Offset o, double r, Color face, Color lip, {double depth = 0}) {
-  c.drawCircle(o.translate(0, 5), r, _fill..color = harmony.ink.withValues(alpha: 0.12));
+  c.drawCircle(o.translate(0, 5), r, _fill..color = _shadowInk.withValues(alpha: 0.12));
   c.drawCircle(o, r, _fill..color = face);
   c.drawCircle(o, r - 1.5, _line
     ..strokeWidth = 3

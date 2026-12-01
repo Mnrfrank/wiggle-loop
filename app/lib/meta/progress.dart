@@ -5,6 +5,8 @@
 // Zen replays never touch it (v2 rule).
 import 'dart:math' as math;
 
+import 'neon_save.dart';
+
 import 'sky_mode.dart';
 import 'zen.dart' show kZenPool;
 import '../levels/campaign_order.dart';
@@ -95,6 +97,7 @@ class Progress {
   int zenSize = 0;
   SkyMode sky = SkyMode.calm; // E-2: the background choice
   String textures = 'auto'; // R-1: texture detail (TextureChoice name)
+  final NeonSave neon = NeonSave(); // S-1: the new design's own records + choices (beta)
 
   /// F-13: chapters (0-based) whose boss race was won.
   final Set<int> trophies = {};
@@ -156,6 +159,7 @@ class Progress {
         'mode': mode.name,
         'sky': sky.name,
         'textures': textures,
+        'neon': neon.toJson(),
         'recent': [for (final r in recent) r ? 1 : 0],
         'zenSize': zenSize,
         'trophies': trophies.toList(),
@@ -231,6 +235,7 @@ class Progress {
       if (sn is List) p.seen.addAll(sn.whereType<String>());
       p.sky = SkyMode.values.where((m) => m.name == j['sky']).firstOrNull ?? SkyMode.calm;
       p.textures = j['textures'] is String ? j['textures'] as String : 'auto';
+      p.neon.copyFrom(NeonSave.fromJson(j['neon']));
       p.mode = GameMode.values.where((m) => m.name == j['mode']).firstOrNull ?? GameMode.normal;
       final rc = j['recent'];
       if (rc is List) p.recent.addAll(rc.whereType<num>().map((n) => n != 0).take(12));
@@ -336,6 +341,7 @@ class Progress {
     zenSize = o.zenSize;
     sky = o.sky;
     textures = o.textures;
+    neon.copyFrom(o.neon);
     mode = o.mode;
     recent
       ..clear()
@@ -391,6 +397,10 @@ class Progress {
       ..freshDraw = freshDraw // seeds stay new
       ..zenSize = zenSize;
     keep.board.copyFrom(board);
+    keep.neon
+      ..hapticLevel = neon.hapticLevel // S-1: the design's choices stay (XP starts again)
+      ..neonUi = neon.neonUi
+      ..zenRules.addAll(neon.zenRules);
     keep.eventSkins.addAll(eventSkins); // a season's skin can't be won again until next year
     if (purchased.contains(skin) || eventSkins.contains(skin)) keep.skin = skin;
     copyFrom(keep);

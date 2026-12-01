@@ -36,7 +36,7 @@ TextPainter cachedText(String text, TextStyle style, {double? maxWidth}) {
 
 /// How a [CandyButton] is drawn: solid candy (the main action), a glass key
 /// resting on a glass panel, or a glass key standing alone on the scene.
-enum ButtonLook { candy, key, soloKey }
+enum ButtonLook { candy, key, soloKey, tab } // S-1: tab = an icon over its label (the home tab bar)
 
 /// A tappable candy pill. Fires on release inside its rect (menus/HUD).
 class CandyButton {
@@ -134,8 +134,39 @@ class CandyButton {
     }
   }
 
+  // ===== S-1: TAB BAR KEYS =====
+  /// An icon over its label with no key around it; a soft pill while pressed,
+  /// a glowing bar under it when [on] (shape, not hue alone).
+  void _renderTab(Canvas canvas) {
+    final c = rect.center;
+    if (_press > 0.02) {
+      canvas.drawRRect(RRect.fromRectAndRadius(rect.deflate(4), const Radius.circular(34)),
+          Paint()..color = Glass.text.withValues(alpha: 0.16 * _press));
+    }
+    final ink = on ? harmony.accentInk : Glass.text;
+    canvas.save();
+    canvas.translate(c.dx, rect.top + 38 + 3 * _press);
+    icon?.call(canvas, 60, ink);
+    canvas.restore();
+    final t = _glassText ??= textPainter(label, Fonts.body(_size, color: Glass.text, weight: 900));
+    final k = t.width > rect.width - 12 ? (rect.width - 12) / t.width : 1.0;
+    canvas.save();
+    canvas.translate(c.dx, rect.bottom - 44 + 3 * _press);
+    canvas.scale(k);
+    t.paint(canvas, Offset(-t.width / 2, 0));
+    canvas.restore();
+    if (on) {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(c.dx, rect.bottom - 2), width: 56, height: 8), const Radius.circular(4)),
+          Paint()..color = harmony.accentInk);
+    }
+  }
+
+  /// S-1: false = the button keeps its tap area but another layer draws it.
+  bool drawn = true;
+
   void render(Canvas canvas, {double pulse = 0}) {
-    if (!visible) return;
+    if (!visible || !drawn) return;
+    if (look == ButtonLook.tab) return _renderTab(canvas);
     if (look != ButtonLook.candy) return _renderGlass(canvas);
     final s = 1 + pulse - _press * 0.05;
     final c = rect.center;
