@@ -568,11 +568,8 @@ class SnakeRun {
   }
 
   // ---- one fixed logic step --------------------------------------------------
-  /// S-1 (beta): the player's boost (1.5 while held / switched on; 1 = off).
-  double boost = 1;
-
   double speedFactor() {
-    var f = boost;
+    var f = 1.0;
     if (slowmoMs > 0) f *= 0.5;
     if (hourglassMs > 0) f *= 0.5;
     if (closeCallMs > 0) f *= 0.3;

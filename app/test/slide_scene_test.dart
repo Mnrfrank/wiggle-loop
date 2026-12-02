@@ -93,7 +93,6 @@ void main() {
     bool hasKey() => (game.scene as HomeScene).buttonsForTest.any((b) => b.id == 'labs');
     expect(hasKey(), isFalse);
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.showHome();
     await game.ready();
     expect(hasKey(), isTrue);
@@ -106,7 +105,6 @@ void main() {
   testWithGame<WiggleGame>('Q-1f/R-1: on a tall phone the header rises and the dock settles; the Lab key sits in the dock', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.onGameResize(Vector2(1080, 1920));
     game.showHome();
     await game.ready();

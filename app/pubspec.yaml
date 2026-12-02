@@ -28,7 +28,7 @@ dev_dependencies:
   flame_test: ^2.3.1
 
 flutter:
-  uses-material-design: true # S-1: the new design's icons (Material Icons, Apache 2.0; tree-shaken in release)
+  uses-material-design: false
   assets:
     - assets/levels/paintings.json
     - assets/sprites/atlas.webp # E-9: lossless WebP (pixel-identical, -34 %)
@@ -68,13 +68,3 @@ flutter:
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito.ttf
-    # S-1: the new design's fonts (OFL, from google/fonts)
-    - family: SpaceGrotesk
-      fonts:
-        - asset: assets/fonts/SpaceGrotesk.ttf
-    - family: DMSans
-      fonts:
-        - asset: assets/fonts/DMSans.ttf
-    - family: JetBrainsMono
-      fonts:
-        - asset: assets/fonts/JetBrainsMono.ttf

@@ -25,27 +25,10 @@ int zenChapter(int k) => (k ~/ kLevelsPerChapter).clamp(0, kChapters.length - 1)
 /// The grid size of any pool level (campaign or Zen-only), without generating it.
 int zenGrid(int i) => kChapters[i < kLevelCount ? i ~/ kLevelsPerChapter : zenChapter(i - kLevelCount)].grid;
 
-/// S-1: the ideas pool level [i] is made with ('tees', 'portals', 'keys', 'oneways').
-Set<String> zenIdeas(int i) {
-  final c = i < kLevelCount ? i ~/ kLevelsPerChapter : zenChapter(i - kLevelCount);
-  final s = kChapters[c];
-  return {
-    if (c >= 1) 'tees', // shortcut tees arrive in chapter 2
-    if (s.portals) 'portals',
-    if (s.keys > 0) 'keys',
-    if (s.oneways > 0) 'oneways',
-  };
-}
-
 /// A random pool level, preferring ones not yet finished in Zen; [grid] keeps
 /// only that board size (null = any); never the one just played if avoidable.
-int pickZen(math.Random rnd, {int? grid, Set<int> played = const {}, int? not, Set<String> off = const {}}) {
-  var all = [for (var i = 0; i < kZenPool; i++) if (grid == null || zenGrid(i) == grid) i];
-  // S-1: the practice room's element switches leave out levels with those ideas
-  if (off.isNotEmpty) {
-    final kept = [for (final i in all) if (!zenIdeas(i).any(off.contains)) i];
-    if (kept.isNotEmpty) all = kept;
-  }
+int pickZen(math.Random rnd, {int? grid, Set<int> played = const {}, int? not}) {
+  final all = [for (var i = 0; i < kZenPool; i++) if (grid == null || zenGrid(i) == grid) i];
   final fresh = [for (final i in all) if (!played.contains(i) && i != not) i];
   final from = fresh.isNotEmpty ? fresh : [for (final i in all) if (i != not) i];
   return (from.isEmpty ? all : from)[rnd.nextInt((from.isEmpty ? all : from).length)];

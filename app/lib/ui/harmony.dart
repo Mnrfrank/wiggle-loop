@@ -41,15 +41,7 @@ class Harmony {
     this.playText = Palette.white,
     this.nextText = Palette.white,
     required this.accentInk,
-    this.rim = const Color(0xD9FFFFFF),
-    this.neon = false,
   });
-
-  /// S-1: the bright edge of frosted cards (white; electric cyan on Neon).
-  final Color rim;
-
-  /// S-1: the dark neon menus (cards are dark, text light).
-  final bool neon;
 
   final Color ink, inkSoft; // text on cards
   final Color card, cardLip; // cards, white keys, nodes
@@ -93,31 +85,6 @@ class Harmony {
     accentInk: Palette.playLip,
   );
 
-  // ===== S-1: NEON MENUS =====
-  /// Dark obsidian cards, light text, electric cyan for the main action and
-  /// hot magenta for done / go on, gold stays for stars.
-  static const Harmony neonMenus = Harmony(
-    ink: Color(0xFFE6E8FA),
-    inkSoft: Color(0xFFA9B4C8),
-    card: Color(0xFF1C1F2F),
-    cardLip: Color(0xFF0A0D1D),
-    play: Color(0xFF00F5D4),
-    playLip: Color(0xFF00A38D),
-    next: Color(0xFFE20476),
-    nextLip: Color(0xFF8E0048),
-    nodeLocked: Color(0xFF26293A),
-    nodeLockedLip: Color(0xFF14172A),
-    road: Color(0xFF313445),
-    roadLip: Color(0xFF1C1F2F),
-    smoke: Color(0xCC0A0D1D),
-    sheet: Color(0xB80A0D1D),
-    playText: Color(0xFF00201A),
-    nextText: Color(0xFFFFFFFF),
-    accentInk: Color(0xFF26FEDC),
-    rim: Color(0x9900F5D4),
-    neon: true,
-  );
-
   static double contrast(Color a, Color b) {
     final la = a.computeLuminance(), lb = b.computeLuminance();
     return ((la > lb ? la : lb) + 0.05) / ((la > lb ? lb : la) + 0.05);
@@ -151,8 +118,6 @@ class Harmony {
   /// The menus for a board [t].
   static Harmony of(BoardTheme t) {
     final c = kCandyTheme;
-    final n = kNeonTheme;
-    if (t.id == n.id && t.tray == n.tray && t.tile == n.tile && t.off == n.off && t.lit == n.lit) return neonMenus;
     if (t.tray == c.tray && t.tile == c.tile && t.off == c.off && t.lit == c.lit) return candy;
     final tray = HSLColor.fromColor(t.tray);
     final hue = tray.hue, sat = tray.saturation.clamp(0.18, 0.42);
