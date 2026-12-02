@@ -3,6 +3,12 @@
 // at the chapter speed while you build ahead of it. Zen (no stars, no unlocks)
 // follows you the same way but never fails (E-12). Raw pointer events carry hardware
 // timestamps (see [PressResolver]); HUD buttons fire on release.
+import 'package:flutter/material.dart' show Icons, IconData;
+
+import '../meta/labs.dart' show labsOn;
+import '../meta/neon_save.dart' show escapeXp, levelOf, rankTitle;
+import '../neon/neon_draw.dart' show drawMiniLevel, openEdges;
+import '../neon/neon_kit.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -20,7 +26,7 @@ import '../board/press.dart';
 import '../board/snake.dart';
 import '../levels/campaign_order.dart';
 import '../levels/chapters.dart';
-import '../game/wiggle_game.dart' show gameLog;
+import '../game/wiggle_game.dart' show gameLog, WiggleGame;
 import '../meta/ad_rules.dart';
 import '../meta/crash_reports.dart';
 import '../meta/daily.dart';
@@ -44,6 +50,8 @@ import 'board_view.dart';
 import 'chapter_welcome.dart';
 import 'focus_camera.dart';
 import 'level_guide.dart';
+
+part 'game_scene_neon.dart';
 
 /// Levels whose den-first start is very tight (F-4 report): they open with a
 /// "build ahead" tip.
@@ -88,6 +96,10 @@ class GameScene extends Screen {
   Medal medalWon = Medal.none;
   bool newBestTime = false;
   bool get timed => !zen && !daily && event == null;
+  bool get timedCampaign => timed;
+
+  /// S-1 (beta): the new design's play screen (null in the calm design).
+  NeonPlay? neonPlay;
 
   /// N-1: an apple takes 2 s off the medal clock, so it only lies on boards
   /// that have one (never the daily puzzle, an event or Zen).
@@ -328,6 +340,7 @@ class GameScene extends Screen {
     ];
     _celebrateButton = CandyButton(id: 'celebrate', rect: const Rect.fromLTWH(290, 1430, 500, 150), label: 'CONTINUE',
         fontSize: 70, tone: Tone.next, onTap: _afterCelebration);
+    if (game.neonUi) neonPlay = NeonPlay(this)..setup(); // S-1
     _hud = _Hud(this);
     // focus mode dims the scenery behind the board (it fades with the camera)
     final dim = PaintLayer((c) {
@@ -338,7 +351,7 @@ class GameScene extends Screen {
     addAll([...backLayers, _hud]);
     game.addTicker(_tick);
     cam.setArea(game.visibleDesign);
-    if (game.progress.focus) {
+    if (game.progress.focus && neonPlay == null) {
       // the player's last choice: open straight in focus mode (no fly-in)
       cam.enter();
       cam.set(cam.targetScale, cam.targetPos);
@@ -376,6 +389,7 @@ class GameScene extends Screen {
   bool _failCounted = false;
 
   void _setupLevel() {
+    neonPlay?.onLoad();
     _failCounted = false;
     freeStepBacks = zen ? 0 : freeStepBacksFor(game.progress.mode); // E-7: per attempt
     playMs = 0;
@@ -616,6 +630,7 @@ class GameScene extends Screen {
           b.visible = !f && live; // dock keys: the dock makes way for NEXT / RETRY
       }
     }
+    neonPlay?.sync(p); // S-1
   }
 
   // ---- fixed-step logic --------------------------------------------------------
@@ -627,6 +642,7 @@ class GameScene extends Screen {
     }
     final before = run.phase;
     if (timed && (before == RunPhase.build || before == RunPhase.run) && !run.resting) playMs += step * 1000;
+    neonPlay?.tick(); // S-1: the boost
     run.step(step * 1000);
     final rm = rivalMs;
     if (rm != null && !rivalDone && run.phase != RunPhase.escaped) {
@@ -645,6 +661,7 @@ class GameScene extends Screen {
           game.haptic(HapticFeedback.mediumImpact);
           game.audio.star();
         case TileCleared(:final n):
+          neonPlay?.noteCleared();
           game.audio.note(n);
           // O-1: the trail party's sound + touch, on the beat the board drew
           final hit = view.party.lastHit;
@@ -661,6 +678,7 @@ class GameScene extends Screen {
             }
           }
         case Bumped():
+          neonPlay?.noteStall();
           if (zen) {
             // E-12: the Zen snake just waits for you — a soft tick, no jolt
             game.haptic(HapticFeedback.selectionClick);
@@ -732,7 +750,15 @@ class GameScene extends Screen {
     }
     final ch = index ~/ kLevelsPerChapter;
     paintBefore = game.progress.chapterDone(ch);
+    final firstClear = !game.progress.isDone(index), starsBefore = game.progress.starsOf(index);
     result = game.progress.complete(index, run.starsCollected, latest: fresh != null); // H-2: latest result counts
+    // S-1 (beta): XP for the profile's level and rank (local)
+    final xp = escapeXp(firstClear: firstClear, newStars: run.starsCollected - starsBefore);
+    if (labsOn) {
+      game.progress.neon.xp += xp;
+      if (neonPlay?.boosted ?? false) game.progress.neon.boosts++;
+    }
+    neonPlay?.xpGained = xp;
     if (guide != null) {
       game.progress.coached = true; // I-2: guided all the way out
       _pendingToast = 'You made it! Shortcuts are quicker · the long way holds the stars';
@@ -1133,6 +1159,7 @@ class GameScene extends Screen {
       return;
     }
     _rotationFeel(t, turns, before, solvedBefore, fresh.isNotEmpty);
+    neonPlay?.noteTurn(t, turns); // S-1: Undo + the rotation count
     view.ripple(t);
     guide?.turns++; // I-2
     if (fresh.isNotEmpty) {
@@ -1326,7 +1353,9 @@ class _Hud extends Component {
           _topShade..color = Palette.white.withValues(alpha: s.cam.blend));
     }
     final live = run.phase == RunPhase.build || run.phase == RunPhase.run;
-    if (!focus) {
+    final np = s.neonPlay; // S-1 (beta): the new design draws its own frame
+    if (np != null) np.paintHud(canvas);
+    if (!focus && np == null) {
       // the glass top bar: map key, title + subtitle, pause key
       canvas.save();
       canvas.translate(0, -s.hudUp); // Q-2
@@ -1337,7 +1366,7 @@ class _Hud extends Component {
       // ...and the glass dock under the board while the level is being played
       if (live) glassRect(canvas, Rect.fromLTWH(60, 1736 + s.hudDown, 960, 172), radius: 86);
     }
-    if (!s.zen) {
+    if (!s.zen && np == null) {
       // the star chip: three slots, gold as each star lands
       final mid = v.starSlots[1];
       glassRect(canvas, Rect.fromCenter(center: mid, width: 320, height: 96), radius: 48, lift: 9);
@@ -1359,10 +1388,10 @@ class _Hud extends Component {
         }
       }
     }
-    if (s.medals != null && live) {
+    if (s.medals != null && live && np == null) {
       _timerChip(canvas, s, (focus ? const Offset(712, 175) : const Offset(724, 345)).translate(0, -s.hudUp));
     }
-    if (!focus && (live || run.phase == RunPhase.escaped)) _livePainting(canvas, s);
+    if (!focus && np == null && (live || run.phase == RunPhase.escaped)) _livePainting(canvas, s);
     canvas.save();
     canvas.translate(0, s.hudDown); // Q-2: what sits under the board settles with the dock
     switch (run.phase) {
@@ -1372,6 +1401,8 @@ class _Hud extends Component {
           // nothing under the board in focus mode
         } else if (s.guide != null) {
           _guideCard(canvas, s);
+        } else if (np != null) {
+          // the new design's tip line is drawn with its frame
         } else if (s.tip && run.phase == RunPhase.build) {
           final r = Rect.fromCenter(center: const Offset(540, 1648), width: _tip.width + 90, height: _tip.height + 44);
           glassRect(canvas, r, radius: 40, lift: 8);
@@ -1403,6 +1434,11 @@ class _Hud extends Component {
             _card(canvas, age, h: 220, cy: 1675, (c) => _dailyCard(c, s, age));
           } else if (s.event != null) {
             _card(canvas, age, h: 220, cy: 1675, (c) => _eventCard(c, s, age));
+          } else if (np != null) {
+            canvas.restore();
+            np.paintVictory(canvas, age); // S-1: the full victory reveal
+            canvas.save();
+            canvas.translate(0, s.hudDown);
           } else {
             _card(canvas, age, h: 220, cy: 1675, (c) {
               // the chapter painting gains this level's fragment

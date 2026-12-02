@@ -9,6 +9,8 @@
 // Pure data (no rendering), saved in Progress.board.
 import 'dart:ui';
 
+import 'labs.dart' show labsOn;
+
 /// The track's material. Candy keeps the original baked candy pipes; the others
 /// tint neutral Blender bakes (soft toy plastic, speckled stone, milky glass).
 enum TubeLook {
@@ -203,7 +205,28 @@ const BoardTheme kRealTheme = BoardTheme(
   glow: true,
 );
 
-BoardTheme themeById(String id) => kBoardThemes.firstWhere((t) => t.id == id, orElse: () => kCandyTheme);
+// ===== S-1: NEON (beta) =====
+/// S-1: the neon arcade look from the owner's mock-ups — an obsidian tray,
+/// dark tiles, slate track that lights electric cyan when joined (drawn in
+/// code like Classic), on the night backdrop; the menus wear [Harmony.neon].
+/// Beta only (`labsOn`) until the owner moves it to stable.
+const BoardTheme kNeonTheme = BoardTheme(
+  id: 'neon',
+  name: 'Neon',
+  tray: Color(0xFF0A0D1D),
+  tile: Color(0xFF1C1F2F),
+  tileFixed: Color(0xFF26293A),
+  off: Color(0xFF4A5578),
+  lit: Color(0xFF00F5D4),
+  look: TubeLook.classic,
+  scenery: Scenery.night,
+  glow: true,
+);
+
+/// The ready-made looks this build offers (beta adds Neon).
+List<BoardTheme> get boardThemes => labsOn ? const [...kBoardThemes, kNeonTheme] : kBoardThemes;
+
+BoardTheme themeById(String id) => boardThemes.firstWhere((t) => t.id == id, orElse: () => kCandyTheme);
 
 /// Swatches the editor offers for each colour (each list starts with colours
 /// the presets use, so a preset's own colour is always one tap away).

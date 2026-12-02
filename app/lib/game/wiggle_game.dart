@@ -24,6 +24,11 @@ import '../scenes/slide_scene.dart';
 import '../scenes/game_scene.dart';
 import '../board/level_def.dart';
 import '../board/routes.dart';
+import '../neon/neon_home.dart';
+import '../neon/neon_mosaics.dart';
+import '../neon/neon_profile.dart';
+import '../neon/neon_shop.dart';
+import '../neon/neon_zen.dart';
 import '../meta/ad_rules.dart';
 import '../meta/ads.dart';
 import '../meta/audio.dart';
@@ -234,7 +239,8 @@ class WiggleGame extends FlameGame {
 
   /// A random Zen pool level (0..999) under the player's size filter, unfinished first.
   int nextZen({int? not}) =>
-      pickZen(zenRandom, grid: progress.zenSize == 0 ? null : progress.zenSize, played: progress.zenPlayed, not: not);
+      pickZen(zenRandom, grid: progress.zenSize == 0 ? null : progress.zenSize, played: progress.zenPlayed, not: not,
+          off: neonUi ? {for (final e in progress.neon.zenRules.entries) if (!e.value) e.key} : const {});
 
   /// The current screen's id ('home', 'game', 'gallery', ...).
   String? get sceneId => _scene?.id;
@@ -623,8 +629,33 @@ class WiggleGame extends FlameGame {
     }
   }
 
-  void showHome({int? focus, bool daily = false, bool event = false, int? pickPaceFor}) =>
-      _show(HomeScene(focus: focus, openDaily: daily, openEvent: event, pickPaceFor: pickPaceFor));
+  void showHome({int? focus, bool daily = false, bool event = false, int? pickPaceFor}) {
+    if (neonUi) {
+      _neonFirstLook();
+      return _show(NeonHome(pickPaceFor: pickPaceFor)); // S-1 (beta): the new design's Play hub
+    }
+    _show(HomeScene(focus: focus, openDaily: daily, openEvent: event, pickPaceFor: pickPaceFor));
+  }
+
+  // ===== S-1: THE NEW DESIGN (beta) =====
+  /// The owner's neon mock-ups, in beta builds while the player keeps it on.
+  bool get neonUi => labsOn && progress.neon.neonUi;
+
+  /// Starts campaign level [i] — after the pace picker the first time.
+  void startCampaign(int i) => progress.modeChosen ? startGame(i) : showHome(pickPaceFor: i);
+  void showShop() => neonUi ? _show(NeonShop()) : showSkins();
+  void showProfile() => neonUi ? _show(NeonProfile()) : showSettings();
+
+  /// The first time the new design opens, the board wears Neon (unless the
+  /// player made their own look); later choices are the player's.
+  void _neonFirstLook() {
+    if (!neonUi || !progress.seen.add('neon.board')) return;
+    if (progress.board.base == 'candy' && !progress.board.customised) {
+      progress.board.pick('neon');
+      boardStyleChanged(save: false);
+    }
+    saveProgress();
+  }
 
   /// N-1: Settings → Reset progress (purchases, settings and the look stay).
   void resetProgress() {
@@ -636,9 +667,9 @@ class WiggleGame extends FlameGame {
     applySettings();
     gameLog('progress reset');
   }
-  void showGallery() => _show(GalleryScene());
-  void showZen() => _show(ZenScene());
-  void showSkins() => _show(SkinsScene());
+  void showGallery() => _show(neonUi ? NeonMosaics() : GalleryScene());
+  void showZen() => _show(neonUi ? NeonZen() : ZenScene());
+  void showSkins() => _show(neonUi ? NeonShop() : SkinsScene());
   void showSettings() => _show(SettingsScene());
   void showBoardStyle() => _show(BoardStyleScene());
 
@@ -800,7 +831,17 @@ class WiggleGame extends FlameGame {
 
   /// Haptics respect the player's setting.
   void haptic(Future<void> Function() fn) {
-    if (progress.haptics) fn();
+    if (!progress.haptics) return;
+    // S-1 (beta): the Haptic Pivot Snap strength — Soft one step lighter, Heavy one step firmer
+    if (neonUi && progress.neon.hapticLevel != 1) {
+      const order = [HapticFeedback.selectionClick, HapticFeedback.lightImpact, HapticFeedback.mediumImpact, HapticFeedback.heavyImpact];
+      final i = order.indexOf(fn);
+      if (i >= 0) {
+        order[(i + (progress.neon.hapticLevel == 0 ? -1 : 1)).clamp(0, 3)]();
+        return;
+      }
+    }
+    fn();
   }
 
   // ===== G-4: TOUCH + SOUND =====
