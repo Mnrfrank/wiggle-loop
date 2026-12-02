@@ -99,7 +99,6 @@ void main() {
     await loadFonts();
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.onGameResize(Vector2(1080, 2400));
     game.progress.modeChosen = true;
     game.showHome();
@@ -132,7 +131,6 @@ void main() {
   testWithGame<WiggleGame>('TRY IT and the banner ×', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.progress.modeChosen = true;
     game.showHome();
     await game.ready();
@@ -166,7 +164,6 @@ void main() {
   testWithGame<WiggleGame>('the splash waits for the pace picker / daily card, and Back closes it', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.showHome(pickPaceFor: 0);
     await game.ready();
     expect((game.scene as HomeScene).whatsNew.open, isFalse);
@@ -181,7 +178,6 @@ void main() {
   testWithGame<WiggleGame>('Settings → Texture detail steps through the choices and reloads', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     expect(game.sprites, isNotNull);
     game.progress.textures = 'ultra';
     game.texturesChanged();
@@ -204,7 +200,6 @@ void labShots() {
     await loadFonts();
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.onGameResize(Vector2(1080, 2400));
     game.progress.modeChosen = true;
     game.showSlideMap();

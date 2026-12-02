@@ -194,8 +194,8 @@ class HomeScene extends Screen {
           rect: Rect.fromCenter(center: Offset(cx, kNavY), width: four ? kNavW4 : 240, height: 112),
           label: label,
           icon: icon,
-          fontSize: four ? 34 : 42,
-          look: four ? ButtonLook.tab : ButtonLook.key, // S-1: the beta dock's nav row is a tab bar
+          fontSize: four ? 37 : 42,
+          look: ButtonLook.key,
           onTap: go);
 
   double _screenY(double contentY) => _mapBottom - (contentY - _scroll.offset);
@@ -709,18 +709,6 @@ class HomeScene extends Screen {
     glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
       if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
-    }
-    // S-1 (beta): what PLAY opens, under it — chapter, painting and tier
-    if (labsOn) {
-      final next = game.progress.nextLevel, c = next ~/ kLevelsPerChapter;
-      final line = cachedText('Chapter ${c + 1} · ${chapterSpec(c).painting} · ${Pace.tier(next).label}',
-          Fonts.body(30, color: Glass.textSoft, weight: 900));
-      final k = line.width > 520 ? 520 / line.width : 1.0;
-      canvas.save();
-      canvas.translate(540, kPlayRect.bottom + 26 + _down);
-      canvas.scale(k);
-      line.paint(canvas, Offset(-line.width / 2, -line.height / 2));
-      canvas.restore();
     }
     // R-1: a NEW tag on the Lab key until Slide Lab has been opened
     if (labIsNew) {

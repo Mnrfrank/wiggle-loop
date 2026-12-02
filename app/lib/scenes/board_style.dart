@@ -99,9 +99,7 @@ class BoardStyleScene extends MenuScreen {
   double get contentHeight => _resetY + 200;
 
   // L-1 / M-1: six themes / textures in a row (Candy, Glass, Clay, Stone, Classic, Real)
-  // S-1: the row of looks shares the width (seven in beta, with Neon)
-  double get _presetStep => 1002 / boardThemes.length;
-  Rect _preset(int i) => Rect.fromLTWH(40 + i * _presetStep, _presetY, _presetStep - 8, _presetH);
+  Rect _preset(int i) => Rect.fromLTWH(40 + i * 167.0, _presetY, 159, _presetH);
   Rect _look(int i) => Rect.fromLTWH(40 + i * 167.0, _lookY, 159, _chipH);
   Offset _swatch(int row, int i) => Offset(50 + 61 + i * 122.0, _rowY(row));
   Rect _scene(int i) => Rect.fromLTWH(40 + i * 167.0, _sceneY, 159, _chipH);
@@ -135,19 +133,14 @@ class BoardStyleScene extends MenuScreen {
 
     // themes
     label(_labels[0], 0);
-    for (var i = 0; i < boardThemes.length; i++) {
-      final p = boardThemes[i];
+    for (var i = 0; i < kBoardThemes.length; i++) {
+      final p = kBoardThemes[i];
       final r = _preset(i);
       final on = _style.base == p.id;
       _card(canvas, r, on);
       _mini(canvas, Rect.fromLTWH(r.left + 22, r.top + 20, r.width - 44, 148), p);
       final n = cachedText(p.name, Fonts.display(36, color: harmony.ink));
-      final ns = (r.width - 16) / n.width < 1 ? (r.width - 16) / n.width : 1.0; // S-1: never wider than its card
-      canvas.save();
-      canvas.translate(r.center.dx, r.bottom - 66);
-      canvas.scale(ns);
-      n.paint(canvas, Offset(-n.width / 2, 0));
-      canvas.restore();
+      n.paint(canvas, Offset(r.center.dx - n.width / 2, r.bottom - 66));
     }
     if (_style.customised) {
       final t = cachedText('your own mix on ${themeById(_style.base).name}', Fonts.body(30, color: onSkyInk.withValues(alpha: 0.75), weight: 800));
@@ -296,9 +289,9 @@ class BoardStyleScene extends MenuScreen {
 
   @override
   void tapContent(Offset p) {
-    final preset = _nearest(boardThemes.length, _preset, p, 8);
+    final preset = _nearest(kBoardThemes.length, _preset, p, 8);
     if (preset != null) {
-      _style.pick(boardThemes[preset].id);
+      _style.pick(kBoardThemes[preset].id);
       return _changed();
     }
     final look = _nearest(TubeLook.values.length, _look, p, 18);

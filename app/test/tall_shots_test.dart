@@ -16,16 +16,7 @@ import 'package:wiggle_loop/scenes/game_scene.dart';
 import 'package:wiggle_loop/ui/kit.dart';
 
 Future<void> loadFonts() async {
-  for (final (family, file) in [
-    ('Fredoka', 'assets/fonts/Fredoka.ttf'),
-    ('Nunito', 'assets/fonts/Nunito.ttf'),
-    // S-1: the new design's fonts and icons
-    ('SpaceGrotesk', 'assets/fonts/SpaceGrotesk.ttf'),
-    ('DMSans', 'assets/fonts/DMSans.ttf'),
-    ('JetBrainsMono', 'assets/fonts/JetBrainsMono.ttf'),
-    if (File('/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf').existsSync())
-      ('MaterialIcons', '/opt/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
-  ]) {
+  for (final (family, file) in [('Fredoka', 'assets/fonts/Fredoka.ttf'), ('Nunito', 'assets/fonts/Nunito.ttf')]) {
     final f = FontLoader(family)..addFont(Future.value(ByteData.sublistView(File(file).readAsBytesSync())));
     await f.load();
   }
@@ -56,7 +47,6 @@ void main() {
     await loadFonts();
     await game.ready();
     labsOverride = true;
-    game.progress.neon.neonUi = false; // S-1: these check the calm design
     game.onGameResize(Vector2(1080, 2400));
     game.progress.modeChosen = true;
     final (up, down) = tallBands(game);
