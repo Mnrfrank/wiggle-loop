@@ -55,11 +55,13 @@ const gridOf = async () => (await st()).grid;
 await p.goto(`http://127.0.0.1:${PORT}/`); await wait(7000);
 let s = await st(); check('boots to home', s.scene === 'home', s.scene); await shot('01-home');
 // E-13: the Blender sprite sheet really loads (a failed load silently falls
-// back to procedural art — it happened once on the web), trimmed to the look
+// back to procedural art — it happened once on the web), trimmed to the world
 check('sprite sheet loaded (trimmed to the look)', (s.sprites?.frames ?? 0) > 30 && s.sprites.trimmed === true, JSON.stringify(s.sprites));
-await cmd('theme:stone'); await wait(4000); s = await st();
-check('another look loads its own sheet', s.sprites?.set === 'stone' && s.sprites.frames > 40, JSON.stringify(s.sprites));
-await cmd('theme:candy'); await wait(3000); s = await st();
+await cmd('theme:night'); await wait(4000); s = await st();
+check('another world loads its own sheet', s.sprites?.set === 'night' && s.sprites.frames > 30, JSON.stringify(s.sprites));
+await cmd('theme:mono'); await wait(4000); s = await st();
+check('Black & White loads its sheet', s.sprites?.set === 'mono' && s.sprites.frames > 30, JSON.stringify(s.sprites));
+await cmd('theme:day'); await wait(3000); s = await st();
 
 // ---- settings: toggle every row, music track, back ----
 // C-3 calm settings (screen y = 330 + row centre): switches Music 478, Sound 854,

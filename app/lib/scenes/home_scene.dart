@@ -13,12 +13,13 @@ import 'dart:ui';
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../game/wiggle_game.dart' show gameLog;
+import '../meta/board_theme.dart' show GameWorld;
 import '../meta/labs.dart';
 import '../levels/chapters.dart';
 import '../levels/endless.dart' show chapterSpec;
 import '../meta/medals.dart';
 import '../meta/pace.dart';
-import '../ui/backdrop.dart' show Backdrop;
+import '../ui/backdrop.dart' show Backdrop, paintSceneryWindow;
 import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
@@ -117,6 +118,18 @@ class HomeScene extends Screen {
   bool get labBannerOn =>
       labsOn && !game.progress.seen.contains('lab.opened') && !game.progress.seen.contains('lab.banner.off');
   bool get labIsNew => labsOn && !game.progress.seen.contains('lab.opened');
+
+  // ===== U-4: A NEW WORLD IS OPEN =====
+  /// The world the player's stars just opened (announced once, before the Lab news).
+  GameWorld? get newWorld {
+    for (final w in GameWorld.values) {
+      if (w.unlockStars > 0 && game.progress.totalStars >= w.unlockStars && !game.progress.seen.contains('world.${w.name}')) return w;
+    }
+    return null;
+  }
+
+  /// The banner under the header shows something (a new world, or the Lab news).
+  bool get bannerOn => newWorld != null || labBannerOn;
   Rect get _banner => kLabBanner.translate(0, -_up);
   Rect get _bannerX => kLabBannerClose.translate(0, -_up);
   String? _bannerDown;
@@ -289,7 +302,7 @@ class HomeScene extends Screen {
       game.keyDown();
       return;
     }
-    if (labBannerOn && _btnPointer == null && _banner.contains(p)) {
+    if (bannerOn && _btnPointer == null && _banner.contains(p)) {
       _bannerDown = _bannerX.inflate(6).contains(p) ? 'close' : 'open';
       _btnPointer = pointer;
       game.keyDown();
@@ -328,6 +341,13 @@ class HomeScene extends Screen {
       _btnPointer = null;
       if (!_banner.contains(p)) return;
       game.uiFeedback();
+      final w = newWorld;
+      if (w != null) {
+        game.progress.seen.add('world.${w.name}');
+        game.saveProgress();
+        if (d != 'close') game.showBoardStyle();
+        return;
+      }
       if (d == 'close') {
         game.progress.seen.add('lab.banner.off');
         game.saveProgress();
@@ -674,7 +694,32 @@ class HomeScene extends Screen {
       if (_inHeader(b)) b.render(canvas);
     }
     if (labIsNew) _newTag(canvas, _buttons.firstWhere((b) => b.id == 'labs').rect);
-    if (labBannerOn) _labBanner(canvas);
+    if (newWorld != null) {
+      _worldBanner(canvas, newWorld!);
+    } else if (labBannerOn) {
+      _labBanner(canvas);
+    }
+  }
+
+  /// U-4: "NEW WORLD · Desert is open" — a window onto it, the news, a ×.
+  void _worldBanner(Canvas canvas, GameWorld w) {
+    final r = _banner.shift(Offset(0, _bannerDown == 'open' ? 5 : 0));
+    frostCard(canvas, r, radius: 48, alpha: 0.9);
+    paintSceneryWindow(canvas, Rect.fromLTWH(r.left + 18, r.top + 16, 112, 100), w);
+    final tag = cachedText('NEW WORLD', Fonts.body(26, color: Palette.white, weight: 900));
+    final tr = Rect.fromLTWH(r.left + 150, r.top + 18, tag.width + 28, 40);
+    canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = harmony.ink);
+    tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
+    final t = cachedText('${w.label} is open', Fonts.display(44, color: harmony.ink));
+    t.paint(canvas, Offset(tr.right + 16, tr.center.dy - t.height / 2));
+    final sub = cachedText('${w.unlockStars} stars reached · tap to step in', Fonts.body(30, color: harmony.inkSoft, weight: 800), maxWidth: 680);
+    sub.paint(canvas, Offset(r.left + 150, r.top + 70));
+    final x = _bannerX.center;
+    canvas.drawCircle(x, 30, Paint()..color = harmony.ink.withValues(alpha: _bannerDown == 'close' ? 0.22 : 0.1));
+    canvas.save();
+    canvas.translate(x.dx, x.dy);
+    Icons2.close(canvas, 40, harmony.ink);
+    canvas.restore();
   }
 
   /// R-1: a frosted card under the header — a pink power block, "NEW UPDATE",

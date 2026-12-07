@@ -74,7 +74,7 @@ for (let i = 0; i < N; i++) {
     } else if (r < 0.9) { // a random Zen pool level
       last = `zenplay ${Math.floor(rnd() * 1000)}`; await cmd(last.replace(' ', ':'));
     } else if (r < 0.95) { // a board look or a sky (E-2)
-      last = rnd() < 0.7 ? `theme:${pick(['candy', 'glass', 'clay', 'stone', 'classic', 'real'])}` : `sky:${pick(['calm', 'vivid', 'board', 'clock'])}`; await cmd(last);
+      last = `theme:${pick(['day', 'night', 'mono', 'desert', 'rain'])}`; await cmd(last); // U-1: the worlds
     } else { // let time pass (the snake runs, toasts fade, the governor judges)
       last = 'idle'; await wait(400 + rnd() * 1600);
     }

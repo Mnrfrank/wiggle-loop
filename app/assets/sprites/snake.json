@@ -1,74 +1,50 @@
 {
  "frames": {
-  "clay_snake_body": [
+  "day_snake_body": [
    2,
    2,
    512,
    512
   ],
-  "clay_snake_head": [
+  "day_snake_head": [
    518,
    2,
    512,
    512
   ],
-  "glass_snake_body": [
+  "mono_snake_body": [
    1034,
    2,
    512,
    512
   ],
-  "glass_snake_head": [
+  "mono_snake_head": [
    1550,
    2,
    512,
    512
   ],
-  "real_snake_body": [
+  "night_snake_body": [
    2,
    518,
    512,
    512
   ],
-  "real_snake_head": [
+  "night_snake_head": [
    518,
-   518,
-   512,
-   512
-  ],
-  "snake_body": [
-   1034,
    518,
    512,
    512
   ],
   "snake_eyes": [
-   1550,
+   1034,
    518,
    512,
    512
   ],
   "snake_eyes_scared": [
-   2,
-   1034,
-   512,
-   512
-  ],
-  "snake_head": [
-   518,
-   1034,
-   512,
-   512
-  ],
-  "stone_snake_body": [
-   1034,
-   1034,
-   512,
-   512
-  ],
-  "stone_snake_head": [
    1550,
-   1034,
+   518,
    512,
    512
   ]

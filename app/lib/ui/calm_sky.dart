@@ -14,6 +14,7 @@ import 'package:flame/components.dart';
 import 'package:flutter/painting.dart' show HSLColor;
 
 import '../game/wiggle_game.dart';
+import '../meta/board_theme.dart' show GameWorld;
 import '../meta/sky_mode.dart';
 import 'harmony.dart';
 import 'theme.dart';
@@ -31,8 +32,14 @@ double skyHour(double t) => skyHourFor(skyMode, t);
 /// AMOLED skies are the player's own choice and keep theirs.
 bool skyBoardNight = false;
 
+/// U-1: the world the menus are dressed in. Day and Black & White keep the
+/// daylight part of the journey (dawn → golden afternoon); Night holds the night.
+GameWorld skyWorld = GameWorld.day;
+
 double skyHourFor(SkyMode mode, double t) {
   if (skyBoardNight && mode != SkyMode.clock && mode != SkyMode.amoled) return 1.0;
+  if (mode == SkyMode.calm && skyWorld == GameWorld.desert) return 0.52 + t.clamp(0.0, 1.0) * 0.14; // U-4: always the golden hours
+  if (mode == SkyMode.calm && skyWorld != GameWorld.night) return t.clamp(0.0, 1.0) * 0.6;
   if (mode != SkyMode.clock) return t;
   final n = DateTime.now();
   return clockJourney(n.hour + n.minute / 60);

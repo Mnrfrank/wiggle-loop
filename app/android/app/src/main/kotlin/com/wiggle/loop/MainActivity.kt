@@ -22,11 +22,22 @@ class MainActivity : FlutterActivity() {
                 val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
                 val mi = android.app.ActivityManager.MemoryInfo()
                 am.getMemoryInfo(mi)
+                // U-3: and how strong it is (cores, Android's media performance
+                // class on 12+, the chip, the fastest refresh the screen offers)
+                val perf = if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.VERSION.MEDIA_PERFORMANCE_CLASS else 0
+                val soc = if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else ""
+                @Suppress("DEPRECATION")
+                val hz = (if (android.os.Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay)
+                    ?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
                 result.success(mapOf(
                     "ramMb" to (mi.totalMem / (1024 * 1024)).toInt(),
                     "lowRam" to am.isLowRamDevice,
                     "memClassMb" to am.largeMemoryClass,
-                    "sdk" to android.os.Build.VERSION.SDK_INT
+                    "sdk" to android.os.Build.VERSION.SDK_INT,
+                    "cores" to Runtime.getRuntime().availableProcessors(),
+                    "perfClass" to perf,
+                    "soc" to soc,
+                    "maxHz" to hz.toDouble()
                 ))
             } else {
                 result.notImplemented()
