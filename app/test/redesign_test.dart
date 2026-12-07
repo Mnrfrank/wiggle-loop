@@ -37,8 +37,8 @@ void main() {
       expect(auto(1.0, flagship), SpriteTier.standard, reason: 'an ordinary screen never needs more');
       expect(auto(1.33, flagship), SpriteTier.ultra, reason: 'QHD+ flagship');
       expect(auto(1.33, mid), SpriteTier.hd, reason: 'sharp screen, not enough memory for Ultra');
-      expect(auto(1.33, old), SpriteTier.hd);
-      expect(auto(1.33, const DeviceClass(ramMb: 8000, lowRam: true)), SpriteTier.hd);
+      expect(auto(1.33, old), SpriteTier.standard, reason: 'U-3: a low-grade phone keeps the light set');
+      expect(auto(1.33, const DeviceClass(ramMb: 8000, lowRam: true)), SpriteTier.standard, reason: 'U-3: a low-RAM phone too');
       expect(auto(1.33, DeviceClass.unknown), SpriteTier.hd, reason: 'unknown memory: never Ultra on a guess');
       expect(auto(2.4, flagship), SpriteTier.ultra, reason: 'deep focus zoom');
       expect(auto(1.33, flagship, lowFx: true), SpriteTier.hd, reason: 'a struggling phone steps down');
@@ -53,6 +53,24 @@ void main() {
       }
       expect(pickTier(choice: TextureChoice.ultra, scale: 1, device: old, beta: true), SpriteTier.ultra);
       expect(pickTier(choice: TextureChoice.ultra, scale: 1, device: flagship, beta: false), SpriteTier.hd);
+    });
+
+    // ===== U-3: THE PHONE'S GRADE =====
+    test('U-3: the phone\'s grade picks the set; flagships get Ultra everywhere', () {
+      const top = DeviceClass(ramMb: 11500, cores: 8, perfClass: 33, sdk: 35, maxHz: 120);
+      const high = DeviceClass(ramMb: 5900, cores: 8);
+      const budget = DeviceClass(ramMb: 3800, cores: 4);
+      expect(top.grade, DeviceGrade.top);
+      expect(high.grade, DeviceGrade.high);
+      expect(budget.grade, DeviceGrade.low, reason: '4 cores');
+      expect(DeviceClass.unknown.grade, DeviceGrade.mid, reason: 'never guess an extreme');
+      expect(auto(1.0, top), SpriteTier.ultra, reason: 'a flagship shows the studio set even on an ordinary screen');
+      expect(auto(1.0, top, lowFx: true), SpriteTier.standard, reason: 'a struggling phone steps back down');
+      expect(auto(1.0, high), SpriteTier.standard);
+      expect(auto(1.33, high), SpriteTier.ultra);
+      expect(auto(1.33, budget), SpriteTier.standard);
+      expect(auto(1.33, budget, lowFx: true), SpriteTier.standard, reason: 'lowFx never lifts a low-grade phone to HD');
+      expect(DeviceClass.fromMap({'ramMb': 11500, 'cores': 8, 'perfClass': 33, 'maxHz': 120.0, 'soc': 'SM8650'}).grade, DeviceGrade.top);
     });
 
     test('the choice cycles and saves', () {
@@ -75,7 +93,7 @@ void main() {
     // every look loads its own 512 px pages into ONE texture within 4096 px
     for (final t in kBoardThemes) {
       test('${t.id}: one sheet, every sprite the look draws', () async {
-        final look = SpriteLook(t.objectSet, t.tubeKind);
+        final look = SpriteLook(t.objectSet);
         final std = await SpriteAtlas.load(look: look);
         final u = await SpriteAtlas.load(tier: SpriteTier.ultra, look: look);
         expect(std, isNotNull);
@@ -84,8 +102,7 @@ void main() {
         expect(u.image.width, lessThanOrEqualTo(SpriteAtlas.kMaxSheet));
         expect(u.image.height, lessThanOrEqualTo(SpriteAtlas.kMaxSheet));
         // the same sprites as the standard sheet for this look (Real adds its own)
-        expect(u.frames.keys.toSet(), containsAll(std!.frames.keys.where((n) => !n.startsWith('real_'))));
-        if (t.objectSet == 'real') expect(u.frames.keys.where((n) => n.startsWith('real_')), isNotEmpty);
+        expect(u.frames.keys.toSet(), containsAll(std!.frames.keys));
         // sharper than HD: frames are at least ~440 px (512, or a little less when the look holds many)
         final side = u.frames.values.map((r) => r.width).reduce((a, b) => a < b ? a : b);
         expect(side, greaterThan(440));

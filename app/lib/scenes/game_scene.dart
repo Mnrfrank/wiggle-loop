@@ -241,7 +241,9 @@ class GameScene extends Screen {
     _pickBoard(draw: true);
     board = _newBoard();
     run = SnakeRun(board, zen: zen, pace: _pace);
-    view = BoardView(board)..run = run;
+    view = BoardView(board)
+      ..run = run
+      ..haptics = true; // U-2: the game's board plays the heartbeat haptics (previews never do)
     // ===== G-1: GLASS HUD =====
     // A glass bar on top (map, title, pause), star + timer chips under it, and
     // a glass dock under the board (hint, focus, restart, slow-mo). The one

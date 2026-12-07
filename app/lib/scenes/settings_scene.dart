@@ -18,16 +18,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../meta/app_info.dart';
 import '../meta/crash_reports.dart';
 import '../meta/audio.dart';
-import '../meta/board_theme.dart' show themeById;
 import '../meta/pace.dart';
 import '../meta/monetization_config.dart' show PrivacyResult, Sku, kPrivacyPolicyUrl, kSupportEmail;
 import '../meta/progress.dart';
 import '../meta/sky_mode.dart';
-import '../meta/labs.dart' show labsOn;
 import '../meta/texture_tier.dart';
 import '../ui/snake_art.dart';
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
+import '../ui/backdrop.dart' show paintSceneryWindow;
 import '../ui/glass.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
@@ -175,16 +174,16 @@ class SettingsScene extends MenuScreen {
     (
       'Look',
       [
-        _Link('board', 'Board look', () => _boardName(), _boardIcon, game.showBoardStyle),
+        _Link('board', 'World', () => _boardName(), _boardIcon, game.showBoardStyle), // U-1
         _Link('skin', 'Snake skin', () => game.skin.name, _skinIcon, game.showSkins),
-        // ===== R-1: TEXTURE DETAIL (beta) — a tap steps Auto → Standard → HD → Ultra =====
-        if (labsOn)
-          _Link('textures', 'Texture detail', () => textureNote(TextureChoice.parse(_p.textures), game.sprites?.tier ?? SpriteTier.standard),
+        // ===== R-1 / U-3: TEXTURE DETAIL — a tap steps Auto → Standard → HD → Ultra =====
+        // (Auto follows the phone: its screen, memory, cores and performance class)
+        _Link('textures', 'Texture detail', () => textureNote(TextureChoice.parse(_p.textures), game.sprites?.tier ?? SpriteTier.standard),
               _textureIcon, () {
             _p.textures = TextureChoice.parse(_p.textures).next.name;
             game.texturesChanged();
           }),
-        _Sky(),
+        // U-1: the sky follows the world (the colour sky choice is gone)
       ]
     ),
     (
@@ -304,9 +303,8 @@ class SettingsScene extends MenuScreen {
   }
 
   String _boardName() {
-    final s = _p.board;
-    final base = themeById(s.base).name; // E-9: never indexes an empty id
-    return s.customised ? '$base — your own mix' : base;
+    final w = game.boardTheme.world; // U-1
+    return '${w.label} · ${w.blurb.split(' · ').first.toLowerCase()}';
   }
 
   // ---- drawing -------------------------------------------------------------------
@@ -541,21 +539,8 @@ class SettingsScene extends MenuScreen {
   }
 
   void _boardIcon(Canvas c, Offset o) {
-    // a tiny board in the current look: tray, four tiles, a joined pipe
-    final th = game.boardTheme;
-    final r = Rect.fromCenter(center: o, width: 104, height: 104);
-    c.drawRRect(RRect.fromRectAndRadius(r.shift(const Offset(0, 5)), const Radius.circular(22)), Paint()..color = th.trayLip);
-    c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(22)), Paint()..color = th.tray);
-    for (var k = 0; k < 4; k++) {
-      final t = Rect.fromLTWH(r.left + 10 + (k % 2) * 44, r.top + 10 + (k ~/ 2) * 44, 40, 40);
-      c.drawRRect(RRect.fromRectAndRadius(t, const Radius.circular(10)), Paint()..color = th.tile);
-    }
-    final pipe = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 11
-      ..strokeCap = StrokeCap.round;
-    c.drawLine(Offset(r.left + 30, r.center.dy - 22), Offset(r.right - 30, r.center.dy - 22), pipe..color = th.lit);
-    c.drawLine(Offset(r.left + 30, r.center.dy + 22), Offset(r.right - 30, r.center.dy + 22), pipe..color = th.off);
+    // U-1: a tiny window onto the current world
+    paintSceneryWindow(c, Rect.fromCenter(center: o, width: 112, height: 104), game.boardTheme.world);
   }
 
   void _skinIcon(Canvas c, Offset o) {

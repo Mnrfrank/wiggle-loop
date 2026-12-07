@@ -20,6 +20,14 @@ Future<void> main() async {
   runApp(const WiggleApp());
 }
 
+/// U-1: luminance-weighted greyscale (Black & White world).
+const List<double> kGreyscale = [
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0.2126, 0.7152, 0.0722, 0, 0, //
+  0, 0, 0, 1, 0,
+];
+
 class WiggleApp extends StatefulWidget {
   const WiggleApp({super.key});
 
@@ -86,7 +94,13 @@ class _WiggleAppState extends State<WiggleApp> with WidgetsBindingObserver {
         onPointerSignal: (e) {
           if (e is PointerScrollEvent) game.pointerScroll(e.localPosition, e.scrollDelta.dy);
         },
-        child: GameWidget<WiggleGame>(game: game),
+        // U-1: Black & White shows everything in greys — one colour filter
+        // over the whole game (Rec. 709 luminance), applied by the GPU
+        child: ValueListenableBuilder<bool>(
+          valueListenable: monoScreen,
+          builder: (_, mono, child) => mono ? ColorFiltered(colorFilter: const ColorFilter.matrix(kGreyscale), child: child) : child!,
+          child: GameWidget<WiggleGame>(game: game),
+        ),
       ),
     );
   }

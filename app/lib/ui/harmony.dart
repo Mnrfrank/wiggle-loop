@@ -117,8 +117,6 @@ class Harmony {
 
   /// The menus for a board [t].
   static Harmony of(BoardTheme t) {
-    final c = kCandyTheme;
-    if (t.tray == c.tray && t.tile == c.tile && t.off == c.off && t.lit == c.lit) return candy;
     final tray = HSLColor.fromColor(t.tray);
     final hue = tray.hue, sat = tray.saturation.clamp(0.18, 0.42);
 

@@ -14,7 +14,7 @@ void main() {
     final a = await SpriteAtlas.loadNamed('snake');
     expect(a, isNotNull);
     final want = [
-      for (final pre in ['', 'glass_', 'clay_', 'stone_', 'real_']) ...['${pre}snake_head', '${pre}snake_body'], // M-1: + porcelain
+      for (final pre in ['day_', 'night_', 'mono_', 'desert_', 'rain_']) ...['${pre}snake_head', '${pre}snake_body'], // U-1: a snake per world
       'snake_eyes',
       'snake_eyes_scared',
     ];
@@ -27,7 +27,7 @@ void main() {
       return (bytes.getUint8(i) * 299 + bytes.getUint8(i + 1) * 587 + bytes.getUint8(i + 2) * 114) ~/ 1000;
     }
 
-    for (final name in ['snake_head', 'snake_body', 'clay_snake_head', 'clay_snake_body', 'real_snake_head', 'real_snake_body']) {
+    for (final name in ['day_snake_head', 'day_snake_body', 'night_snake_head', 'mono_snake_body', 'desert_snake_head', 'rain_snake_body']) {
       final r = a.frames[name]!;
       final l = <int>[];
       for (var y = r.top.toInt(); y < r.bottom.toInt(); y += 2) {

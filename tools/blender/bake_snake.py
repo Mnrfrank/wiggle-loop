@@ -2,14 +2,15 @@
 
 The snake used to be one tinted ball with eyes painted by code. This bakes a
 proper set at 512 px (UHD: sharp on 4K tablets and in focus-mode zoom):
+  (U-1: every part is baked per world: day_snake_head, night_snake_body, …)
   snake_head        — a sculpted head (one smooth teardrop: domed skull
                       narrowing to a soft snout, brow ridges, nostrils), facing +X
   snake_body        — a body bead with fine raised scales
   snake_eyes        — glossy eyes with pupils and catch-lights, drawn UNTINTED
                       on top of the head, so every skin keeps real eyes
   snake_eyes_scared — the same with small pupils (trapped / bumping)
-  <set>_snake_head / <set>_snake_body for glass, clay and stone (the board
-  looks' materials: frosted crystal, matte toy clay, polished speckled stone).
+  <world>_snake_head / <world>_snake_body for day, night and mono (glossy
+  candy-smooth skin, frosted pearl with a glowing core, glazed porcelain).
 
 Studio lighting, kept ROTATION-SAFE because the head and beads turn with the
 snake: a large overhead softbox (key), a ring of four soft fills at 40 degrees
@@ -115,26 +116,28 @@ def add_scales(m, scale=22.0, strength=0.3):
 
 
 def look_material(look, part):
-    if look == 'candy':
-        m = candy_skin(f'{part}_candy')
-    elif look == 'glass':
-        m = B.glass_mat(f'{part}_glass', '#ffffff', frost=0.12, trans=0.7)  # frosted: reads bright when tinted
-    elif look == 'clay':
-        m = B.clay_mat(f'{part}_clay', '#ffffff')
-    elif look == 'real':
-        # M-1: glazed porcelain — white (skins tint it), subsurface warmth, a glassy coat
-        m = B.mat(f'{part}_real', '#f2f2f2', rough=0.3, coat=1.0)
+    """U-1: the snake of each world, baked WHITE (skins tint it):
+    day = glossy candy-smooth skin with fine scales, night = frosted pearl with
+    a soft inner glow, mono = glazed porcelain with very fine scales."""
+    if look in ('day', 'desert'):
+        m = candy_skin(f'{part}_{look}')
+    elif look == 'rain':
+        m = B.mat(f'{part}_rain', '#e4e4e4', rough=0.16, coat=0.8)  # wet and glossy (never clipped: skins must tint it)
+    elif look == 'night':
+        m = B.mat(f'{part}_night', '#ffffff', rough=0.16, coat=1.0)
+        pr = m.node_tree.nodes['Principled BSDF']
+        if 'Transmission Weight' in pr.inputs:
+            pr.inputs['Transmission Weight'].default_value = 0.6  # frosted: reads bright when tinted
+        pr.inputs['IOR'].default_value = 1.45
+    else:
+        m = B.mat(f'{part}_mono', '#f2f2f2', rough=0.3, coat=1.0)
         pr = m.node_tree.nodes['Principled BSDF']
         pr.inputs['Coat Roughness'].default_value = 0.03
         pr.inputs['Subsurface Weight'].default_value = 0.2
         pr.inputs['Subsurface Radius'].default_value = (0.25, 0.25, 0.25)
-    else:
-        m = B.neutral_mat('stone')
-        m.name = f'{part}_stone'
-        m.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.4
-    if part == 'body' and look in ('candy', 'clay', 'real'):
-        add_scales(m, scale=30.0 if look == 'real' else 22.0, strength=0.2 if look == 'clay' else 0.3)
-    if part == 'head' and look == 'real':
+    if part == 'body':
+        add_scales(m, scale=30.0 if look == 'mono' else 22.0, strength=0.25)
+    if part == 'head' and look == 'mono':
         add_scales(m, scale=40.0, strength=0.12)  # finer scales on the head
     return m
 
@@ -158,14 +161,14 @@ def head_model(m, look):
     crease = B.mat('crease', '#cfcfcf', rough=0.5)
     for sgn in (-1, 1):
         B.sphere(0.018, (0.33, sgn * 0.055, 0.465), crease, scale=(1, 0.7, 0.5), seg=24)  # nostrils, on the snout
-    if look == 'glass':  # a deeper core inside the clear shell, like the glass bead
+    if look == 'night':  # a glowing core inside the frosted shell
         B.sphere(0.24, (0, 0, 0.3), B.mat('hcore', '#e2e2e2', rough=0.25, coat=1.0, emission='#ffffff', emit_strength=0.25), scale=(1.15, 1, 0.8))
     return skull
 
 
 def body_model(m, look):
     B.sphere(0.42, (0, 0, 0.36), m, scale=(1.0, 1.0, 0.84), seg=96)
-    if look == 'glass':
+    if look == 'night':
         B.sphere(0.24, (0, 0, 0.36), B.mat('bcore', '#e2e2e2', rough=0.25, coat=1.0, emission='#ffffff', emit_strength=0.25))
 
 
@@ -193,8 +196,8 @@ def main():
     os.makedirs(TMP, exist_ok=True)
     only = [a for a in sys.argv[1:] if not a.startswith('-')]
     jobs = {}
-    for look in ('candy', 'glass', 'clay', 'stone', 'real'):
-        pre = '' if look == 'candy' else f'{look}_'
+    for look in ('day', 'night', 'mono', 'desert', 'rain'):  # U-1: one snake per world
+        pre = f'{look}_'
         jobs[pre + 'snake_head'] = (lambda lk=look: head_model(look_material(lk, 'head'), lk))
         jobs[pre + 'snake_body'] = (lambda lk=look: body_model(look_material(lk, 'body'), lk))
     jobs['snake_eyes'] = lambda: eyes_model(False)

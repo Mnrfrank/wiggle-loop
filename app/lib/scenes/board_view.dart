@@ -4,7 +4,6 @@
 // per frame. Connection is shown by SHAPE + glow, never hue alone: connected
 // track gains a bright core line and halos; joints grow a ring.
 import 'dart:math' as math;
-import 'dart:typed_data' show Float64List;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
@@ -16,7 +15,9 @@ import '../board/pickups.dart';
 import '../board/snake.dart';
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
+import '../meta/board_feel.dart';
 import '../meta/board_theme.dart';
+import '../meta/feel.dart' show Buzz;
 import '../meta/party.dart';
 import '../ui/snake_art.dart';
 import '../ui/candy.dart';
@@ -119,9 +120,17 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     _bakedTheme = game.themeVersion;
   }
 
-  static final Map<(TileType, TubeLook), String> _tubeNames = {};
-  static String _tubeSprite(TileType t, TubeLook look) =>
-      _tubeNames.putIfAbsent((t, look), () => _trackSprite(t, false).replaceFirst('track_', 'tube_').replaceFirst('_off', '_${tubeKindOf(look)}'));
+  /// U-1: the world's white tube for a piece (`tube_<shape>`, resolved to
+  /// `<world>_tube_<shape>` through the sheet's object set).
+  static final Map<TileType, String> _tubeNames = {};
+  static String _tubeSprite(TileType t) => _tubeNames.putIfAbsent(t, () {
+        final shape = switch (t) {
+          TileType.den || TileType.portal => 'stub',
+          TileType.exit => 'exitstub',
+          _ => t.name,
+        };
+        return 'tube_$shape';
+      });
   final List<(Offset, double, TileType)> _cores = []; // joined pipes that get a white core stripe after the batch
   double get tile => kBoardPx / board.grid;
 
@@ -147,6 +156,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     exitIntroAt = nowMs;
     solvedAt = -1;
     escapedAt = -1;
+    _hops.clear();
+    _pumpAt = _beat2At = _jumpAt = -1e9;
+    _routeLen = 0;
+    _wasSolved = false;
     failedAt = -1;
     _rain.clear();
     closeCallAt = -1e9;
@@ -174,6 +187,16 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
           }
         }
         party.onTile(t, n, seg, nowMs, T, [for (final s in r?.segs ?? const <Seg>[]) s.t]);
+        // U-2: its neighbours ripple up in turn (never a tile the snake is on or has crossed)
+        if (feelK > 0) {
+          for (var d = 0; d < 4; d++) {
+            final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
+            if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) continue;
+            final nb = board.at(nx, ny);
+            if (!liftable(nb) || board.occupied.contains(nb) || (r?.cleared.contains(nb) ?? false)) continue;
+            hop(nb, nowMs + BoardFeel.rippleDelay(d), 0.75);
+          }
+        }
       case StarPicked(:final t, :final slot):
         flyers.add(StarFlyer(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), slot, nowMs));
         _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 14, Palette.star);
@@ -182,6 +205,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _burst(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), 10, Palette.key);
       case Escaped():
         escapedAt = nowMs;
+        _jumpAt = nowMs; // U-2: the board leaps for joy
       case Failed():
         failedAt = nowMs;
       case PickedUp(:final t, :final kind):
@@ -267,6 +291,107 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     if (frozen) return;
     nowMs += dt * 1000;
     _sparks.removeWhere((s) => nowMs - s.born > 450);
+    _feelUpdate();
+  }
+
+  // ===== U-2: THE BOARD FEELS IT (hops, pops, heartbeat, leap, breath) =====
+  /// How strongly this world reacts (0 with reduce effects / lowFx).
+  double get feelK => game.lowFx ? 0 : feelOf(theme.world);
+  final Map<Tile, (double, double)> _hops = {}; // tile -> (start ms, strength)
+  double _pumpAt = -1e9, _pumpSize = 0, _beat2At = -1e9, _jumpAt = -1e9;
+  int _routeLen = 0;
+  bool _wasSolved = false;
+
+  /// Starts a hop on [t] at [at] ms (tests and the run events).
+  void hop(Tile t, double at, double strength) => _hops[t] = (at, strength);
+
+  void _feelUpdate() {
+    _hops.removeWhere((_, h) => nowMs - h.$1 > BoardFeel.hopMs);
+    // the heartbeat: the route from the den grew, or closed to the exit
+    final len = board.connected.length, solved = board.solved;
+    if (solved && !_wasSolved) {
+      _beat(1);
+      _beat2At = nowMs + BoardFeel.doubleGapMs;
+    } else if (len > _routeLen && _routeLen > 0 && !solved) {
+      _beat(0.55);
+    }
+    _routeLen = len;
+    _wasSolved = solved;
+    if (_beat2At > 0 && nowMs >= _beat2At) {
+      _beat2At = -1e9;
+      if (haptics && feelK > 0) game.buzz(Buzz.light); // the second beat of the double heartbeat
+    }
+  }
+
+  void _beat(double size) {
+    _pumpAt = nowMs;
+    _pumpSize = size;
+    if (haptics && feelK > 0) game.buzz(size >= 1 ? Buzz.medium : Buzz.tick);
+  }
+
+  /// The whole board's transform now: (lift in design px, scale).
+  (double, double) get boardMotion {
+    final k = feelK;
+    if (k == 0) return (0, 1);
+    final (jy, js) = BoardFeel.jump(nowMs - _jumpAt, k);
+    final pump = BoardFeel.pump(nowMs - _pumpAt, _pumpSize, k);
+    final r = run;
+    final thinking = r == null || r.phase == RunPhase.build || r.resting;
+    final breath = thinking ? BoardFeel.breath(nowMs / 1000, k) : 1.0;
+    return (jy, js * pump * breath);
+  }
+
+  /// Whether [t] can be lifted: a tile with a piece baked onto its slab (den,
+  /// exit, portal, rock, rest pad) stays put, so its pipe never leaves it.
+  static bool liftable(Tile t) =>
+      !t.def.rest && t.type != TileType.rock && t.type != TileType.den && t.type != TileType.exit && t.type != TileType.portal;
+
+  /// Whether this board may play haptics (the game's board; never a preview).
+  bool haptics = false;
+
+  /// A tile's own motion now: (lift in tiles, scale) — a hop, or a pop after a turn.
+  (double, double) tileMotion(Tile t) {
+    final k = feelK;
+    if (k == 0 || !liftable(t)) return (0, 1);
+    var (y, s) = (0.0, 1.0);
+    final h = _hops[t];
+    if (h != null) (y, s) = BoardFeel.hop(nowMs - h.$1, h.$2 * k);
+    final since = nowMs - t.animStart;
+    if (since >= 0 && since < BoardFeel.popMs) s *= BoardFeel.pop(since, k);
+    return (y, s);
+  }
+
+  /// The tiles moving now (drawn lifted over the baked board).
+  Iterable<Tile> get _moving sync* {
+    for (final t in _hops.keys) {
+      if (nowMs >= _hops[t]!.$1) yield t;
+    }
+    if (feelK == 0) return;
+    for (final row in board.tiles) {
+      for (final t in row) {
+        final since = nowMs - t.animStart;
+        if (since >= 0 && since < BoardFeel.popMs && !_hops.containsKey(t)) yield t;
+      }
+    }
+  }
+
+  /// Lifts the moving tiles off the baked board: a socket in the tray where
+  /// the slab sat, a soft shadow, the slab drawn up and scaled. Their pipes,
+  /// markers and pickups follow through [tileMotion].
+  void _liftTiles(Canvas c, double T) {
+    final sp = game.sprites;
+    if (sp == null || feelK == 0) return;
+    final socket = Paint()..color = theme.tray;
+    final shadow = Paint()..color = const Color(0x33000000);
+    for (final t in _moving) {
+      final (y, s) = tileMotion(t); // (0, 1) for a tile that can't be lifted
+      if (y == 0 && s == 1) continue;
+      final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T * 0.92, height: T * 0.92), Radius.circular(T * 0.14)), socket);
+      c.drawOval(Rect.fromCenter(center: o.translate(0, T * 0.06), width: T * 0.84 * s, height: T * (0.8 + y.abs() * 0.4) * s), shadow);
+      sp.draw(c, t.fixed ? 'slab_fixed' : 'slab', o.translate(0, y * T), T * s);
+      if (t.fixed && t.type.rotatable) _rivets(c, Rect.fromCenter(center: o.translate(0, y * T), width: T * 0.86 * s, height: T * 0.86 * s), T);
+    }
   }
 
   // ---- static layer ---------------------------------------------------------
@@ -276,16 +401,9 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final th = theme;
     final tray = RRect.fromLTRBR(-24, -24, kBoardPx + 24, kBoardPx + 24, const Radius.circular(48));
     c.drawRRect(tray.shift(const Offset(0, 22)), Paint()..color = th.trayLip);
-    c.drawRRect(tray, Paint()..color = th.look == TubeLook.glass ? th.tray.withValues(alpha: 0.86) : th.tray);
-    if (th.look == TubeLook.glass) {
-      // smoked glass: a bright rim on top
-      c.drawRRect(tray.deflate(2), Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = Palette.white.withValues(alpha: 0.28));
-    }
+    c.drawRRect(tray, Paint()..color = th.tray);
+    _trayDetail(c, tray, th);
     final sp = game.sprites;
-    if (th.photoreal && sp != null) _walnutTray(c, tray, sp, T);
     if (sp != null) {
       _bakeSprites(c, sp, T);
       _ghost(c);
@@ -331,110 +449,74 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     }
   }
 
-  // ===== M-1: REAL — OILED WALNUT TRAY =====
-  /// The baked walnut patch (real_tray, seamless) tiled across the tray, a
-  /// darker bevel below and a soft sheen along the top edge.
-  void _walnutTray(Canvas c, RRect tray, SpriteAtlas sp, double T) {
-    final shader = _walnutShader(sp, T);
-    if (shader == null) return;
-    c.drawRRect(tray, Paint()..shader = shader);
-    c.drawRRect(tray.deflate(1.5), Paint()
+  // ===== U-1: THE WORLD'S TRAY =====
+  /// Day: a sunlit lawn with mown stripes; Night: deep blue with faint star
+  /// speckles; Black & White: black lacquer with a bright hairline rim.
+  void _trayDetail(Canvas c, RRect tray, BoardTheme th) {
+    c.save();
+    c.clipRRect(tray);
+    final r = tray.outerRect;
+    switch (th.world) {
+      case GameWorld.night:
+        var seed = 77;
+        final p = Paint();
+        for (var i = 0; i < 60; i++) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          final x = r.left + (seed % 10000) / 10000 * r.width;
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          final y = r.top + (seed % 10000) / 10000 * r.height;
+          p.color = Palette.white.withValues(alpha: 0.05 + (i % 4) * 0.03);
+          c.drawCircle(Offset(x, y), 1.4 + (i % 3) * 0.8, p);
+        }
+      case GameWorld.mono:
+        break;
+      case GameWorld.desert:
+        // wind ripples in the sand
+        final rip = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = const Color(0x22FFFFFF);
+        for (var y = r.top + 30; y < r.bottom; y += 44) {
+          final p = Path()..moveTo(r.left, y);
+          for (var x = r.left; x <= r.right; x += 24) {
+            p.lineTo(x, y + 8 * math.sin(x * 0.03 + y * 0.1));
+          }
+          c.drawPath(p, rip);
+        }
+      case GameWorld.rain:
+        // raindrops beaded on the wet slate
+        var seed = 91;
+        final d = Paint()..color = Palette.white.withValues(alpha: 0.16);
+        for (var i = 0; i < 70; i++) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          final x = r.left + (seed % 10000) / 10000 * r.width;
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          final y = r.top + (seed % 10000) / 10000 * r.height;
+          c.drawOval(Rect.fromCenter(center: Offset(x, y), width: 5.0 + i % 4, height: 6.5 + i % 4), d);
+        }
+      default:
+        final stripe = Paint()..color = const Color(0x14FFFFFF);
+        for (var x = r.left; x < r.right; x += 120) {
+          c.drawRect(Rect.fromLTWH(x, r.top, 60, r.height), stripe);
+        }
+    }
+    c.restore();
+    c.drawRRect(tray.deflate(2), Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
-      ..color = const Color(0x40FFE9C8));
-    c.drawRRect(tray.deflate(10), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 14
-      ..color = const Color(0x22000000));
-  }
-
-  static Image? _walnut;
-  // N-1: a WEAK link to the sheet the patch came from — a strong one kept a
-  // whole replaced sheet (megabytes of texture) alive after leaving Real
-  static WeakReference<SpriteAtlas>? _walnutFrom;
-  ImageShader? _walnutShader(SpriteAtlas sp, double T) {
-    final src = sp.frames['real_tray'];
-    if (src == null) return null;
-    if (!identical(_walnutFrom?.target, sp)) {
-      // one patch copied out of the sheet once (a shader repeats a whole image)
-      final rec = PictureRecorder();
-      Canvas(rec).drawImageRect(sp.image, src, Rect.fromLTWH(0, 0, src.width, src.height), Paint()..filterQuality = FilterQuality.medium);
-      _walnut?.dispose();
-      final pic = rec.endRecording();
-      _walnut = pic.toImageSync(src.width.round(), src.height.round());
-      pic.dispose();
-      _walnutFrom = WeakReference(sp);
-    }
-    final k = T * 1.6 / src.width; // one patch spans ~1.6 tiles: grain reads at any board size
-    return ImageShader(_walnut!, TileMode.repeated, TileMode.repeated, Float64List.fromList([k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-        filterQuality: FilterQuality.medium);
-  }
-
-  // ===== L-1: CLASSIC BOARD (the v1 web build's look) =====
-  /// A Classic tile as v1 drew it: a dark rounded slab with a lighter rim.
-  void _classicSlab(Canvas c, Offset o, double T, bool fixed) {
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T - 14, height: T - 14), Radius.circular(T * 0.115));
-    c.drawRRect(r, Paint()..color = fixed ? theme.tileFixed : theme.tile);
-    c.drawRRect(r, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = theme.tileEdge);
-  }
-
-  /// A Classic track as v1 drew it: a flat slate line that turns neon teal
-  /// with a bright core and a soft two-pass halo (no blur) once joined.
-  void _classicPipe(Canvas canvas, TileType type, Offset o, double T, bool lit, double solvedPulse, double angle) {
-    final h = T / 2, w = T * 0.19, th = theme;
-    canvas.save();
-    canvas.translate(o.dx, o.dy);
-    canvas.rotate(angle);
-    if (lit && th.glow && !game.lowFx) {
-      final boost = 1 + solvedPulse * 0.6;
-      _shape(canvas, type, h, _stroke(w * 2.6, th.lit.withValues(alpha: 0.12 * boost)));
-      _shape(canvas, type, h, _stroke(w * 1.7, th.lit.withValues(alpha: 0.22 * boost)));
-    }
-    _shape(canvas, type, h, _stroke(w, lit ? th.lit : th.off));
-    // joined: a bright core (shape, not hue alone, says "joined")
-    if (lit) _shape(canvas, type, h, _stroke(w * 0.36, Color.lerp(th.lit, Palette.white, 0.55)!));
-    canvas.restore();
-  }
-
-  /// A frosted glass tile: translucent body, hairline edge, bright top rim.
-  void _glassSlab(Canvas c, Offset o, double T, bool fixed) {
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: T * 0.88, height: T * 0.86), Radius.circular(T * 0.2));
-    c.drawRRect(r.shift(Offset(0, T * 0.04)), Paint()..color = const Color(0x590A1030));
-    c.drawRRect(r, Paint()..color = (fixed ? theme.tileFixed : theme.tile).withValues(alpha: fixed ? 0.3 : 0.2));
-    c.drawRRect(r.deflate(1), Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = Palette.white.withValues(alpha: 0.42));
-    c.drawLine(Offset(r.left + T * 0.2, r.top + T * 0.07), Offset(r.right - T * 0.2, r.top + T * 0.07), Paint()
-      ..strokeWidth = T * 0.03
-      ..strokeCap = StrokeCap.round
-      ..color = Palette.white.withValues(alpha: 0.7));
+      ..color = Palette.white.withValues(alpha: th.world == GameWorld.mono ? 0.5 : 0.22));
   }
 
   /// Static layer from the Blender atlas: slabs, burrow, flag, portals, pads,
   /// rocks and signposts (the signpost arrow stays procedural: it points at
   /// this level's exit).
   void _bakeSprites(Canvas c, SpriteAtlas sp, double T) {
-    final th = theme;
     for (final row in board.tiles) {
       for (final t in row) {
         final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
         final isRock = t.type == TileType.rock;
-        switch (th.look) {
-          case TubeLook.candy:
-          case TubeLook.real: // M-1: resolves to the photoreal marble slabs (real_slab_*)
-            sp.draw(c, isRock ? 'slab_moss' : t.fixed ? 'slab_fixed' : 'slab_cream', o, T);
-          case TubeLook.glass:
-            _glassSlab(c, o, T, isRock || t.fixed);
-          case TubeLook.soft:
-          case TubeLook.stone:
-            sp.draw(c, 'slab_soft', o, T, tint: isRock || t.fixed ? th.tileFixed : th.tile);
-          case TubeLook.classic:
-            _classicSlab(c, o, T, isRock || t.fixed);
-        }
+        // U-1: the world's own baked slabs (ceramic / slate / porcelain)
+        sp.draw(c, isRock ? 'slab_rock' : t.fixed ? 'slab_fixed' : 'slab', o, T);
         if (t.fixed && t.type.rotatable) _rivets(c, Rect.fromCenter(center: o, width: T * 0.86, height: T * 0.86), T);
         if (t.def.rest) sp.draw(c, 'restpad', o, T, scale: 0.95);
         switch (t.type) {
@@ -532,18 +614,10 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     // N-1: candy keeps its mint rivets; other looks get a rivet that reads on
     // their own pre-locked tile (dark on light slabs, light on dark ones;
     // brass on Real's marble)
-    final th = theme;
-    final Color col;
-    if (th.look == TubeLook.candy) {
-      col = Palette.tileFixedLip;
-    } else if (th.photoreal) {
-      col = const Color(0xFFB08A4E);
-    } else {
-      final base = th.tileFixed;
-      col = base.computeLuminance() > 0.35
-          ? Color.lerp(base, const Color(0xFF000000), 0.35)!
-          : Color.lerp(base, const Color(0xFFFFFFFF), 0.4)!;
-    }
+    final base = theme.tileFixed;
+    final col = base.computeLuminance() > 0.35
+        ? Color.lerp(base, const Color(0xFF000000), 0.35)!
+        : Color.lerp(base, const Color(0xFFFFFFFF), 0.4)!;
     final p = Paint()..color = col;
     for (final (fx, fy) in const [(0.14, 0.14), (0.86, 0.14), (0.14, 0.86), (0.86, 0.86)]) {
       c.drawCircle(Offset(r.left + r.width * fx, r.top + r.height * fy), T * 0.03, p);
@@ -789,6 +863,20 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   @override
   void render(Canvas canvas) {
     if (_bakedTheme != game.themeVersion) refreshTheme();
+    // U-2: the whole board pumps, breathes and leaps about its centre
+    final (my, ms) = boardMotion;
+    final moved = my != 0 || ms != 1;
+    if (moved) {
+      canvas.save();
+      canvas.translate(kBoardPx / 2, kBoardPx / 2 + my);
+      canvas.scale(ms);
+      canvas.translate(-kBoardPx / 2, -kBoardPx / 2);
+    }
+    _render(canvas);
+    if (moved) canvas.restore();
+  }
+
+  void _render(Canvas canvas) {
     _static.draw(canvas, const Rect.fromLTRB(-48, -48, kBoardPx + 48, kBoardPx + 64), _bakeScale(), _bake);
     final T = tile;
     _exitBeacon(canvas, T); // E-5: under the pipes, over the slab
@@ -800,6 +888,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(t.x * T + T * 0.04, t.y * T + T * 0.04, T * 0.92, T * 0.92), Radius.circular(T * 0.11)), shade);
       }
     }
+    _liftTiles(canvas, T); // U-2: hopping / popping tiles rise off the board
     party.drawUnder(canvas, T, nowMs, game.fxArt); // O-1: jelly glaze + shimmer wave, under the pipes
     final solvedPulse = board.solved ? 0.5 + 0.5 * math.sin(nowMs / 180) : 0.0;
     for (final row in board.tiles) {
@@ -1287,42 +1376,25 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     final sinceShake = nowMs - t.shakeAt;
     final shake = sinceShake < kShakeMs ? math.sin(sinceShake / 18) * T * 0.04 * (1 - sinceShake / kShakeMs) : 0.0;
     final w = T * 0.27;
-    if (theme.look == TubeLook.classic) {
-      return _classicPipe(canvas, t.type, Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T), T, lit, solvedPulse, angle);
-    }
     final sp = game.sprites;
     if (sp != null) {
-      final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5) * T);
+      final (ly, ls) = tileMotion(t); // U-2: a hopping / popping tile carries its pipe
+      final o = Offset((t.x + 0.5) * T + shake, (t.y + 0.5 + ly) * T);
       final th = theme;
-      if (th.look != TubeLook.candy && th.look != TubeLook.real) {
-        // G-3: a white Blender pipe tinted to the theme (glass: milky, see-through)
-        if (lit && th.glow && !game.lowFx) {
-          final boost = 1 + solvedPulse * 0.6;
-          canvas.save();
-          canvas.translate(o.dx, o.dy);
-          canvas.rotate(angle);
-          _shape(canvas, t.type, h, _stroke(w * 2.2, th.lit.withValues(alpha: 0.16 * boost)));
-          _shape(canvas, t.type, h, _stroke(w * 1.55, th.lit.withValues(alpha: 0.26 * boost)));
-          canvas.restore();
-        }
-        final col = lit ? th.lit : (th.look == TubeLook.glass ? th.off.withValues(alpha: 0.78) : th.off);
-        _batchFor(sp).add(_tubeSprite(t.type, th.look), o, T, angle: angle, tint: col);
-        if (lit && th.coreStripe) _cores.add((o, angle, t.type));
-        return;
-      }
+      final tw = T * ls;
+      // U-1: the world's white Blender pipe tinted off / lit; a glowing world
+      // (Night) lays a soft halo under joined track
       if (lit && th.glow && !game.lowFx) {
-        // neon halo under the candy pipe (procedural: it pulses when solved);
-        // M-1: a warm gold glow under the Real look's gold pipe
         final boost = 1 + solvedPulse * 0.6;
-        final g = th.photoreal ? th.lit : Palette.neonGlow;
         canvas.save();
         canvas.translate(o.dx, o.dy);
         canvas.rotate(angle);
-        _shape(canvas, t.type, h, _stroke(w * 2.0, g.withValues(alpha: 0.13 * boost)));
-        _shape(canvas, t.type, h, _stroke(w * 1.4, g.withValues(alpha: 0.22 * boost)));
+        _shape(canvas, t.type, h, _stroke(w * 2.2, th.lit.withValues(alpha: 0.16 * boost)));
+        _shape(canvas, t.type, h, _stroke(w * 1.55, th.lit.withValues(alpha: 0.26 * boost)));
         canvas.restore();
       }
-      _batchFor(sp).add(_trackSprite(t.type, lit), o, T, angle: angle);
+      _batchFor(sp).add(_tubeSprite(t.type), o, tw, angle: angle, tint: lit ? th.lit : th.off);
+      if (lit && th.coreStripe) _cores.add((o, angle, t.type));
       return;
     }
     canvas.save();
@@ -1350,16 +1422,6 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
     canvas.restore();
   }
 
-  static final Map<(TileType, bool), String> _trackNames = {};
-  static String _trackSprite(TileType t, bool lit) => _trackNames.putIfAbsent((t, lit), () {
-        final shape = switch (t) {
-          TileType.den || TileType.portal => 'stub',
-          TileType.exit => 'exitstub',
-          _ => t.name,
-        };
-        return 'track_${shape}_${lit ? 'lit' : 'off'}';
-      });
-
   SpriteBatch? _batch, _snakeBatch;
   SpriteBatch _snakeBatchFor(SpriteAtlas a) => identical(_snakeBatch?.atlas, a) ? _snakeBatch! : _snakeBatch = SpriteBatch(a);
   SpriteBatch _batchFor(SpriteAtlas a) => identical(_batch?.atlas, a) ? _batch! : _batch = SpriteBatch(a);
@@ -1379,28 +1441,20 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       final age = (nowMs - j.born).clamp(0.0, 400.0) / 400;
       final pop = age < 1 ? (1 + 0.8 * math.sin(age * math.pi)) : 1.0;
       final th = theme;
-      if (lit && th.photoreal) {
-        // M-1: a polished gold rivet where two joined pipes meet (no candy neon)
-        canvas.drawCircle(p.translate(0, T * 0.012), T * 0.062 * pop, Paint()..color = const Color(0x55000000));
-        canvas.drawCircle(p, T * 0.058 * pop, Paint()..color = const Color(0xFFB07A2A));
-        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = th.lit);
-        canvas.drawCircle(p.translate(-T * 0.014, -T * 0.016), T * 0.016 * pop, Paint()..color = const Color(0xCCFFF3D6));
-      } else if (lit && th.look != TubeLook.candy && !th.glow) {
+      if (lit && !th.glow) {
         // a white ring where two joined pipes meet (the toy look)
         canvas.drawCircle(p, T * 0.075 * pop, Paint()..color = Palette.white);
         canvas.drawCircle(p, T * 0.048 * pop, Paint()..color = th.lit);
       } else if (lit) {
-        final g = th.look == TubeLook.candy ? Palette.neonGlow : th.lit;
+        final g = th.lit;
         canvas.drawCircle(p, T * 0.11 * pop, Paint()..color = g.withValues(alpha: 0.35));
         canvas.drawCircle(p, T * 0.065 * pop, Paint()..color = Palette.neonCore);
         canvas.drawCircle(p, T * 0.1 * pop, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = T * 0.018
           ..color = Palette.white);
-      } else if (th.look == TubeLook.candy || th.look == TubeLook.glass) {
-        canvas.drawCircle(p, T * 0.05 * pop, Paint()..color = Palette.white.withValues(alpha: 0.9));
-      } else if (th.look == TubeLook.classic) {
-        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = th.off);
+      } else {
+        canvas.drawCircle(p, T * 0.045 * pop, Paint()..color = Palette.white.withValues(alpha: 0.85));
       }
       if (age < 1) {
         canvas.drawCircle(p, T * (0.1 + age * 0.25), Paint()
@@ -1412,7 +1466,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   }
 
   void _markers(Canvas canvas, Tile t, double T) {
-    final o = Offset((t.x + 0.5) * T, (t.y + 0.5) * T);
+    final o = Offset((t.x + 0.5) * T, (t.y + 0.5 + tileMotion(t).$1) * T); // U-2: pickups ride the hop
     final r = run;
     if (t.type == TileType.den && (r == null || r.phase == RunPhase.build)) _snakePeek(canvas, o, T, armed: (r?.armMs ?? 0) > 0);
     final sp = game.sprites;

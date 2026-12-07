@@ -9,7 +9,7 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb, kReleaseMode;
+import 'package:flutter/foundation.dart' show ValueNotifier, debugPrint, kIsWeb, kReleaseMode;
 import 'package:in_app_review/in_app_review.dart';
 import 'package:flutter/services.dart' show HapticFeedback, MethodChannel, rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,9 +42,8 @@ import '../scenes/menus.dart';
 import '../scenes/board_style.dart';
 import '../meta/pace.dart' show Pace;
 import '../meta/sky_mode.dart';
-import '../meta/labs.dart' show labsOn;
 import '../meta/texture_tier.dart';
-import '../ui/calm_sky.dart' show skyMode, skyBoardNight;
+import '../ui/calm_sky.dart' show skyMode, skyBoardNight, skyWorld;
 import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
 import '../ui/kit.dart';
@@ -66,6 +65,10 @@ void gameLog(String msg) {
 
 /// E-9: set while a Test Lab game loop runs (its log is read from the device).
 bool gameLogLoud = false;
+
+/// U-1: Black & White shows the whole screen in greys (main.dart wraps the
+/// game in a greyscale ColorFiltered while this is true).
+final ValueNotifier<bool> monoScreen = ValueNotifier(false);
 
 class WiggleGame extends FlameGame {
   /// Shared logic clock; scenes read [FixedClock.alpha] to interpolate drawing.
@@ -123,8 +126,11 @@ class WiggleGame extends FlameGame {
   BoardTheme _resolveTheme() {
     final t = progress.board.resolve();
     harmony = Harmony.of(t);
-    // L-1: a night board brings the menus a night sky; N-1: so does the dark Salon
-    skyBoardNight = t.scenery == Scenery.night || t.scenery == Scenery.salon;
+    // U-1: the world sets the menus' sky (Night: the night end of the journey;
+    // Day / Black & White: the daylight part) and Black & White greys the screen
+    skyBoardNight = t.dark;
+    skyWorld = t.world;
+    monoScreen.value = t.mono;
     sprites?.objectSet = t.objectSet; // G-3b: the board's objects follow its material
     snakeArt?.objectSet = t.objectSet; // E-8: and so does the snake's material
     final sp = sprites;
@@ -133,7 +139,7 @@ class WiggleGame extends FlameGame {
   }
 
   // ===== E-13: ONE LOOK'S SPRITES IN MEMORY =====
-  static SpriteLook _spriteLook(BoardTheme t) => SpriteLook(t.objectSet, t.tubeKind);
+  static SpriteLook _spriteLook(BoardTheme t) => SpriteLook(t.objectSet);
   int _trimGen = 0;
 
   /// The board look changed: load the sheet trimmed to it in the background
@@ -148,7 +154,7 @@ class WiggleGame extends FlameGame {
       _retire(sprites);
       sprites = a;
       themeVersion++; // baked layers re-bake with the new sheet
-      gameLog('E-13: sprites for ${t.objectSet ?? 'candy'} (${a.frames.length} frames)');
+      gameLog('E-13: sprites for ${t.objectSet} (${a.frames.length} frames)');
     }).catchError((Object e) => gameLog('E-13: sprite sheet for the new look failed: $e'));
   }
 
@@ -198,6 +204,10 @@ class WiggleGame extends FlameGame {
     // snake piece is at most ~240 px there; 12.8 → 3.2 MB of texture), full
     // size on sharp screens and once focus zoom asks for sharp sprites
     device = await _deviceClass(); // R-1: what this phone can hold
+    // U-3: a low-grade phone starts with the effects thinned (the frame
+    // governor can still do it later on any phone)
+    if (device.grade == DeviceGrade.low) autoLowFx = true;
+    gameLog('U-3: device ${device.grade.name} (ram ${device.ramMb} MB, ${device.cores} cores, perf ${device.perfClass}, ${device.maxHz.round()} Hz, ${device.soc})');
     snakeArt = await SpriteAtlas.loadNamed('snake', scale: wantsHdSprites(pixelScale) ? 1 : 0.5);
     fxArt = await SpriteAtlas.loadNamed('fx'); // O-1 (tiny: 9 sprites, one 780 px sheet)
     table = LevelTable(
@@ -368,7 +378,7 @@ class WiggleGame extends FlameGame {
         boardStyleChanged();
         gameScene?.view.refreshTheme();
       case 'sky': // E-2: calm / vivid / board / clock
-        progress.sky = SkyMode.values.byName(parts[1]);
+        progress.sky = SkyMode.values.byName(parts[1]); // U-1: kept for old drivers; the world sets the sky
         applySettings();
       case 'plan': // taps for an N-star route on the open level (real-tap driver)
         _bridgePlan = gameScene == null ? null : tapPlan(gameScene!.board, int.parse(parts[1]));
@@ -867,7 +877,7 @@ class WiggleGame extends FlameGame {
     try {
       final m = await _display.invokeMethod<Map<Object?, Object?>>('deviceClass');
       if (m == null) return DeviceClass.unknown;
-      return DeviceClass(ramMb: (m['ramMb'] as num?)?.toInt() ?? 0, lowRam: m['lowRam'] == true);
+      return DeviceClass.fromMap(m);
     } catch (_) {
       return DeviceClass.unknown; // no platform side (tests, iOS)
     }
@@ -878,7 +888,6 @@ class WiggleGame extends FlameGame {
         choice: TextureChoice.parse(progress.textures),
         scale: scale,
         device: device,
-        beta: labsOn,
         lowFx: lowFx,
       );
 
@@ -972,7 +981,7 @@ class WiggleGame extends FlameGame {
     if (lowFx && sprites?.tier == SpriteTier.ultra && TextureChoice.parse(progress.textures) == TextureChoice.auto) {
       texturesChanged(save: false);
     }
-    skyMode = progress.sky; // E-2
+    skyMode = SkyMode.calm; // U-1: the world sets the sky (the E-2 sky choice is gone)
     audio
       ..sound = progress.sound
       ..music = progress.music

@@ -9,11 +9,9 @@ import 'package:wiggle_loop/board/pickups.dart';
 import 'package:wiggle_loop/debug/game_loop.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
 import 'package:wiggle_loop/levels/generator.dart';
-import 'package:wiggle_loop/meta/board_theme.dart';
 import 'package:wiggle_loop/meta/progress.dart';
 import 'package:wiggle_loop/meta/rival.dart';
 import 'package:wiggle_loop/meta/skins.dart';
-import 'package:wiggle_loop/scenes/board_style.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,7 +53,7 @@ void main() {
       ..modeChosen = true;
     p.purchased.add(premium.id);
     p.grantedPurchases.add('GPA.1');
-    p.board.pick('real');
+    p.board.pick('night');
     for (var i = 0; i < 30; i++) {
       p.complete(i, 3);
     }
@@ -71,7 +69,7 @@ void main() {
     expect(p.hints, 14);
     expect(p.grantedPurchases, contains('GPA.1'));
     expect(p.musicLevel, 2);
-    expect(p.board.base, 'real');
+    expect(p.board.base, 'night');
     expect(p.modeChosen, isTrue);
     // and it survives a save + load
     expect(Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>).grantedPurchases, contains('GPA.1'));
@@ -87,37 +85,6 @@ void main() {
     expect(p.sound, isFalse);
     p.setSfxLevel(3);
     expect(p.sound, isTrue);
-  });
-
-  test('the board editor says which colours a look wears', () {
-    expect(kRealTheme.paints('tile'), isFalse);
-    expect(kRealTheme.paints('tray'), isFalse);
-    expect(themeById('candy').paints('tray'), isTrue);
-    expect(themeById('candy').paints('lit'), isFalse);
-    for (final r in ['tray', 'tile', 'off', 'lit']) {
-      expect(kClassicTheme.paints(r), isTrue);
-      expect(themeById('stone').paints(r), isTrue);
-    }
-  });
-
-  testWithGame<WiggleGame>('Board look: the left edge of the Glow chip toggles glow (it used to pick Salon)', WiggleGame.new,
-      (game) async {
-    await game.ready();
-    game.showBoardStyle();
-    await game.ready();
-    final e = game.scene! as BoardStyleScene;
-    e.scroll.jumpTo(e.scroll.max);
-    final before = game.boardTheme.glow, scenery = game.boardTheme.scenery;
-    final p = const Offset(712, 1264 + 52).translate(0, e.top - e.scroll.offset);
-    e.pointerDown(1, p, 0);
-    e.pointerUp(1, p, 40);
-    expect(game.boardTheme.glow, !before);
-    expect(game.boardTheme.scenery, scenery);
-    // and the right edge of Salon still picks Salon
-    final q = const Offset(40 + 3 * 167 + 155, 1264 + 52).translate(0, e.top - e.scroll.offset);
-    e.pointerDown(2, q, 100);
-    e.pointerUp(2, q, 140);
-    expect(game.boardTheme.scenery, Scenery.salon);
   });
 
   testWithGame<WiggleGame>('daily puzzles carry no apples (they have no clock) and leave the campaign pace alone', WiggleGame.new,

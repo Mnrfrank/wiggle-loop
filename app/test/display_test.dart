@@ -17,17 +17,21 @@ void main() {
     expect(WiggleGame.wantsHdSprites(2.0), isTrue); // 4K-class tablet
   });
 
-  test('the HD atlas: every sprite of the 256 set, 360 px, within one 4096 texture', () async {
-    final sd = await SpriteAtlas.load();
-    final hd = await SpriteAtlas.load(hd: true);
-    expect(sd, isNotNull);
-    expect(hd, isNotNull);
-    expect(hd!.hd, isTrue);
-    expect(sd!.hd, isFalse);
-    expect(hd.frames.keys.toSet(), sd.frames.keys.toSet(), reason: 'same pieces in both sets');
-    expect(hd.frames.values.every((r) => r.width == 360 && r.height == 360), isTrue);
-    expect(hd.image.width, lessThanOrEqualTo(4096));
-    expect(hd.image.height, lessThanOrEqualTo(4096));
+  test('the HD atlas: every sprite of the 256 set, 360 px, within one 4096 texture (U-1: per world)', () async {
+    for (final w in ['day', 'night', 'mono']) {
+      final sd = await SpriteAtlas.load(look: SpriteLook(w));
+      final hd = await SpriteAtlas.load(hd: true, look: SpriteLook(w));
+      expect(sd, isNotNull);
+      expect(hd, isNotNull);
+      expect(hd!.hd, isTrue);
+      expect(sd!.hd, isFalse);
+      expect(hd.frames.keys.toSet(), sd.frames.keys.toSet(), reason: '$w: same pieces in both sets');
+      expect(hd.frames.values.every((r) => r.width == 360 && r.height == 360), isTrue);
+      expect(hd.image.width, lessThanOrEqualTo(4096));
+      expect(hd.image.height, lessThanOrEqualTo(4096));
+      sd.image.dispose();
+      hd.image.dispose();
+    }
   });
 
   test('the board bakes at the pixels it covers: zoom-sharp, 0.25 steps, one texture at most', () {

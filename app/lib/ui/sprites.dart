@@ -19,59 +19,45 @@ class SpriteAtlas {
   /// [hd]: the 360 px set (E-6) for sharp screens and zoom; falls back to the
   /// 256 px set when it is missing.
   ///
-  /// E-13 [look]: keep only what one board look draws — the shared sprites
-  /// plus that look's object set and tube kind (the full sheet holds all four
-  /// looks: 29.7 MB of texture at 256 px; one look needs 11-17 MB). Null keeps
-  /// everything.
+  /// E-13 / U-1 [look]: keep only what one world draws — the menu art plus
+  /// that world's pieces. Null keeps everything.
   ///
   /// R-1 [tier] (beats [hd]): Ultra loads only the 512 px pages its look
   /// needs and packs them into one sheet; it falls back to HD when they are
   /// missing or [look] is null.
   static Future<SpriteAtlas?> load({bool hd = false, SpriteTier? tier, SpriteLook? look}) async {
     final t = tier ?? (hd ? SpriteTier.hd : SpriteTier.standard);
-    if (t == SpriteTier.ultra && look != null) {
-      final u = await _loadUltra(look);
+    // U-1: the sharp sets ship one page per world (+ the menu art): only the
+    // world on show is ever decoded
+    if (t == SpriteTier.ultra) {
+      final u = await _loadPaged('atlas_uhd', SpriteTier.ultra, look);
       if (u != null) return u;
     }
-    SpriteAtlas? a;
     if (t != SpriteTier.standard) {
-      a = await _load('atlas_hd');
-      a?.tier = SpriteTier.hd;
+      final h = await _loadPaged('atlas_hd', SpriteTier.hd, look);
+      if (h != null) return h;
     }
-    a ??= await _load('atlas');
+    final a = await _load('atlas');
     if (a == null || look == null) return a;
-    // M-1: the Real look's photoreal sprites live in their own sheet, merged
-    // in only while that look is on (ordinary looks never load it)
-    SpriteAtlas? extra;
-    if (look.objectSet == 'real') {
-      if (a.hd) extra = await _load('atlas_real_hd');
-      extra ??= await _load('atlas_real');
-    }
-    return a._trimmedTo(look, extras: [?extra]);
+    return a._trimmedTo(look);
   }
 
-  // ===== R-1: ULTRA (512 px) PAGES =====
-  static Future<SpriteAtlas?> _loadUltra(SpriteLook look) async {
-    final base = await _load('atlas_uhd_base');
+  // ===== R-1 / U-1: PAGED SETS (HD 360 px, Ultra 512 px) =====
+  static Future<SpriteAtlas?> _loadPaged(String prefix, SpriteTier tier, SpriteLook? look) async {
+    final base = await _load('${prefix}_base');
     if (base == null) return null;
-    final pages = [
-      if (look.objectSet == 'real') 'atlas_real_uhd' else if (look.objectSet != null) 'atlas_uhd_${look.objectSet}',
-      if (look.tubeKind != null) 'atlas_uhd_tube_${look.tubeKind}',
-    ];
-    final extras = <SpriteAtlas>[];
-    for (final p in pages) {
-      final a = await _load(p);
-      if (a == null) {
+    final pages = <SpriteAtlas>[];
+    for (final w in look == null ? SpriteLook.worlds : [look.objectSet]) {
+      final page = await _load('${prefix}_$w');
+      if (page == null) {
+        if (look == null) continue; // a world not shipped yet
         base.image.dispose();
-        for (final e in extras) {
-          e.image.dispose();
-        }
-        return null; // a page is missing: the caller falls back to HD
+        return null; // the page is missing: the caller falls back to a lighter set
       }
-      extras.add(a);
+      pages.add(page);
     }
-    base.tier = SpriteTier.ultra;
-    return base._trimmedTo(look, extras: extras, force: true);
+    base.tier = tier;
+    return base._trimmedTo(look ?? const SpriteLook.all(), extras: pages, force: true);
   }
 
   /// The largest texture side the trimmed sheet may have (GPU limit on most phones).
@@ -189,9 +175,9 @@ class SpriteAtlas {
   bool has(String name) => frames.containsKey(name);
 
   // ===== G-3b: THEMED BOARD OBJECTS =====
-  /// The board look's object set ('glass', 'clay', 'stone'; null = candy).
-  /// Every lookup then prefers '[set]_[name]' (glass den, clay star, stone
-  /// bead...) and falls back to the candy sprite when the set has no such piece.
+  /// U-1: the world's object set ('day', 'night', 'mono'...). Every lookup
+  /// prefers '[world]_[name]' (its den, star, slab, tubes, snake...) and falls
+  /// back to the plain name (the menu art).
   String? get objectSet => _set;
   set objectSet(String? v) {
     if (v == _set) return;
@@ -258,32 +244,32 @@ class SpriteBatch {
   }
 }
 
-// ===== E-13: ONE LOOK AT A TIME =====
-/// What one board look draws from the sprite sheet: the shared sprites (candy
-/// objects, slabs, candy track, medals, emblems, the snake ball...), its own
-/// object set ('glass_' / 'clay_' / 'stone_' prefixed) and its tube kind
-/// (`tube_SHAPE_KIND`).
+// ===== E-13 / U-1: ONE WORLD AT A TIME =====
+/// What one world draws from the sprite sheet: the menu art (medals, emblems,
+/// trophy...) and its own `<world>_` pieces (slabs, tubes, objects); the
+/// other worlds' pieces are left out of the trimmed sheet.
 class SpriteLook {
-  const SpriteLook(this.objectSet, this.tubeKind);
-  final String? objectSet, tubeKind;
+  const SpriteLook(this.objectSet) : _all = false;
 
-  static const _sets = ['glass_', 'clay_', 'stone_', 'real_'];
-  static const _tubes = ['_matte', '_stone', '_gloss'];
+  /// Every world (tests and tools only: the game never holds them all).
+  const SpriteLook.all()
+      : objectSet = '',
+        _all = true;
+  final String objectSet;
+  final bool _all;
+
+  static const worlds = ['day', 'night', 'mono', 'desert', 'rain'];
 
   bool keeps(String name) {
-    for (final p in _sets) {
-      if (name.startsWith(p)) return objectSet != null && p == '${objectSet}_';
-    }
-    if (name.startsWith('tube_')) {
-      for (final t in _tubes) {
-        if (name.endsWith(t)) return tubeKind != null && t == '_$tubeKind';
-      }
+    if (_all) return true;
+    for (final w in worlds) {
+      if (name.startsWith('${w}_')) return w == objectSet;
     }
     return true;
   }
 
   @override
-  bool operator ==(Object other) => other is SpriteLook && other.objectSet == objectSet && other.tubeKind == tubeKind;
+  bool operator ==(Object other) => other is SpriteLook && other.objectSet == objectSet && other._all == _all;
   @override
-  int get hashCode => Object.hash(objectSet, tubeKind);
+  int get hashCode => objectSet.hashCode;
 }

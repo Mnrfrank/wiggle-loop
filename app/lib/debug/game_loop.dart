@@ -11,7 +11,7 @@
 //   1 Tour   — level 1 (3 stars) and 2 by taps, pause/resume, map, gallery,
 //              skins, settings, board editor, the Zen page and a random Zen level
 //   2 Looks  — a chapter-8 level (keys, portals, power-ups) in all four board
-//              looks: Candy, Glass, Clay, Stone
+//              looks: every world (Day, Night, Black & White)
 //   3 Stress — an 8x8 chapter-19 level in focus mode, zoomed, in Glass, plus
 //              the daily puzzle
 // Driven by the game clock (tick from WiggleGame.update), so it is
@@ -229,13 +229,13 @@ class GameLoop {
     ]) {
       await screen(name, open);
     }
-    // E-2: every sky choice on the home map, then back to the player's own
-    final own = game.progress.sky.name;
-    for (final sky in ['vivid', 'board', 'clock']) {
-      game.debugCommand('sky:$sky');
+    // U-1: the home map in every world, then back to the player's own
+    final own = game.progress.board.base;
+    for (final w in ['night', 'mono', 'desert', 'rain', 'day']) {
+      game.debugCommand('theme:$w');
       await screen('home', () => game.showHome());
     }
-    game.debugCommand('sky:$own');
+    game.debugCommand('theme:$own');
     // E-7: trapped on purpose (only the hinted tile built), then STEP BACK
     game.startGame(1);
     await until(() => game.gameScene?.isLoaded ?? false, maxMs: 15000);
@@ -280,7 +280,7 @@ class GameLoop {
 
   Future<void> _looks() async {
     game.debugCommand('complete:186');
-    for (final look in ['candy', 'glass', 'clay', 'stone', 'classic', 'real']) { // L-1 Classic, M-1 Real too
+    for (final look in ['day', 'night', 'mono', 'desert', 'rain']) { // U-1 / U-4: every world
       game.debugCommand('theme:$look');
       game.startGame(186);
       await escapeLevel('level 187 in $look', 3);
@@ -289,7 +289,7 @@ class GameLoop {
 
   Future<void> _stress() async {
     game.debugCommand('complete:474');
-    game.debugCommand('theme:glass');
+    game.debugCommand('theme:night');
     game.startGame(474);
     await until(() => game.gameScene?.isLoaded ?? false, maxMs: 30000);
     game.gameScene!.toggleFocus();

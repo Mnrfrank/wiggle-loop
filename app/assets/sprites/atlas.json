@@ -6,627 +6,783 @@
    256,
    256
   ],
-  "burrow": [
+  "calendar": [
    262,
    2,
    256,
    256
   ],
-  "calendar": [
+  "day_burrow": [
    522,
    2,
    256,
    256
   ],
-  "clay_burrow": [
+  "day_critter": [
    782,
    2,
    256,
    256
   ],
-  "clay_critter": [
+  "day_flag": [
    1042,
    2,
    256,
    256
   ],
-  "clay_flag": [
+  "day_key": [
    1302,
    2,
    256,
    256
   ],
-  "clay_key": [
+  "day_lock": [
    1562,
    2,
    256,
    256
   ],
-  "clay_lock": [
+  "day_pickup_apple": [
    1822,
    2,
    256,
    256
   ],
-  "clay_pickup_apple": [
+  "day_pickup_bubble": [
    2082,
    2,
    256,
    256
   ],
-  "clay_pickup_bubble": [
+  "day_pickup_hourglass": [
    2342,
    2,
    256,
    256
   ],
-  "clay_pickup_hourglass": [
+  "day_pickup_shell": [
    2602,
    2,
    256,
    256
   ],
-  "clay_pickup_shell": [
+  "day_portal": [
+   2862,
+   2,
+   256,
+   256
+  ],
+  "day_restpad": [
    2,
    262,
    256,
    256
   ],
-  "clay_portal": [
+  "day_rock": [
    262,
    262,
    256,
    256
   ],
-  "clay_restpad": [
+  "day_signpost": [
    522,
    262,
    256,
    256
   ],
-  "clay_rock": [
+  "day_slab": [
    782,
    262,
    256,
    256
   ],
-  "clay_signpost": [
+  "day_slab_fixed": [
    1042,
    262,
    256,
    256
   ],
-  "clay_snake_ball": [
+  "day_slab_rock": [
    1302,
    262,
    256,
    256
   ],
-  "clay_star": [
+  "day_snake_ball": [
    1562,
    262,
    256,
    256
   ],
-  "critter": [
+  "day_star": [
    1822,
    262,
+   256,
+   256
+  ],
+  "day_tube_corner": [
+   2082,
+   262,
+   256,
+   256
+  ],
+  "day_tube_cross": [
+   2342,
+   262,
+   256,
+   256
+  ],
+  "day_tube_exitstub": [
+   2602,
+   262,
+   256,
+   256
+  ],
+  "day_tube_straight": [
+   2862,
+   262,
+   256,
+   256
+  ],
+  "day_tube_stub": [
+   2,
+   522,
+   256,
+   256
+  ],
+  "day_tube_tee": [
+   262,
+   522,
+   256,
+   256
+  ],
+  "desert_burrow": [
+   522,
+   522,
+   256,
+   256
+  ],
+  "desert_critter": [
+   782,
+   522,
+   256,
+   256
+  ],
+  "desert_flag": [
+   1042,
+   522,
+   256,
+   256
+  ],
+  "desert_key": [
+   1302,
+   522,
+   256,
+   256
+  ],
+  "desert_lock": [
+   1562,
+   522,
+   256,
+   256
+  ],
+  "desert_pickup_apple": [
+   1822,
+   522,
+   256,
+   256
+  ],
+  "desert_pickup_bubble": [
+   2082,
+   522,
+   256,
+   256
+  ],
+  "desert_pickup_hourglass": [
+   2342,
+   522,
+   256,
+   256
+  ],
+  "desert_pickup_shell": [
+   2602,
+   522,
+   256,
+   256
+  ],
+  "desert_portal": [
+   2862,
+   522,
+   256,
+   256
+  ],
+  "desert_restpad": [
+   2,
+   782,
+   256,
+   256
+  ],
+  "desert_rock": [
+   262,
+   782,
+   256,
+   256
+  ],
+  "desert_signpost": [
+   522,
+   782,
+   256,
+   256
+  ],
+  "desert_slab": [
+   782,
+   782,
+   256,
+   256
+  ],
+  "desert_slab_fixed": [
+   1042,
+   782,
+   256,
+   256
+  ],
+  "desert_slab_rock": [
+   1302,
+   782,
+   256,
+   256
+  ],
+  "desert_snake_ball": [
+   1562,
+   782,
+   256,
+   256
+  ],
+  "desert_star": [
+   1822,
+   782,
+   256,
+   256
+  ],
+  "desert_tube_corner": [
+   2082,
+   782,
+   256,
+   256
+  ],
+  "desert_tube_cross": [
+   2342,
+   782,
+   256,
+   256
+  ],
+  "desert_tube_exitstub": [
+   2602,
+   782,
+   256,
+   256
+  ],
+  "desert_tube_straight": [
+   2862,
+   782,
+   256,
+   256
+  ],
+  "desert_tube_stub": [
+   2,
+   1042,
+   256,
+   256
+  ],
+  "desert_tube_tee": [
+   262,
+   1042,
    256,
    256
   ],
   "event_blossom": [
-   2082,
-   262,
+   522,
+   1042,
    256,
    256
   ],
   "event_pumpkin": [
-   2342,
-   262,
+   782,
+   1042,
    256,
    256
   ],
   "event_snow": [
-   2602,
-   262,
+   1042,
+   1042,
    256,
    256
   ],
   "event_sunny": [
-   2,
-   522,
-   256,
-   256
-  ],
-  "flag": [
-   262,
-   522,
+   1302,
+   1042,
    256,
    256
   ],
   "flame": [
-   522,
-   522,
-   256,
-   256
-  ],
-  "glass_burrow": [
-   782,
-   522,
-   256,
-   256
-  ],
-  "glass_critter": [
-   1042,
-   522,
-   256,
-   256
-  ],
-  "glass_flag": [
-   1302,
-   522,
-   256,
-   256
-  ],
-  "glass_key": [
    1562,
-   522,
-   256,
-   256
-  ],
-  "glass_lock": [
-   1822,
-   522,
-   256,
-   256
-  ],
-  "glass_pickup_apple": [
-   2082,
-   522,
-   256,
-   256
-  ],
-  "glass_pickup_bubble": [
-   2342,
-   522,
-   256,
-   256
-  ],
-  "glass_pickup_hourglass": [
-   2602,
-   522,
-   256,
-   256
-  ],
-  "glass_pickup_shell": [
-   2,
-   782,
-   256,
-   256
-  ],
-  "glass_portal": [
-   262,
-   782,
-   256,
-   256
-  ],
-  "glass_restpad": [
-   522,
-   782,
-   256,
-   256
-  ],
-  "glass_rock": [
-   782,
-   782,
-   256,
-   256
-  ],
-  "glass_signpost": [
    1042,
-   782,
-   256,
-   256
-  ],
-  "glass_snake_ball": [
-   1302,
-   782,
-   256,
-   256
-  ],
-  "glass_star": [
-   1562,
-   782,
-   256,
-   256
-  ],
-  "key": [
-   1822,
-   782,
-   256,
-   256
-  ],
-  "lock": [
-   2082,
-   782,
    256,
    256
   ],
   "medal_bronze": [
-   2342,
-   782,
+   1822,
+   1042,
    256,
    256
   ],
   "medal_gold": [
-   2602,
-   782,
+   2082,
+   1042,
    256,
    256
   ],
   "medal_silver": [
-   2,
-   1042,
-   256,
-   256
-  ],
-  "pickup_apple": [
-   262,
-   1042,
-   256,
-   256
-  ],
-  "pickup_bubble": [
-   522,
-   1042,
-   256,
-   256
-  ],
-  "pickup_hourglass": [
-   782,
-   1042,
-   256,
-   256
-  ],
-  "pickup_shell": [
-   1042,
-   1042,
-   256,
-   256
-  ],
-  "portal": [
-   1302,
-   1042,
-   256,
-   256
-  ],
-  "restpad": [
-   1562,
-   1042,
-   256,
-   256
-  ],
-  "rock": [
-   1822,
-   1042,
-   256,
-   256
-  ],
-  "signpost": [
-   2082,
-   1042,
-   256,
-   256
-  ],
-  "slab_cream": [
    2342,
    1042,
    256,
    256
   ],
-  "slab_fixed": [
+  "mono_burrow": [
    2602,
    1042,
    256,
    256
   ],
-  "slab_moss": [
+  "mono_critter": [
+   2862,
+   1042,
+   256,
+   256
+  ],
+  "mono_flag": [
    2,
    1302,
    256,
    256
   ],
-  "slab_soft": [
+  "mono_key": [
    262,
    1302,
    256,
    256
   ],
-  "snake_ball": [
+  "mono_lock": [
    522,
    1302,
    256,
    256
   ],
-  "star": [
+  "mono_pickup_apple": [
    782,
    1302,
    256,
    256
   ],
-  "stone_burrow": [
+  "mono_pickup_bubble": [
    1042,
    1302,
    256,
    256
   ],
-  "stone_critter": [
+  "mono_pickup_hourglass": [
    1302,
    1302,
    256,
    256
   ],
-  "stone_flag": [
+  "mono_pickup_shell": [
    1562,
    1302,
    256,
    256
   ],
-  "stone_key": [
+  "mono_portal": [
    1822,
    1302,
    256,
    256
   ],
-  "stone_lock": [
+  "mono_restpad": [
    2082,
    1302,
    256,
    256
   ],
-  "stone_pickup_apple": [
+  "mono_rock": [
    2342,
    1302,
    256,
    256
   ],
-  "stone_pickup_bubble": [
+  "mono_signpost": [
    2602,
    1302,
    256,
    256
   ],
-  "stone_pickup_hourglass": [
+  "mono_slab": [
+   2862,
+   1302,
+   256,
+   256
+  ],
+  "mono_slab_fixed": [
    2,
    1562,
    256,
    256
   ],
-  "stone_pickup_shell": [
+  "mono_slab_rock": [
    262,
    1562,
    256,
    256
   ],
-  "stone_portal": [
+  "mono_snake_ball": [
    522,
    1562,
    256,
    256
   ],
-  "stone_restpad": [
+  "mono_star": [
    782,
    1562,
    256,
    256
   ],
-  "stone_rock": [
+  "mono_tube_corner": [
    1042,
    1562,
    256,
    256
   ],
-  "stone_signpost": [
+  "mono_tube_cross": [
    1302,
    1562,
    256,
    256
   ],
-  "stone_snake_ball": [
+  "mono_tube_exitstub": [
    1562,
    1562,
    256,
    256
   ],
-  "stone_star": [
+  "mono_tube_straight": [
    1822,
    1562,
    256,
    256
   ],
-  "track_corner_lit": [
+  "mono_tube_stub": [
    2082,
    1562,
    256,
    256
   ],
-  "track_corner_off": [
+  "mono_tube_tee": [
    2342,
    1562,
    256,
    256
   ],
-  "track_cross_lit": [
+  "night_burrow": [
    2602,
    1562,
    256,
    256
   ],
-  "track_cross_off": [
+  "night_critter": [
+   2862,
+   1562,
+   256,
+   256
+  ],
+  "night_flag": [
    2,
    1822,
    256,
    256
   ],
-  "track_exitstub_lit": [
+  "night_key": [
    262,
    1822,
    256,
    256
   ],
-  "track_exitstub_off": [
+  "night_lock": [
    522,
    1822,
    256,
    256
   ],
-  "track_straight_lit": [
+  "night_pickup_apple": [
    782,
    1822,
    256,
    256
   ],
-  "track_straight_off": [
+  "night_pickup_bubble": [
    1042,
    1822,
    256,
    256
   ],
-  "track_stub_lit": [
+  "night_pickup_hourglass": [
    1302,
    1822,
    256,
    256
   ],
-  "track_stub_off": [
+  "night_pickup_shell": [
    1562,
    1822,
    256,
    256
   ],
-  "track_tee_lit": [
+  "night_portal": [
    1822,
    1822,
    256,
    256
   ],
-  "track_tee_off": [
+  "night_restpad": [
    2082,
    1822,
+   256,
+   256
+  ],
+  "night_rock": [
+   2342,
+   1822,
+   256,
+   256
+  ],
+  "night_signpost": [
+   2602,
+   1822,
+   256,
+   256
+  ],
+  "night_slab": [
+   2862,
+   1822,
+   256,
+   256
+  ],
+  "night_slab_fixed": [
+   2,
+   2082,
+   256,
+   256
+  ],
+  "night_slab_rock": [
+   262,
+   2082,
+   256,
+   256
+  ],
+  "night_snake_ball": [
+   522,
+   2082,
+   256,
+   256
+  ],
+  "night_star": [
+   782,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_corner": [
+   1042,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_cross": [
+   1302,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_exitstub": [
+   1562,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_straight": [
+   1822,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_stub": [
+   2082,
+   2082,
+   256,
+   256
+  ],
+  "night_tube_tee": [
+   2342,
+   2082,
+   256,
+   256
+  ],
+  "rain_burrow": [
+   2602,
+   2082,
+   256,
+   256
+  ],
+  "rain_critter": [
+   2862,
+   2082,
+   256,
+   256
+  ],
+  "rain_flag": [
+   2,
+   2342,
+   256,
+   256
+  ],
+  "rain_key": [
+   262,
+   2342,
+   256,
+   256
+  ],
+  "rain_lock": [
+   522,
+   2342,
+   256,
+   256
+  ],
+  "rain_pickup_apple": [
+   782,
+   2342,
+   256,
+   256
+  ],
+  "rain_pickup_bubble": [
+   1042,
+   2342,
+   256,
+   256
+  ],
+  "rain_pickup_hourglass": [
+   1302,
+   2342,
+   256,
+   256
+  ],
+  "rain_pickup_shell": [
+   1562,
+   2342,
+   256,
+   256
+  ],
+  "rain_portal": [
+   1822,
+   2342,
+   256,
+   256
+  ],
+  "rain_restpad": [
+   2082,
+   2342,
+   256,
+   256
+  ],
+  "rain_rock": [
+   2342,
+   2342,
+   256,
+   256
+  ],
+  "rain_signpost": [
+   2602,
+   2342,
+   256,
+   256
+  ],
+  "rain_slab": [
+   2862,
+   2342,
+   256,
+   256
+  ],
+  "rain_slab_fixed": [
+   2,
+   2602,
+   256,
+   256
+  ],
+  "rain_slab_rock": [
+   262,
+   2602,
+   256,
+   256
+  ],
+  "rain_snake_ball": [
+   522,
+   2602,
+   256,
+   256
+  ],
+  "rain_star": [
+   782,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_corner": [
+   1042,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_cross": [
+   1302,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_exitstub": [
+   1562,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_straight": [
+   1822,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_stub": [
+   2082,
+   2602,
+   256,
+   256
+  ],
+  "rain_tube_tee": [
+   2342,
+   2602,
    256,
    256
   ],
   "trophy": [
-   2342,
-   1822,
-   256,
-   256
-  ],
-  "tube_corner_gloss": [
    2602,
-   1822,
-   256,
-   256
-  ],
-  "tube_corner_matte": [
-   2,
-   2082,
-   256,
-   256
-  ],
-  "tube_corner_stone": [
-   262,
-   2082,
-   256,
-   256
-  ],
-  "tube_cross_gloss": [
-   522,
-   2082,
-   256,
-   256
-  ],
-  "tube_cross_matte": [
-   782,
-   2082,
-   256,
-   256
-  ],
-  "tube_cross_stone": [
-   1042,
-   2082,
-   256,
-   256
-  ],
-  "tube_exitstub_gloss": [
-   1302,
-   2082,
-   256,
-   256
-  ],
-  "tube_exitstub_matte": [
-   1562,
-   2082,
-   256,
-   256
-  ],
-  "tube_exitstub_stone": [
-   1822,
-   2082,
-   256,
-   256
-  ],
-  "tube_straight_gloss": [
-   2082,
-   2082,
-   256,
-   256
-  ],
-  "tube_straight_matte": [
-   2342,
-   2082,
-   256,
-   256
-  ],
-  "tube_straight_stone": [
    2602,
-   2082,
-   256,
-   256
-  ],
-  "tube_stub_gloss": [
-   2,
-   2342,
-   256,
-   256
-  ],
-  "tube_stub_matte": [
-   262,
-   2342,
-   256,
-   256
-  ],
-  "tube_stub_stone": [
-   522,
-   2342,
-   256,
-   256
-  ],
-  "tube_tee_gloss": [
-   782,
-   2342,
-   256,
-   256
-  ],
-  "tube_tee_matte": [
-   1042,
-   2342,
-   256,
-   256
-  ],
-  "tube_tee_stone": [
-   1302,
-   2342,
    256,
    256
   ]
