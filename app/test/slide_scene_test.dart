@@ -102,7 +102,7 @@ void main() {
     expect(game.scene, isA<SlideMapScene>());
   });
 
-  testWithGame<WiggleGame>('Q-1f/R-1: on a tall phone the header rises and the dock settles; the Lab key sits in the dock', WiggleGame.new, (game) async {
+  testWithGame<WiggleGame>('Q-1f/T-1: on a tall phone the header rises and the dock settles; the Lab key sits beside Settings', WiggleGame.new, (game) async {
     await game.ready();
     labsOverride = true;
     game.onGameResize(Vector2(1080, 1920));
@@ -112,15 +112,15 @@ void main() {
     var home = game.scene as HomeScene;
     Rect key(String id) => home.buttonsForTest.firstWhere((b) => b.id == id).rect;
     expect(key('play'), kPlayRect, reason: '16:9: the dock stays where it was');
-    expect(key('settings').top, 96);
-    // R-1: four dock keys in a row, none overlapping, all inside the dock
-    final row = ['gallery', 'zen', 'labs', 'skins'].map(key).toList();
-    for (var i = 0; i < 3; i++) {
+    // T-1: three dock keys again; the Lab key sits top right beside Settings in one pod
+    final row = ['gallery', 'zen', 'skins'].map(key).toList();
+    for (var i = 0; i < 2; i++) {
       expect(row[i].right + 10, lessThan(row[i + 1].left));
     }
-    expect(row.first.left, greaterThan(24 + 20));
-    expect(row.last.right, lessThan(1056 - 20));
-    expect(key('labs').center.dy, key('gallery').center.dy);
+    expect(key('labs'), kLabKey);
+    expect(key('settings'), kTwinSettings);
+    expect(key('labs').right + 40, lessThan(key('settings').left), reason: 'room for the weave between them');
+    expect(kTwinPod.contains(key('labs').center) && kTwinPod.contains(key('settings').center), isTrue);
     await shot(game, 'home169');
     // a tall phone (1080×2400)
     game.onGameResize(Vector2(1080, 2400));

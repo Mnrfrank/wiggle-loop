@@ -29,6 +29,7 @@ import 'daily_panel.dart';
 import 'event_panel.dart';
 import 'mode_panel.dart';
 import 'whats_new.dart';
+import '../ui/tapestry.dart';
 
 const double _step = 165; // content distance between nodes
 const double _section = 380; // extra space for each chapter header (E-13: level 1's stars clear the card)
@@ -39,9 +40,12 @@ const double _section = 380; // extra space for each chapter header (E-13: level
 const double kDockTop = 1520;
 const Rect kPlayRect = Rect.fromLTWH(300, 1556, 480, 140);
 const double kNavY = 1802; // nav keys 240 × 112, centred at x 180 / 540 / 900
-// R-1 (beta): four nav keys — Gallery · Zen · Lab · Skins
-const List<double> kNavX4 = [168, 412, 668, 912];
-const double kNavW4 = 228;
+// ===== T-1: THE TWIN POD (beta) =====
+// The Lab key left the dock (R-1) for the top right, beside Settings: one
+// frosted capsule holds both, a woven tapestry between them.
+const Rect kTwinPod = Rect.fromLTWH(712, 92, 352, 124);
+const Rect kLabKey = Rect.fromLTWH(726, 100, 116, 108);
+const Rect kTwinSettings = Rect.fromLTWH(934, 100, 116, 108);
 
 /// R-1: the "NEW UPDATE · Slide Lab" banner under the header (beta).
 const Rect kLabBanner = Rect.fromLTWH(48, 236, 984, 132);
@@ -156,24 +160,20 @@ class HomeScene extends Screen {
           label: 'PLAY  ${next + 1}',
           fontSize: 74,
           onTap: () => _start(next)),
-      // ===== R-1: the Slide Lab key sits in the dock with the others (beta builds only) =====
-      if (labsOn) ...[
-        _nav('gallery', kNavX4[0], 'Gallery', Icons2.gallery, game.showGallery, four: true),
-        _nav('zen', kNavX4[1], 'Zen', Icons2.zen, game.showZen, four: true),
-        _nav('labs', kNavX4[2], 'Lab', Icons2.lab, game.showSlideMap, four: true),
-        _nav('skins', kNavX4[3], 'Skins', Icons2.skins, game.showSkins, four: true),
-      ] else ...[
-        _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
-        _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
-        _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
-      ],
+      _nav('gallery', 180, 'Gallery', Icons2.gallery, game.showGallery),
+      _nav('zen', 540, 'Zen', Icons2.zen, game.showZen),
+      _nav('skins', 900, 'Skins', Icons2.skins, game.showSkins),
+      // T-1 (beta): Lab + Settings side by side in one glass pod, top right
+      if (labsOn)
+        CandyButton(id: 'labs', rect: kLabKey, label: '', icon: Icons2.lab, look: ButtonLook.soloKey, onTap: game.showSlideMap),
       CandyButton(
           id: 'settings',
-          rect: const Rect.fromLTWH(918, 96, 120, 116),
+          rect: labsOn ? kTwinSettings : const Rect.fromLTWH(918, 96, 120, 116),
           label: '',
           icon: Icons2.gear,
           look: ButtonLook.soloKey,
-          onTap: game.showSettings),
+          // T-1: Settings blooms out of its key in the beta
+          onTap: () => labsOn ? game.showSettings(bloomFrom: _buttons.firstWhere((b) => b.id == 'settings').rect.center) : game.showSettings()),
     ];
     daily = DailyPanel(game);
     if (openDaily) daily.show();
@@ -187,14 +187,13 @@ class HomeScene extends Screen {
     addAll([CalmSky(journey: () => _journey, scroll: () => _scroll.offset), PaintLayer(_paint)]);
   }
 
-  CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go,
-          {bool four = false}) =>
+  CandyButton _nav(String id, double cx, String label, void Function(Canvas, double, Color) icon, void Function() go) =>
       CandyButton(
           id: id,
-          rect: Rect.fromCenter(center: Offset(cx, kNavY), width: four ? kNavW4 : 240, height: 112),
+          rect: Rect.fromCenter(center: Offset(cx, kNavY), width: 240, height: 112),
           label: label,
           icon: icon,
-          fontSize: four ? 37 : 42,
+          fontSize: 42,
           look: ButtonLook.key,
           onTap: go);
 
@@ -657,19 +656,24 @@ class HomeScene extends Screen {
     final st = cachedText('${game.progress.totalStars}', Fonts.display(50, color: Glass.text));
     st.paint(canvas, Offset(142, 154 - st.height / 2));
     final night = nightAt(skyHour(_journey));
-    // R-1: the Lab key moved into the dock, so the title has the whole room again
+    // T-1: in the beta the twin pod takes the right: the title sits between it and the star chip
     final logo = cachedText('Wiggle Loop', Fonts.display(74, color: night > 0.5 ? Palette.white : harmony.ink));
-    const lx = 604.0, room = 600.0;
+    final lx = labsOn ? 496.0 : 604.0, room = labsOn ? 350.0 : 600.0;
     final ls = math.min(1.0, room / logo.width);
     canvas.save();
     canvas.translate(lx, 152);
     canvas.scale(ls); // never wider than the room between the star chip and the keys
     logo.paint(canvas, Offset(-logo.width / 2, -logo.height / 2));
     canvas.restore();
+    if (labsOn) {
+      twinPod(canvas, kTwinPod, kLabKey.center, kTwinSettings.center, _t,
+          own: harmony.play, calm: game.lowFx);
+    }
     canvas.restore();
     for (final b in _buttons) {
-      if (b.id == 'settings') b.render(canvas);
+      if (_inHeader(b)) b.render(canvas);
     }
+    if (labIsNew) _newTag(canvas, _buttons.firstWhere((b) => b.id == 'labs').rect);
     if (labBannerOn) _labBanner(canvas);
   }
 
@@ -708,18 +712,20 @@ class HomeScene extends Screen {
     final dock = Rect.fromLTRB(v.left + 24, kDockTop + _down, v.right - 24, math.min(v.bottom - 16, 1904 + _down));
     glassRect(canvas, dock, radius: 64, lift: 10);
     for (final b in _buttons) {
-      if (b.id != 'settings') b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
+      if (!_inHeader(b)) b.render(canvas, pulse: b.id == 'play' ? math.sin(_t * 2.2) * 0.018 : 0);
     }
-    // R-1: a NEW tag on the Lab key until Slide Lab has been opened
-    if (labIsNew) {
-      final lab = _buttons.firstWhere((b) => b.id == 'labs').rect;
-      final tag = cachedText('NEW', Fonts.body(26, color: Palette.white, weight: 900));
-      final bob = math.sin(_t * 3) * 3;
-      final tr = Rect.fromCenter(center: Offset(lab.right - 30, lab.top - 6 + bob), width: tag.width + 26, height: 40);
-      canvas.drawRRect(RRect.fromRectAndRadius(tr.shift(const Offset(0, 3)), const Radius.circular(20)), Paint()..color = const Color(0xFFA92A5C));
-      canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = const Color(0xFFE0457B));
-      tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
-    }
+  }
+
+  bool _inHeader(CandyButton b) => b.id == 'settings' || b.id == 'labs';
+
+  /// R-1: a NEW tag on the Lab key until Slide Lab has been opened (T-1: under it, in the header).
+  void _newTag(Canvas canvas, Rect lab) {
+    final tag = cachedText('NEW', Fonts.body(26, color: Palette.white, weight: 900));
+    final bob = math.sin(_t * 3) * 3;
+    final tr = Rect.fromCenter(center: Offset(lab.center.dx, lab.bottom - 4 + bob), width: tag.width + 26, height: 40);
+    canvas.drawRRect(RRect.fromRectAndRadius(tr.shift(const Offset(0, 3)), const Radius.circular(20)), Paint()..color = const Color(0xFFA92A5C));
+    canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = kLabPink);
+    tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
   }
 
   @override

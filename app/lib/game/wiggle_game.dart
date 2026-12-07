@@ -49,6 +49,7 @@ import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
 import '../ui/kit.dart';
 import '../ui/sprites.dart';
+import '../ui/tapestry.dart' show GlassBloom;
 import '../ui/theme.dart';
 import 'fixed_clock.dart';
 
@@ -210,7 +211,14 @@ class WiggleGame extends FlameGame {
     // audio loads in the background: preparing ~40 sound players takes seconds
     // on a slow phone and must never hold back the first screen
     audio.init().then((_) => audio.applyMusic());
-    ads.init(adsRemoved: progress.adsRemoved); // async: consent, then ads preload in the background
+    // T-1: a play-test launch (the driver's `wiggle_log` extra, never in the
+    // store build) skips the ad SDK: Google's EU consent form covered the game
+    // on the Oracle play-test phone and swallowed every tap
+    if (gameLogLoud) {
+      gameLog('ads off for the play-test');
+    } else {
+      ads.init(adsRemoved: progress.adsRemoved); // async: consent, then ads preload in the background
+    }
     iap.init(_grantSku, granted: progress.grantedPurchases); // N-1: granted ids live in the save
     applySettings();
     snakeArt?.objectSet = sprites?.objectSet; // E-8: the snake wears the board's material
@@ -639,7 +647,17 @@ class WiggleGame extends FlameGame {
   void showGallery() => _show(GalleryScene());
   void showZen() => _show(ZenScene());
   void showSkins() => _show(SkinsScene());
-  void showSettings() => _show(SettingsScene());
+  /// T-1 (beta): [bloomFrom] = the key that opened Settings: the page blooms
+  /// out of it through a glass lens, with a sparkle and a light tap.
+  void showSettings({Offset? bloomFrom}) {
+    final s = SettingsScene();
+    if (bloomFrom != null) {
+      s.bloom = GlassBloom(bloomFrom, own: harmony.play, calm: lowFx);
+      if (!lowFx) audio.play('sfx_sparkle2');
+      buzz(Buzz.light);
+    }
+    _show(s);
+  }
   void showBoardStyle() => _show(BoardStyleScene());
 
   // ===== Q-1: SLIDE LAB (beta only, behind kLabs) =====
