@@ -53,7 +53,7 @@ void main() {
       ..modeChosen = true;
     p.purchased.add(premium.id);
     p.grantedPurchases.add('GPA.1');
-    p.board.pick('real');
+    p.board.pick('night');
     for (var i = 0; i < 30; i++) {
       p.complete(i, 3);
     }
@@ -69,7 +69,7 @@ void main() {
     expect(p.hints, 14);
     expect(p.grantedPurchases, contains('GPA.1'));
     expect(p.musicLevel, 2);
-    expect(p.board.base, 'real');
+    expect(p.board.base, 'night');
     expect(p.modeChosen, isTrue);
     // and it survives a save + load
     expect(Progress.fromJson(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>).grantedPurchases, contains('GPA.1'));

@@ -13,6 +13,9 @@ import 'package:wiggle_loop/scenes/board_style.dart';
 import 'package:wiggle_loop/scenes/home_scene.dart';
 import 'package:wiggle_loop/ui/calm_sky.dart' show skyHour, skyWorld;
 import 'package:wiggle_loop/ui/sprites.dart';
+import 'package:flame/components.dart' show Vector2;
+
+import 'tall_shots_test.dart' show loadFonts, shot;
 
 /// Every piece a world's board can ask the sheet for.
 const kWorldPieces = [
@@ -192,5 +195,30 @@ void main() {
     await game.ready();
     home = game.scene as HomeScene;
     expect(home.newWorld, isNull, reason: 'announced once');
+  });
+
+  // screenshots with WIGGLE_SHOT=1 (tools/out/tall_world_<id>.png): a level mid-run in every world
+  testWithGame<WiggleGame>('every world draws a real level mid-run on a tall phone', WiggleGame.new, (game) async {
+    await loadFonts();
+    await game.ready();
+    game.onGameResize(Vector2(1080, 2400));
+    game.progress.modeChosen = true;
+    game.progress.seen.add('welcome.0');
+    for (final t in kBoardThemes) {
+      game.progress.board.pick(t.id);
+      game.boardStyleChanged(save: false);
+      for (var i = 0; i < 300 && !(game.sprites?.covers(SpriteLook(t.objectSet)) ?? true); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10)); // the world's sheet loads in the background
+      }
+      game.startGame(4);
+      await game.ready();
+      final s = game.gameScene!;
+      s.board.applySolution();
+      for (var i = 0; i < 60 * 6; i++) {
+        game.update(1 / 60);
+      }
+      await shot(game, 'world_${t.id}');
+      expect(s.run.phase.name, isNot('failed'), reason: t.id);
+    }
   });
 }

@@ -122,7 +122,7 @@ def look_material(look, part):
     if look in ('day', 'desert'):
         m = candy_skin(f'{part}_{look}')
     elif look == 'rain':
-        m = B.mat(f'{part}_rain', '#f6f6f6', rough=0.08, coat=1.0)  # wet and glossy
+        m = B.mat(f'{part}_rain', '#e4e4e4', rough=0.16, coat=0.8)  # wet and glossy (never clipped: skins must tint it)
     elif look == 'night':
         m = B.mat(f'{part}_night', '#ffffff', rough=0.16, coat=1.0)
         pr = m.node_tree.nodes['Principled BSDF']
