@@ -11,6 +11,7 @@ import 'package:flutter/painting.dart' show TextPainter;
 import '../ui/calm_sky.dart';
 import '../ui/candy.dart';
 import '../ui/kit.dart';
+import '../ui/tapestry.dart';
 import '../ui/theme.dart';
 
 abstract class MenuScreen extends Screen {
@@ -44,6 +45,9 @@ abstract class MenuScreen extends Screen {
   /// white under the night sky of the last chapters.
   Color get onSkyInk => _night ? Palette.white : ink;
   double t = 0;
+
+  /// T-1 (beta): the page blooms out of the key that opened it (Settings).
+  GlassBloom? bloom;
   double _up = 0; // Q-2: how far the header rose (tall phones)
 
   double get contentHeight;
@@ -87,6 +91,10 @@ abstract class MenuScreen extends Screen {
   @override
   void update(double dt) {
     t += dt;
+    if (bloom != null) {
+      bloom!.update(dt.clamp(0.0, 1 / 30)); // a slow first frame never skips the bloom
+      if (bloom!.done) bloom = null;
+    }
     final up = tallUp;
     if (up != _up) {
       _up = up;
@@ -167,6 +175,19 @@ abstract class MenuScreen extends Screen {
 
   void _paint(Canvas canvas) {
     final v = game.visibleDesign;
+    final b = bloom;
+    if (b != null) {
+      canvas.save();
+      b.clip(canvas, v);
+    }
+    _paintPage(canvas, v);
+    if (b != null) {
+      canvas.restore();
+      b.paint(canvas, v);
+    }
+  }
+
+  void _paintPage(Canvas canvas, Rect v) {
     canvas.save();
     canvas.clipRect(Rect.fromLTRB(v.left, top - 30, v.right, v.bottom));
     canvas.translate(0, top - scroll.offset);

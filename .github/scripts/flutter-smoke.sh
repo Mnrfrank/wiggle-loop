@@ -27,6 +27,8 @@ echo "load average before launch: $LOAD"
 sleep 15
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 adb install -r dist/wiggle-loop-flutter.apk || exit 1
+# T-1: Android's one-time "Viewing full screen" notice covers the top of the game
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 # the driven session: home -> PLAY -> level 1 by real taps -> escape (3 stars)
 # -> NEXT -> background/resume -> cold restart keeps the save
 session() {

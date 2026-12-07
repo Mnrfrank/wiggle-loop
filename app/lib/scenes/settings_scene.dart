@@ -312,8 +312,19 @@ class SettingsScene extends MenuScreen {
   // ---- drawing -------------------------------------------------------------------
   @override
   void paintContent(Canvas canvas) {
+    var ci = -1;
     for (final (r, s) in _cards) {
+      ci++;
       if (!onScreen(r.top - 60, r.bottom)) continue;
+      // T-1: while the page blooms open, each card rises into place after the one above
+      final b = bloom;
+      if (b != null) {
+        final (rise, scale) = b.card(ci);
+        canvas.save();
+        canvas.translate(r.center.dx, r.center.dy + rise);
+        canvas.scale(scale);
+        canvas.translate(-r.center.dx, -r.center.dy);
+      }
       final label = cachedText(_sections[s].$1.toUpperCase(), Fonts.body(30, color: _labelInk, weight: 900));
       label.paint(canvas, Offset(r.left + 28, r.top - 48));
       frostCard(canvas, r, radius: 46, alpha: 0.78);
@@ -344,6 +355,7 @@ class SettingsScene extends MenuScreen {
             _paintNote(canvas, row);
         }
       }
+      if (b != null) canvas.restore();
     }
     // E-13: the app's real name and its version (it said "Wiggle Loop 2", no version)
     final foot = cachedText(_footNote ?? '$kAppName · $appVersionLabel · made to be calm', Fonts.body(28, color: _labelInk.withValues(alpha: 0.7)));
