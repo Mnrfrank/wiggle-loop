@@ -287,6 +287,8 @@ class WiggleGame extends FlameGame {
         'paused': g.paused,
         'phase': g.run.phase.name,
         'stars': g.run.starsCollected,
+        'cleared': g.run.cleared.length, // V-1: the trailer lays a trail note per tile
+        'route': g.board.connected.length, // V-1: … and a chime as the route grows
         'dist': g.run.dist,
         'bumped': g.run.bumped,
         'solved': g.board.solved,
