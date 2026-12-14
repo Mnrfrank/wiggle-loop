@@ -36,6 +36,9 @@ class _Voice {
   }
 }
 
+/// V-1: the worlds that have their own sounds (GameWorld names).
+const List<String> kWorldSounds = ['day', 'night', 'mono', 'desert', 'rain'];
+
 class GameAudio {
   static const tracks = ['music_meadow.m4a', 'music_breeze.m4a', 'music_night.m4a', 'music_still.m4a'];
   static const trackNames = ['Meadow', 'Breeze', 'Night', 'Still'];
@@ -52,6 +55,9 @@ class GameAudio {
     for (var i = 2; i <= 8; i++) 'sfx_combo$i': (0.62, 1),
     'sfx_wave': (0.5, 1),
     for (final s in Feel.sounds) s: (_mix(s), s.startsWith('sfx_rot_') || s.startsWith('sfx_key') || s == 'sfx_link' ? 2 : 1),
+    // V-1: each world's own sounds (ZzFX, tools/audio/world_sounds.py): the
+    // board's hop knock and two ambient accents, all quiet under the trail notes
+    for (final w in kWorldSounds) ...{'sfx_${w}_hop': (0.5, 2), 'sfx_${w}_amb0': (0.42, 1), 'sfx_${w}_amb1': (0.42, 1)},
   };
 
   /// G-5: the planned mix (loudness measured from the WAVs, as heard):

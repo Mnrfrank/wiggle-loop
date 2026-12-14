@@ -189,13 +189,17 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         party.onTile(t, n, seg, nowMs, T, [for (final s in r?.segs ?? const <Seg>[]) s.t]);
         // U-2: its neighbours ripple up in turn (never a tile the snake is on or has crossed)
         if (feelK > 0) {
+          var hopped = false;
           for (var d = 0; d < 4; d++) {
             final nx = t.x + Dir.dx[d], ny = t.y + Dir.dy[d];
             if (nx < 0 || ny < 0 || nx >= board.grid || ny >= board.grid) continue;
             final nb = board.at(nx, ny);
             if (!liftable(nb) || board.occupied.contains(nb) || (r?.cleared.contains(nb) ?? false)) continue;
             hop(nb, nowMs + BoardFeel.rippleDelay(d), 0.75);
+            hopped = true;
           }
+          // V-1: the hop has its world's own knock (only the game's board: never a preview)
+          if (hopped && haptics) game.audio.play('sfx_${theme.id}_hop');
         }
       case StarPicked(:final t, :final slot):
         flyers.add(StarFlyer(Offset((t.x + 0.5) * T, (t.y + 0.5) * T), slot, nowMs));

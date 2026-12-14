@@ -43,6 +43,7 @@ import '../scenes/board_style.dart';
 import '../meta/pace.dart' show Pace;
 import '../meta/sky_mode.dart';
 import '../meta/texture_tier.dart';
+import '../ui/candy.dart' show CandyButton;
 import '../ui/calm_sky.dart' show skyMode, skyBoardNight, skyWorld;
 import '../scenes/menu_screen.dart' show MenuScreen;
 import '../ui/harmony.dart';
@@ -363,6 +364,8 @@ class WiggleGame extends FlameGame {
         if (g != null) applyRoute(g.board, {for (var k = 0; k < g.level.meta!.detours.length; k++) k});
       case 'zenplay':
         startGame(int.parse(parts[1]), zen: true);
+      case 'play': // V-1: opens campaign level N (0-based) straight away (the trailer recorder)
+        startGame(int.parse(parts[1]));
       case 'daily': // F-10: today's daily puzzle
         startDaily();
       case 'event': // F-14: event level N (1-based) of the running event
@@ -976,6 +979,7 @@ class WiggleGame extends FlameGame {
 
   void applySettings() {
     lowFx = progress.reduceFx || autoLowFx;
+    CandyButton.quietImpacts = lowFx; // V-1: keys keep their spring, drop the burst
     _applyRefresh();
     // R-1: a struggling phone (or reduce effects) on Auto steps down from Ultra
     if (lowFx && sprites?.tier == SpriteTier.ultra && TextureChoice.parse(progress.textures) == TextureChoice.auto) {
