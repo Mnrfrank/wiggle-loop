@@ -96,7 +96,9 @@ def main(raw, out):
                f"shadowcolor=black@0.45:shadowx=0:shadowy=8,"
                f"drawtext=fontfile={FONT}:text='{sub}':fontsize=54:fontcolor=white@0.92:x=(w-text_w)/2:y=h*0.40+190")
         ff('-ss', f'{still_t:.2f}', '-i', webm, '-frames:v', '1', os.path.join(raw, f'{name}.png'))
-        ff('-loop', '1', '-t', f'{dur}', '-i', os.path.join(raw, f'{name}.png'),
+        # ONE input frame: zoompan expands it to the card's frames (a looped
+        # input would be expanded frame by frame — a 400 s card)
+        ff('-i', os.path.join(raw, f'{name}.png'), '-frames:v', str(int(dur * 30)),
            '-vf', (f"scale=1080:1920:flags=lanczos,boxblur=24:2,eq=brightness=-0.12:saturation=1.15,"
                    f"zoompan=z='1+0.04*on/({dur}*30)':d={int(dur * 30)}:s=1080x1920:fps=30,{txt},"
                    f"fade=t=in:st=0:d=0.6,fade=t=out:st={dur - 0.6}:d=0.6"),
@@ -216,13 +218,17 @@ def main(raw, out):
         ff('-i', raw_wav, '-af', ('highpass=f=90,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2,'
                                   'equalizer=f=3000:t=q:w=1:g=2.5,aecho=0.85:0.35:38:0.10'), '-ar', str(SR), '-ac', '1', wav)
         x = read_wav(wav)
+        # every line at the same clear level (Piper + the chain come out quiet, ~-29 dB rms)
+        x *= 0.16 / max(1e-6, np.sqrt(np.mean(x ** 2)))
+        x = np.clip(x, -0.95, 0.95)
         at = vo_at[k]
         put(vo, x, at, 1.0)
         i0, i1 = int((at - 0.25) * SR), min(n, int((at + len(x) / SR + 0.35) * SR))
-        duck[max(0, i0):i1] = 0.45  # the music steps back under the voice
+        duck[max(0, i0):i1] = 0.32  # the music steps back under the voice
     k = int(0.25 * SR)
     duck = np.convolve(duck, np.ones(k) / k, mode='same')  # smooth ducking, no pumping
-    mix = music * duck + sfx * 0.9 + vo * 1.15
+    sfx_duck = 0.55 + 0.45 * (duck - 0.32) / 0.68  # the game's sounds step back a little too
+    mix = music * duck + sfx * 0.9 * sfx_duck + vo * 1.15
     fade = int(1.5 * SR)
     mix[int(total * SR) - fade:int(total * SR)] *= np.linspace(1, 0, fade)
     mix = np.tanh(mix * 0.9) / np.tanh(0.9)  # a soft limiter before loudness normalising
