@@ -1,8 +1,10 @@
 // ===== V-1: STORE TRAILER (Playwright, the owner's tool list) =====
 // Records a vertical gameplay trailer from the web build: the map, the Worlds
 // page, then a real level built by REAL taps and escaped in each world
-// (Day, Night, Black & White, Desert, Rainy). Playwright records the page;
-// ffmpeg turns it into an H.264 MP4 (1080x1920, 30 fps) for the store page.
+// (Day, Night, Black & White, Desert, Rainy). Playwright records the page and
+// this logs what happened when; tools/playtest/trailer_make.py cuts it, adds
+// title cards, the game's own sounds and music, each world's ambience and a
+// narrator (Piper TTS), and writes an H.264 + AAC MP4 (1080x1920, 30 fps).
 // Usage: serve app/build/web on PLAYTEST_PORT, then
 //   node tools/playtest/trailer.mjs [out.mp4]
 import { createRequire } from 'module';
@@ -31,24 +33,47 @@ async function tapTile(grid, x, y, hold) { const T = 960 / grid; await tap(60 + 
 // escape 3x, the menus a little faster (a ~75 s store trailer)
 const T0 = Date.now(), now = () => (Date.now() - T0) / 1000, cuts = [];
 const keep = (a, speed) => cuts.push([a, now(), speed]);
+// V-1: what happened when (raw seconds), so tools/playtest/trailer_audio.py can
+// lay the game's own sounds on the picture: taps, chimes, trail notes, stars, escapes
+const events = [], ev = (kind, extra = {}) => events.push({ t: now(), kind, ...extra });
+let last = { cleared: 0, stars: 0, route: 0, solved: false, phase: '' };
+async function watch() {
+  const s = await st();
+  if ((s.route ?? 0) > last.route && last.route > 0) ev('chime', { n: s.route });
+  if (s.solved && !last.solved) ev('sealed');
+  if ((s.cleared ?? 0) > last.cleared) for (let n = last.cleared; n < s.cleared; n++) ev('tile', { n });
+  if ((s.stars ?? 0) > last.stars) ev('star');
+  if (s.phase !== last.phase && s.phase === 'escaped') ev('escape');
+  last = { cleared: s.cleared ?? 0, stars: s.stars ?? 0, route: s.route ?? 0, solved: !!s.solved, phase: s.phase };
+  return s;
+}
 await p.goto(`http://127.0.0.1:${PORT}/`); await wait(7000);
 let a = now();
+const marks = {}; // section starts (raw s) for the voice-over and the music
 await cmd('complete:150'); await cmd('home'); await wait(3500); // a player 150 stars in: Desert is open
-await cmd('boardstyle'); await wait(4500);
+marks.map = now() - 3.5;
+await cmd('boardstyle'); marks.worlds = now(); await wait(4500);
 keep(a + 1, 1.6);
 // a level in every world, built by real taps, the snake running home
 const shots = [['day', 31], ['night', 57], ['mono', 83], ['desert', 108], ['rain', 134]];
 for (const [world, level] of shots) {
   await cmd(`theme:${world}`); await wait(2500);
+  marks[world] = now();
   await cmd(`play:${level}`); await until(s => s.scene === 'game', 20000); await wait(1200);
   if ((await st()).welcome) { await wait(2500); await tap(540, 1000); await until(s => !s.welcome, 4000); }
   const grid = (await st()).grid;
   await cmd('plan:3'); const plan = (await st()).plan || [];
   a = now();
-  for (const s of plan) { if (s.hold) await tapTile(grid, s.x, s.y, true); else for (let k = 0; k < s.taps; k++) await tapTile(grid, s.x, s.y); }
+  last = { cleared: 0, stars: 0, route: (await st()).route ?? 0, solved: false, phase: '' };
+  marks[world + 'Build'] = a;
+  for (const s of plan) {
+    if (s.hold) { ev('tap', { ccw: true }); await tapTile(grid, s.x, s.y, true); }
+    else for (let k = 0; k < s.taps; k++) { ev('tap'); await tapTile(grid, s.x, s.y); }
+    await watch();
+  }
   keep(a, 5); // the taps, 5x
   a = now();
-  await until(s => s.phase === 'escaped' || s.phase === 'failed', 90000);
+  for (let t0 = Date.now(); Date.now() - t0 < 90000;) { const s = await watch(); if (s.phase === 'escaped' || s.phase === 'failed') break; await wait(60); }
   await wait(2200);
   keep(a, 3); // the snake's run and the escape, 3x
 }
@@ -57,14 +82,9 @@ await cmd('theme:day'); await cmd('home'); await wait(3000);
 keep(a, 1);
 await p.close(); await ctx.close(); await b.close();
 const webm = readdirSync(RAW).find(f => f.endsWith('.webm'));
-// Playwright's clock starts with the page: the video and our marks share a start.
-// Each cut is encoded on its own, then joined (one filter over every cut needs
-// far more memory than a phone-sized cloud box has).
-const seg = (i) => `${RAW}/seg${i}.mp4`;
-cuts.forEach(([s0, s1, sp], i) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', s0.toFixed(2), '-to', s1.toFixed(2), '-i', `${RAW}/${webm}`,
-  '-vf', `setpts=PTS/${sp},fps=30,scale=1080:1920:flags=lanczos`, '-an', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', seg(i)]));
-writeFileSync(`${RAW}/list.txt`, cuts.map((_, i) => `file 'seg${i}.mp4'`).join('\n'));
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${RAW}/list.txt`, '-c', 'copy', '-movflags', '+faststart', OUT]);
 writeFileSync(`${RAW}/cuts.json`, JSON.stringify(cuts));
+writeFileSync(`${RAW}/events.json`, JSON.stringify({ webm, events, marks, worlds: shots.map(([w]) => w) }));
+// the edit, the game's own sounds, music, ambience and the narrator: trailer_make.py
+execFileSync('python3', [new URL('./trailer_make.py', import.meta.url).pathname, RAW, OUT], { stdio: 'inherit' });
 console.log(`trailer: ${OUT}`, errs.length ? `(${errs.length} page errors)` : '(no page errors)');
 process.exit(errs.length ? 1 : 0);
