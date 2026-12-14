@@ -62,6 +62,9 @@ Two versions of the app always exist, so a bad update can never leave us without
 - Ads/IAP: flag-gated stub objects (`Ads`, `IAP`) that console.log. No real SDKs until Module 7.
 - Must hold 60 fps on low-end Android. Rendering rules that keep it there: never use `shadowBlur` in per-frame drawing (use `glowStroke()` halos / the `glowSprite`); anything static on the board goes in the baked `boardLayer` (re-baked on `loadLevel`/resize); the adaptive governor (`governFrameRate`) may lower `renderScale` and set `lowFx` — new effects must respect `lowFx`.
 
+## Tool shelf (the owner, 2026-12-14)
+- Before reaching for a new tool, library or skill, check the owner's saved list first: "Open-source repos for games, video and agents" (https://claude.ai/artifact/Xm2e4gfxsEh8Yfi1VoYxwy; also `docs/later.md`) — game engines, 3D, audio (ZzFX, Tone.js), motion/video (Remotion, HyperFrames, Lottie), agent memory (claude-mem, EverOS) — and pick the best fit there; check its licence (some are non-commercial or AGPL) and keep packages minimal (Flutter app constraints).
+
 ## Working rules
 - ONE module per session. Never build ahead of the current module.
 - Section all code with banner comments: `// ===== MODULE 3: LIVE MODE =====`
