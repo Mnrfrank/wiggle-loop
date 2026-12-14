@@ -94,13 +94,59 @@ class CandyButton {
 
   bool hit(Offset p) => visible && rect.inflate(12).contains(p);
 
-  void update(double dt) => _press += ((down ? 1.0 : 0.0) - _press) * math.min(1, dt * 22);
+  void update(double dt) {
+    _press += ((down ? 1.0 : 0.0) - _press) * math.min(1, dt * 22);
+    // V-1: the key lets go with an impact (sakuga-vfx's idea, drawn our own way)
+    if (_wasDown && !down) _impact = 0;
+    _wasDown = down;
+    if (_impact >= 0) {
+      _impact += dt;
+      if (_impact > kImpactSec) _impact = -1;
+    }
+  }
+
+  // ===== V-1: KEY IMPACT (release spring + speed lines) =====
+  /// Reduce effects / lowFx: the spring stays, the burst goes (set by the game).
+  static bool quietImpacts = false;
+  static const double kImpactSec = 0.32;
+  bool _wasDown = false;
+  double _impact = -1;
+
+  /// The release spring: past full size, a little dip, still (1 at both ends).
+  double get _spring {
+    if (_impact < 0) return 1;
+    final x = _impact / kImpactSec;
+    return 1 + 0.07 * math.sin(2.5 * math.pi * x) * math.pow(1 - x, 1.5);
+  }
+
+  /// Short speed lines bursting out from the key's edge and a thin ring, fading in ~0.22 s.
+  void _burst(Canvas canvas, Rect key) {
+    if (_impact < 0 || quietImpacts) return;
+    final x = _impact / 0.22;
+    if (x >= 1) return;
+    final c = key.center, r0 = key.shortestSide / 2;
+    final ease = 1 - math.pow(1 - x, 3).toDouble();
+    final p = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 7 * (1 - x) + 1
+      ..color = Palette.white.withValues(alpha: 0.85 * (1 - x));
+    for (var i = 0; i < 8; i++) {
+      final a = i * math.pi / 4 + math.pi / 8;
+      final d = Offset(math.cos(a), math.sin(a));
+      final from = r0 + 10 + 26 * ease, len = 26 * (1 - x) + 6;
+      canvas.drawLine(c + d * from, c + d * (from + len), p);
+    }
+    canvas.drawCircle(c, r0 + 8 + 40 * ease, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3 * (1 - x)
+      ..color = Palette.white.withValues(alpha: 0.5 * (1 - x)));
+  }
 
   void _renderGlass(Canvas canvas) {
     // the key itself is the square/pill at the top of the rect; the caption sits under it
     final cap = caption;
     final keyRect = cap == null ? rect : Rect.fromLTWH(rect.center.dx - (rect.height - 54) / 2, rect.top, rect.height - 54, rect.height - 54);
-    final s = 1 - _press * 0.06;
+    final s = (1 - _press * 0.06) * _spring;
     final c = keyRect.center;
     canvas.save();
     canvas.translate(c.dx, c.dy);
@@ -128,6 +174,7 @@ class CandyButton {
       }
     }
     canvas.restore();
+    _burst(canvas, keyRect);
     if (cap != null) {
       final t = _cap ??= textPainter(cap, Fonts.body(35, color: Glass.text, weight: 900)); // Q-2: bolder captions
       t.paint(canvas, Offset(rect.center.dx - t.width / 2, rect.bottom - 48));
@@ -137,7 +184,7 @@ class CandyButton {
   void render(Canvas canvas, {double pulse = 0}) {
     if (!visible) return;
     if (look != ButtonLook.candy) return _renderGlass(canvas);
-    final s = 1 + pulse - _press * 0.05;
+    final s = (1 + pulse - _press * 0.05) * _spring;
     final c = rect.center;
     canvas.save();
     canvas.translate(c.dx, c.dy);
@@ -169,6 +216,7 @@ class CandyButton {
       _text.paint(canvas, Offset(-_text.width / 2, top + h / 2 - _text.height / 2));
     }
     canvas.restore();
+    _burst(canvas, rect); // V-1
   }
 }
 

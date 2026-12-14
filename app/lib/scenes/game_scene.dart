@@ -1155,6 +1155,20 @@ class GameScene extends Screen {
         before: before, after: board.connected.length, fresh: fresh, solvedBefore: solvedBefore, solvedAfter: board.solved));
   }
 
+  // ===== V-1: THE WORLD'S AMBIENCE (ZzFX accents) =====
+  /// Every 7-15 s of play a quiet sound of the world drops in — birdsong, a
+  /// firefly shimmer, a brush stroke, wind over sand, rain drips — never while
+  /// paused, during a welcome or a celebration (seeded: the same rhythm per level).
+  double _ambAt = 9;
+  late final math.Random _ambRnd = math.Random(game.currentLevel * 31 + 7);
+  void _ambience(double dt) {
+    if (paused || celebrating || welcome != null) return;
+    _ambAt -= math.min(dt, 0.1);
+    if (_ambAt > 0) return;
+    _ambAt = 7 + _ambRnd.nextDouble() * 8;
+    game.audio.play('sfx_${game.boardTheme.id}_amb${_ambRnd.nextInt(2)}');
+  }
+
   @override
   void update(double dt) {
     _fitTall();
@@ -1168,6 +1182,7 @@ class GameScene extends Screen {
       }
     }
     _steerGuide();
+    _ambience(dt);
     if (!paused && !celebrating && welcome == null) {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
