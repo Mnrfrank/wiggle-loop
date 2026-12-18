@@ -90,8 +90,24 @@ SOUNDS = {
                            tremolo=.5, repeat_time=.35, filter=-260),
 }
 
+# ===== W-1: TENSION + RELIEF + STREAK (shared by every world) =====
+SHARED = {
+    # a soft "lub-dub": two low thumps — the danger heartbeat as the snake nears a dead edge
+    'heart': lambda: mix(z(volume=1, frequency=62, attack=.004, release=.11, slide=-4, filter=-300),
+                         later(.16, z(volume=.7, frequency=55, attack=.004, release=.13, slide=-4, filter=-300))),
+    # relief: a bright rising sweep with a little sparkle on top ("phew!")
+    'relief': lambda: mix(z(volume=.7, frequency=300, attack=.02, sustain=.08, release=.25, slide=40, filter=-4000),
+                          later(.18, z(volume=.4, frequency=1760, attack=.005, release=.3, tremolo=.4, repeat_time=.04))),
+    # a streak milestone: three quick rising pings
+    'streak': lambda: mix(*[later(i * .09, z(volume=.6 - .08 * i, frequency=880 * (1.26 ** i), attack=.003, release=.18))
+                            for i in range(3)]),
+}
+
 PEAK = {'hop': .42, 'amb0': .4, 'amb1': .4}  # quiet: under the trail notes and the music
+PEAK_SHARED = {'heart': .62, 'relief': .45, 'streak': .45}
 
 if __name__ == '__main__':
     for name, make in SOUNDS.items():
         write('sfx_' + name, make(), peak=PEAK[name.split('_')[1]])
+    for name, make in SHARED.items():
+        write('sfx_' + name, make(), peak=PEAK_SHARED[name])

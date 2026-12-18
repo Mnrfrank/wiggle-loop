@@ -72,6 +72,7 @@ class Progress {
   bool adsRemoved = false; // 'Remove Ads' purchase
   int wins = 0; // campaign escapes (interstitial cadence)
   int hints = 3; // free hints to start; more from rewarded videos or the hint pack
+  int streak = 0, bestStreak = 0; // W-1: campaign escapes in a row since the last failed try
   final DailyLog daily = DailyLog(); // F-10: daily puzzle records + streak
 
   /// F-11: best escape time (ms) and best speed medal (Medal.index) per level.
@@ -148,6 +149,8 @@ class Progress {
         'adsRemoved': adsRemoved,
         'wins': wins,
         'hints': hints,
+        'streak': streak,
+        'bestStreak': bestStreak,
         'daily': daily.toJson(),
         'bestMs': {for (final e in bestMs.entries) '${e.key}': e.value},
         'medal': {for (final e in medal.entries) '${e.key}': e.value},
@@ -216,6 +219,8 @@ class Progress {
       if (j['sfxLevel'] is num) p.sfxLevel = (j['sfxLevel'] as num).toInt().clamp(0, 4);
       if (j['wins'] is num) p.wins = math.max(0, (j['wins'] as num).toInt()); // E-9
       if (j['hints'] is num) p.hints = (j['hints'] as num).toInt().clamp(0, 9999);
+      if (j['streak'] is num) p.streak = (j['streak'] as num).toInt().clamp(0, 999999);
+      if (j['bestStreak'] is num) p.bestStreak = (j['bestStreak'] as num).toInt().clamp(0, 999999);
       p.daily.readJson(j['daily']);
       void ints(Object? m, Map<int, int> into, int hi) {
         if (m is! Map) return;

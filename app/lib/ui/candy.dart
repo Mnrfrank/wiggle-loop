@@ -116,12 +116,16 @@ class CandyButton {
   double get _spring {
     if (_impact < 0) return 1;
     final x = _impact / kImpactSec;
-    return 1 + 0.07 * math.sin(2.5 * math.pi * x) * math.pow(1 - x, 1.5);
+    final amp = look == ButtonLook.candy ? 0.07 : 0.035; // glass keys: a smaller spring
+    return 1 + amp * math.sin(2.5 * math.pi * x) * math.pow(1 - x, 1.5);
   }
 
   /// Short speed lines bursting out from the key's edge and a thin ring, fading in ~0.22 s.
   void _burst(Canvas canvas, Rect key) {
-    if (_impact < 0 || quietImpacts) return;
+    // W-1 (Emil Kowalski's craft rules: motion matched to how often it's seen):
+    // the burst belongs to the ONE main action (solid PLAY / NEXT / RETRY);
+    // everyday glass keys keep only a small spring
+    if (_impact < 0 || quietImpacts || look != ButtonLook.candy) return;
     final x = _impact / 0.22;
     if (x >= 1) return;
     final c = key.center, r0 = key.shortestSide / 2;

@@ -682,12 +682,13 @@ class GameScene extends Screen {
             if (run.cleared.length <= 3) _earlyFails[index] = (_earlyFails[index] ?? 0) + 1;
             _fails[index] = (_fails[index] ?? 0) + 1;
             if (timed) game.progress.noteOutcome(false); // D-1: a rough patch eases the pace a touch
+            if (timed) game.progress.streak = 0; // W-1: a failed try ends the streak
             game.saveProgress();
           }
           gameLog('${daily ? 'daily $dailyDay' : 'level ${index + 1}'} trapped after ${run.cleared.length} tiles');
         case Escaped():
           game.haptic(HapticFeedback.mediumImpact);
-          game.audio.escape();
+          game.audio.play('sfx_${game.boardTheme.id}_win'); // W-1: the world's own fanfare
           cam.fit(); // the whole route for the ignition and the win card
           _onEscape();
           if (!zen && run.starsCollected == 3) {
@@ -740,6 +741,7 @@ class GameScene extends Screen {
       _pendingToast = 'You made it! Shortcuts are quicker · the long way holds the stars';
     }
     game.progress.wins++;
+    _streakUp(); // W-1
     game.adRules.noteWin(); // E-9: only campaign wins count toward an ad break
     final m = medals;
     if (m != null) {
@@ -788,6 +790,65 @@ class GameScene extends Screen {
   }
 
   // ---- rewarded helpers ---------------------------------------------------------
+  // ===== W-1: TENSION + RELIEF (sakuga / ZzFX ideas, scene-side only) =====
+  /// How close the run is to trouble (0 calm .. 1 waiting at a dead edge):
+  /// rises as the head nears a dead edge (`SnakeRun.deadEdgeIn`, a read-only
+  /// look-ahead), full while it waits in its grace. A heartbeat quickens with
+  /// it (sound + a tap of vibration) and the tray's rim glows warm on each
+  /// beat; build the track in time after real danger and the game breathes out:
+  /// a rising whoosh and "Phew!". Never in Zen (its snake never fails).
+  double tension = 0;
+  double _heartIn = 0, _peakTension = 0, _lastRelief = -1e9;
+
+  void _tension(double dt) {
+    final running = !zen && !paused && welcome == null && run.phase == RunPhase.run && !run.resting;
+    var level = 0.0;
+    if (running) {
+      if (run.bumped) {
+        level = 1;
+      } else {
+        final e = run.deadEdgeIn;
+        if (e != null) level = ((1 - e / 1.8) * 0.85).clamp(0.0, 0.85);
+      }
+    }
+    tension = level;
+    view.tension = level;
+    if (level > _peakTension) _peakTension = level;
+    if (level <= 0.12) {
+      _heartIn = 0;
+      // relief: real danger passed and the snake runs on
+      if (running && _peakTension >= 0.55 && view.nowMs - _lastRelief > 3000) {
+        _lastRelief = view.nowMs;
+        game.audio.play('sfx_relief');
+        if (run.segs.isNotEmpty) view.callout(run.segs.last.t, 'Phew!');
+        gameLog('relief');
+      }
+      if (level == 0) _peakTension = 0;
+      return;
+    }
+    _heartIn -= math.min(dt, 0.1);
+    if (_heartIn > 0) return;
+    _heartIn = 0.95 - 0.57 * level; // ~63 → ~158 beats a minute
+    game.audio.play('sfx_heart');
+    view.heartAt = view.nowMs;
+    game.haptic(level > 0.5 ? HapticFeedback.lightImpact : HapticFeedback.selectionClick);
+  }
+
+  // ===== W-1: WIN STREAKS =====
+  static const kStreakMilestones = [3, 5, 10, 15, 20, 30, 50, 75, 100];
+  void _streakUp() {
+    final p = game.progress;
+    p.streak++;
+    if (p.streak > p.bestStreak) p.bestStreak = p.streak;
+    final m = p.streak;
+    if (kStreakMilestones.contains(m) || (m > 100 && m % 25 == 0)) {
+      _pendingToast = m == p.bestStreak && m > 3 ? 'Streak $m — your best yet! $m escapes in a row' : 'Streak $m — $m escapes in a row!';
+      game.audio.play('sfx_streak');
+      game.haptic(HapticFeedback.mediumImpact);
+      gameLog('streak $m');
+    }
+  }
+
   // ===== F-15: FEEL =====
   /// A tile finished this recently before the head reached it is a close call.
   static const double kCloseCallMs = 450;
@@ -1183,6 +1244,7 @@ class GameScene extends Screen {
     }
     _steerGuide();
     _ambience(dt);
+    _tension(dt);
     if (!paused && !celebrating && welcome == null) {
       final hold = _press.tick(view.nowMs);
       if (hold != null) _rotate(hold, -1);
@@ -1431,8 +1493,14 @@ class _Hud extends Component {
               final pts = game.table.paintingOf(s.level);
               if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail, still: grow >= 1);
               _escaped.paint(c, Offset(-240, -86));
-              _painted ??= textPainter('${s.paintAfter}/25 painted', Fonts.body(36, color: Glass.textSoft));
+              final streak = game.progress.streak; // W-1: the run of escapes, with its flame
+              _painted ??= textPainter('${s.paintAfter}/25 painted${streak >= 2 ? '   streak $streak' : ''}', Fonts.body(36, color: Glass.textSoft));
               _painted!.paint(c, Offset(-240, 2));
+              final sp0 = game.sprites;
+              if (streak >= 2 && sp0 != null) {
+                final flick = 1 + 0.06 * math.sin(age / 90);
+                sp0.draw(c, 'flame', Offset(-240 + _painted!.width + 30, 2 + _painted!.height / 2), 58 * flick);
+              }
               if (s.medals == null) {
                 _tapNext.paint(c, Offset(-240, 50));
               } else {
