@@ -133,6 +133,27 @@ class SnakeRun {
   double dist = 0;
   bool bumped = false;
   double bumpElapsed = 0;
+
+  // ===== W-1: HOW CLOSE IS THE EDGE? (read-only, for the scene's tension) =====
+  /// Tiles left before the head reaches a dead edge — the next tile on its way
+  /// is not joined, is a shut gate or a one-way the wrong way — or null when
+  /// the way on is open, at the exit, through a portal, in Zen or not running.
+  /// Never changes the run (batteries untouched).
+  double? get deadEdgeIn {
+    if (phase != RunPhase.run || zen || segs.isEmpty) return null;
+    final last = segs.last;
+    if (last.t.type == TileType.exit || last.exit < 0) return null;
+    final d = last.exit;
+    final nx = last.t.x + Dir.dx[d], ny = last.t.y + Dir.dy[d];
+    final inb = nx >= 0 && ny >= 0 && nx < board.grid && ny < board.grid;
+    final nb = inb ? board.at(nx, ny) : null;
+    final open = nb != null &&
+        nb.edges[Dir.opposite(d)] == 1 &&
+        (nb.def.gateId == 0 || keysCollected.contains(nb.def.gateId)) &&
+        (nb.def.oneWayDir == null || nb.def.oneWayDir == d);
+    if (open) return null;
+    return math.max(0.0, total - dist);
+  }
   bool resting = false;
   double restElapsed = 0;
   int starsCollected = 0;

@@ -58,6 +58,9 @@ class GameAudio {
     // V-1: each world's own sounds (ZzFX, tools/audio/world_sounds.py): the
     // board's hop knock and two ambient accents, all quiet under the trail notes
     for (final w in kWorldSounds) ...{'sfx_${w}_hop': (0.5, 2), 'sfx_${w}_amb0': (0.42, 1), 'sfx_${w}_amb1': (0.42, 1)},
+    // W-1: each world's victory fanfare (Tone.js, tools/audio/fanfares.mjs) + tension / relief / streak (ZzFX)
+    for (final w in kWorldSounds) 'sfx_${w}_win': (0.72, 1),
+    'sfx_heart': (0.62, 2), 'sfx_relief': (0.55, 1), 'sfx_streak': (0.62, 1),
   };
 
   /// G-5: the planned mix (loudness measured from the WAVs, as heard):

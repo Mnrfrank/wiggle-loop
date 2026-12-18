@@ -353,6 +353,27 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
   /// Whether this board may play haptics (the game's board; never a preview).
   bool haptics = false;
 
+  // ===== W-1: TENSION RIM =====
+  /// 0..1 from the scene (the snake nearing a dead edge) and the last heartbeat.
+  double tension = 0, heartAt = -1e9;
+
+  /// A warm glow round the tray's rim, swelling on each heartbeat
+  /// (layered strokes, no blur; never with reduce effects / lowFx).
+  void _tensionRim(Canvas c) {
+    if (tension <= 0.12 || game.lowFx) return;
+    final since = (nowMs - heartAt) / 1000;
+    final beat = since < 0.35 ? math.exp(-since * 9) : 0.0;
+    final a = (0.18 + 0.5 * beat) * tension;
+    final rim = RRect.fromLTRBR(-24, -24, kBoardPx + 24, kBoardPx + 24, const Radius.circular(48));
+    const warm = Color(0xFFFF6A4D);
+    for (final (w, k) in const [(34.0, 0.18), (18.0, 0.35), (7.0, 0.8)]) {
+      c.drawRRect(rim.inflate(w / 2), Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..color = warm.withValues(alpha: (a * k).clamp(0.0, 1.0)));
+    }
+  }
+
   /// A tile's own motion now: (lift in tiles, scale) — a hop, or a pop after a turn.
   (double, double) tileMotion(Tile t) {
     final k = feelK;
@@ -877,6 +898,7 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
       canvas.translate(-kBoardPx / 2, -kBoardPx / 2);
     }
     _render(canvas);
+    _tensionRim(canvas); // W-1
     if (moved) canvas.restore();
   }
 

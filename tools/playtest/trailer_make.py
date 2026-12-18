@@ -188,7 +188,7 @@ def main(raw, out):
         elif k == 'star':
             put(sfx, snd('sfx_star'), t, 0.8)
         elif k == 'escape':
-            put(sfx, snd('sfx_escape'), t, 0.85)
+            put(sfx, snd(f'sfx_{w}_win'), t, 0.85)  # W-1: the world's own fanfare (Tone.js)
             put(sfx, snd('sfx_wave'), t + 0.25, 0.5)
     # each world's ambience, early in its section
     for k, s0, s1 in bounds:
