@@ -51,13 +51,11 @@ class GalleryScene extends MenuScreen {
       final art = Rect.fromLTWH(r.left + 24, r.top + 24, r.width - 48, 360);
       canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(28)), Paint()..color = Palette.canvasPaper);
       final pts = game.table.chapterPainting(c);
-      if (pts != null) drawPainting(canvas, art.deflate(34), pts, done / kLevelsPerChapter, game.skin.trail);
-      if (done == kLevelsPerChapter) {
-        // finished: a gold frame
-        canvas.drawRRect(RRect.fromRectAndRadius(art.deflate(4), const Radius.circular(26)), Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 8
-          ..color = Palette.star);
+      // X-2: the heaven fills the window, the picture sits inside it; a
+      // finished painting gilds itself (the old separate gold frame is gone)
+      if (pts != null) drawPainting(canvas, art.deflate(6), pts, done / kLevelsPerChapter, game.skin.trail, pad: 30);
+      if (pts != null && done > 0 && !game.progress.reduceFx && !game.lowFx) {
+        paintingShine(canvas, RRect.fromRectAndRadius(art.deflate(6), Radius.circular((art.height - 12) * 0.09)), t, phase: c * 0.9);
       }
       if (!open) {
         canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(28)), Paint()..color = Palette.white.withValues(alpha: 0.55));

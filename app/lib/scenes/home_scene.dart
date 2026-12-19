@@ -552,7 +552,8 @@ class HomeScene extends Screen {
     if (pts != null) {
       canvas.save();
       canvas.clipPath(Path()..addOval(thumb));
-      drawPainting(canvas, thumb.deflate(18), pts, done / kLevelsPerChapter, game.skin.trail);
+      drawPainting(canvas, thumb, pts, done / kLevelsPerChapter, game.skin.trail, pad: 26); // X-2: a heaven in the round window
+      if (done > 0 && !game.progress.reduceFx && !game.lowFx) paintingShine(canvas, RRect.fromRectAndRadius(thumb, const Radius.circular(74)), _t, phase: c * 1.3);
       canvas.restore();
     }
     final x = r.left + 210;
