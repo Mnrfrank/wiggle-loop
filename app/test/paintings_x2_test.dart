@@ -1,0 +1,53 @@
+// ===== X-2: HEAVENLY PAINTINGS + PAGE POLISH =====
+// The same chapter pictures in a new look: each sits on its own little heaven
+// (dawn gradient, sunburst, rays, clouds, stardust), the unpainted outline is
+// a dotted thread, the painted part a glowing trail → gold → rose ribbon,
+// a finished one gilded. Checks every chapter painting draws at every stage,
+// both looks, still and animated, and the audit's glyph fix.
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flame_test/flame_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wiggle_loop/game/wiggle_game.dart';
+import 'package:wiggle_loop/meta/skins.dart';
+import 'package:wiggle_loop/ui/kit.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWithGame<WiggleGame>('every chapter painting draws at every stage, both looks', WiggleGame.new, (game) async {
+    await game.ready();
+    for (final c in [for (var i = 0; i < 20; i++) i, 20, 57, 999]) {
+      final pts = game.table.chapterPainting(c);
+      expect(pts, isNotNull, reason: 'chapter $c');
+      for (final f in [0.0, 0.04, 0.5, 1.0]) {
+        for (final sky in [true, false]) {
+          final rec = PictureRecorder();
+          final canvas = Canvas(rec);
+          drawPainting(canvas, const Rect.fromLTWH(10, 10, 300, 300), pts!, f, kSkins[c % kSkins.length].trail, sky: sky, pad: sky ? 24 : 0);
+          drawPainting(canvas, const Rect.fromLTWH(10, 10, 100, 100), pts, f, kSkins.first.trail, still: false, sky: sky, pad: 8);
+          paintingShine(canvas, RRect.fromRectXY(const Rect.fromLTWH(10, 10, 300, 300), 20, 20), c * 0.7);
+          rec.endRecording().dispose();
+        }
+      }
+    }
+  });
+
+  test('heaven tones stay pastel and the ribbon ends warm on every skin', () {
+    for (final s in kSkins) {
+      final (top, mid, low, rose) = heavenTones(s.trail);
+      for (final col in [top, mid, low]) {
+        expect(col.computeLuminance(), greaterThan(0.55), reason: '${s.id} sky is light');
+      }
+      expect(rose.r, greaterThan(rose.b * 0.9), reason: '${s.id} rose leans warm');
+    }
+  });
+
+  test('audit: on-screen world text uses words, not a ★ glyph the fonts lack', () {
+    final src = File('lib/scenes/board_style.dart').readAsStringSync();
+    expect(RegExp(r"'[^'\n]*★[^'\n]*'").hasMatch(src), isFalse);
+  });
+}

@@ -1491,7 +1491,7 @@ class _Hud extends Component {
               final g = 1 - math.pow(1 - grow, 3).toDouble();
               final frac = (s.paintBefore + (s.paintAfter - s.paintBefore) * g) / kLevelsPerChapter;
               final pts = game.table.paintingOf(s.level);
-              if (pts != null) drawPainting(c, thumb.deflate(16), pts, frac, game.skin.trail, still: grow >= 1);
+              if (pts != null) drawPainting(c, thumb.deflate(3), pts, frac, game.skin.trail, still: grow >= 1, pad: 14); // X-2
               _escaped.paint(c, Offset(-240, -86));
               final streak = game.progress.streak; // W-1: the run of escapes, with its flame
               _painted ??= textPainter('${s.paintAfter}/25 painted${streak >= 2 ? '   streak $streak' : ''}', Fonts.body(36, color: Glass.textSoft));
@@ -1647,11 +1647,8 @@ class _Hud extends Component {
       final pts = game.table.paintingOf(s.level);
       // the finished painting draws itself in, stroke by stroke
       final k = math.min(1.0, (v.nowMs - s.celebrateAt) / 1600);
-      if (pts != null) drawPainting(canvas, art.deflate(70), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.03, still: k >= 1);
-      canvas.drawRRect(RRect.fromRectAndRadius(art.deflate(6), const Radius.circular(36)), Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 10
-        ..color = Palette.star);
+      // X-2: the finished painting in its heaven, gilded once it is drawn in
+      if (pts != null) drawPainting(canvas, art.deflate(6), pts, 1 - math.pow(1 - k, 2).toDouble(), game.skin.trail, width: 0.035, still: k >= 1, pad: 64);
       s._celebrateButton.render(canvas, pulse: math.sin(v.nowMs / 260) * 0.03);
     }
     s.welcome?.render(canvas, vis); // H-3: over everything while it plays
@@ -1699,7 +1696,7 @@ class _Hud extends Component {
     canvas.drawCircle(o, 50, _paperPaint);
     canvas.save();
     canvas.clipPath(Path()..addOval(Rect.fromCircle(center: o, radius: 50)));
-    drawPainting(canvas, Rect.fromCircle(center: o, radius: 40), pts, f, game.skin.trail, width: 0.06, still: now >= 1 || run.dist == 0);
+    drawPainting(canvas, Rect.fromCircle(center: o, radius: 50), pts, f, game.skin.trail, width: 0.06, still: now >= 1 || run.dist == 0, pad: 12); // X-2: its heaven too
     canvas.restore();
     // a thin ring fills round the window with the chapter's progress
     canvas.drawArc(Rect.fromCircle(center: o, radius: 56), -math.pi / 2, math.pi * 2 * f, false, _ringPaint..color = harmony.next);

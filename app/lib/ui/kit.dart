@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
+import 'package:flutter/painting.dart' show HSLColor;
 
 import '../game/wiggle_game.dart';
 import '../levels/generator.dart' show pictureMapper;
@@ -473,13 +474,22 @@ abstract final class Icons2 {
 /// once into a Picture (in its own box) and replayed; only animated ones (the
 /// escape banner's growing fragment, the chapter celebration) pass
 /// `still: false` and rebuild their coloured stroke per frame.
+///
+/// X-2 (the owner: "heavenly beautiful"): the same pictures, a new look —
+/// unless [sky] is off (the chapter welcome has its own sky, the live window
+/// is tiny) each painting sits on its own little heaven: a dawn gradient,
+/// a soft sunburst with light rays, cloud wisps and stardust; the unpainted
+/// outline is a fine dotted silver thread; the painted part is a glowing
+/// ribbon that flows from the trail colour through gold to rose, with a
+/// bright core and gold twinkles along it; a finished painting is gilded.
+/// Layered strokes and gradients only (no blur), recorded once when still.
 void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction, Color color,
-    {Color ghost = Palette.ghost, double width = 0.045, bool still = true}) {
+    {Color ghost = Palette.ghost, double width = 0.045, bool still = true, bool sky = true, double pad = 0}) {
   final f = fraction.clamp(0.0, 1.0);
   c.save();
   c.translate(r.left, r.top);
   if (still) {
-    final key = (pts, r.width, r.height, f, color, ghost, width);
+    final key = (pts, r.width, r.height, f, color, ghost, width, sky, pad);
     var pic = _paintingPics[key];
     if (pic == null) {
       if (_paintingPics.length > 80) {
@@ -490,26 +500,131 @@ void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction
         _paintingPics.clear();
       }
       final rec = PictureRecorder();
-      _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width);
+      _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width, sky, pad);
       pic = _paintingPics[key] = rec.endRecording();
     }
     c.drawPicture(pic);
   } else {
-    _drawPainting(c, r.size, pts, f, color, ghost, width);
+    _drawPainting(c, r.size, pts, f, color, ghost, width, sky, pad);
   }
   c.restore();
+}
+
+// ===== X-2: HEAVENLY PAINTINGS =====
+final Map<Object, Picture> _heavens = {};
+
+/// The painting's little heaven, recorded once per size + colour.
+void _heaven(Canvas c, Size size, Color color, double fraction) {
+  final key = (size, color);
+  var pic = _heavens[key];
+  if (pic == null) {
+    if (_heavens.length > 40) {
+      for (final p in _heavens.values) {
+        p.dispose();
+      }
+      _heavens.clear();
+    }
+    final rec = PictureRecorder();
+    _paintHeaven(Canvas(rec), size, color);
+    pic = _heavens[key] = rec.endRecording();
+  }
+  c.drawPicture(pic);
+  // nothing painted yet: the heaven waits, paler, like a sky before sunrise
+  if (fraction <= 0) {
+    c.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.38));
+  }
+}
+
+/// Pastel heaven colours drawn from the trail colour (so skins still change
+/// the paintings: cosmetics change the paintings).
+(Color, Color, Color, Color) heavenTones(Color c) {
+  final h = HSLColor.fromColor(c);
+  Color tone(double dh, double s, double l) => HSLColor.fromAHSL(1, (h.hue + dh) % 360, s, l).toColor();
+  return (
+    tone(200, 0.55, 0.88), // top: a soft complementary lavender / sky
+    const Color(0xFFFFF7EC), // middle: warm cream light
+    Color.lerp(const Color(0xFFFFDDBD), tone(0, 0.7, 0.86), 0.22)!, // bottom: peach-gold glow, a breath of the trail
+    Color.lerp(const Color(0xFFFF8FB8), c, 0.2)!, // rose: the ribbon's far end, warm on every skin
+  );
+}
+
+void _paintHeaven(Canvas c, Size size, Color color) {
+  final rect = Offset.zero & size;
+  final s = size.shortestSide;
+  final (top, mid, low, _) = heavenTones(color);
+  c.drawRect(
+      rect,
+      Paint()
+        ..shader = Gradient.linear(rect.topCenter, rect.bottomCenter, [top, mid, low], const [0, 0.55, 1]));
+  // sunburst behind the picture
+  final sun = Offset(size.width * 0.5, size.height * 0.22);
+  c.drawCircle(
+      sun,
+      s * 0.75,
+      Paint()
+        ..shader = Gradient.radial(sun, s * 0.75, [
+          const Color(0xFFFFE7A8).withValues(alpha: 0.75),
+          const Color(0xFFFFF1CF).withValues(alpha: 0.28),
+          const Color(0x00FFF1CF),
+        ], const [0, 0.45, 1]));
+  // light rays fanning down from the sun
+  final ray = Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.16);
+  for (var i = 0; i < 11; i++) {
+    final a = math.pi * (0.08 + 0.84 * i / 10);
+    final w = (i.isEven ? 0.05 : 0.025);
+    final far = s * 1.6;
+    c.drawPath(
+        Path()
+          ..moveTo(sun.dx, sun.dy)
+          ..lineTo(sun.dx + math.cos(a - w) * far, sun.dy + math.sin(a - w) * far)
+          ..lineTo(sun.dx + math.cos(a + w) * far, sun.dy + math.sin(a + w) * far)
+          ..close(),
+        ray);
+  }
+  // cloud wisps along the bottom and the sides
+  final cloud = Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 0.42);
+  final rng = math.Random(color.toARGB32());
+  for (final (cx, cy, k) in [(0.12, 0.86, 1.0), (0.82, 0.9, 1.2), (0.5, 0.97, 1.4), (0.9, 0.35, 0.7), (0.06, 0.42, 0.6)]) {
+    final o = Offset(size.width * cx, size.height * cy);
+    for (var j = 0; j < 4; j++) {
+      final r0 = s * (0.055 + 0.02 * (j % 3)) * k; // soft flat puffs, wider than tall
+      c.drawOval(Rect.fromCenter(center: o + Offset((j - 1.5) * s * 0.08 * k, -(j % 2) * s * 0.025 * k), width: r0 * 2.6, height: r0 * 1.3), cloud);
+    }
+  }
+  // stardust
+  for (var i = 0; i < 18; i++) {
+    final p = Offset(rng.nextDouble() * size.width, rng.nextDouble() * size.height * 0.8);
+    final gold = i % 3 == 0;
+    c.drawCircle(p, s * (0.004 + rng.nextDouble() * 0.006),
+        Paint()..color = (gold ? const Color(0xFFFFD873) : const Color(0xFFFFFFFF)).withValues(alpha: 0.55 + rng.nextDouble() * 0.4));
+  }
+}
+
+/// A four-point twinkle at [p], radius [r].
+void _twinkle(Canvas c, Offset p, double r, Color col) {
+  final path = Path()
+    ..moveTo(p.dx, p.dy - r)
+    ..quadraticBezierTo(p.dx, p.dy, p.dx + r, p.dy)
+    ..quadraticBezierTo(p.dx, p.dy, p.dx, p.dy + r)
+    ..quadraticBezierTo(p.dx, p.dy, p.dx - r, p.dy)
+    ..quadraticBezierTo(p.dx, p.dy, p.dx, p.dy - r)
+    ..close();
+  c.drawCircle(p, r * 0.55, Paint()..color = col.withValues(alpha: 0.25));
+  c.drawPath(path, Paint()..color = col);
+  c.drawCircle(p, r * 0.16, Paint()..color = const Color(0xFFFFFFFF));
 }
 
 final Map<Object, Picture> _paintingPics = {};
 final Map<Object, (List<(Offset, Offset)>, double)> _paintingSegs = {};
 
-void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width) {
+void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width, bool sky, double pad) {
   if (_paintingSegs.length > 80) _paintingSegs.clear(); // E-9: bounded
-  final (segs, total) = _paintingSegs.putIfAbsent((pts, size), () {
+  final (segs, total) = _paintingSegs.putIfAbsent((pts, size, pad), () {
     final map = pictureMapper(pts, 'fit');
+    // X-2: [pad] keeps the picture inside its heaven, which fills the rect
     Offset at((double, double) p) {
       final (u, v) = map(p);
-      return Offset(u * size.width, v * size.height);
+      return Offset(pad + u * (size.width - pad * 2), pad + v * (size.height - pad * 2));
     }
 
     final segs = <(Offset, Offset)>[];
@@ -523,16 +638,41 @@ void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double frac
     }
     return (segs, total);
   });
-  final w = size.shortestSide * width;
-  final g = _stroke(ghost, w);
-  for (final (a, b) in segs) {
-    c.drawLine(a, b, g);
+  final w = (size.shortestSide - pad * 2) * width;
+  if (!sky) {
+    // the old plain look (welcome card, live window): solid ghost + ribbon
+    final g = _stroke(ghost, w);
+    for (final (a, b) in segs) {
+      c.drawLine(a, b, g);
+    }
+  } else {
+    final clip = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(size.shortestSide * 0.09));
+    c.save();
+    c.clipRRect(clip);
+    _heaven(c, size, color, fraction);
+    // the unpainted outline: a fine dotted silver thread
+    final dot = Paint()..color = const Color(0xFF9A93B4).withValues(alpha: 0.55);
+    final step = w * 1.9;
+    var carry = 0.0;
+    for (final (a, b) in segs) {
+      final len = (b - a).distance;
+      var d = carry;
+      while (d < len) {
+        c.drawCircle(Offset.lerp(a, b, d / len)!, w * 0.32, dot);
+        d += step;
+      }
+      carry = d - len;
+    }
   }
-  if (fraction <= 0) return;
+  if (fraction <= 0) {
+    if (sky) c.restore();
+    return;
+  }
   var left = total * fraction;
-  final halo = _stroke(color.withValues(alpha: 0.3), w * 2.2);
-  final ink = _stroke(color, w * 1.25);
   final path = Path();
+  Offset? tip;
+  final marks = <Offset>[];
+  var walked = 0.0, nextMark = total / 7;
   for (final (a, b) in segs) {
     if (left <= 0) break;
     final len = (b - a).distance;
@@ -540,8 +680,70 @@ void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double frac
     path
       ..moveTo(a.dx, a.dy)
       ..lineTo(end.dx, end.dy);
+    while (sky && nextMark <= walked + math.min(len, left) && nextMark < total * fraction - total * 0.04) {
+      marks.add(Offset.lerp(a, b, (nextMark - walked) / len)!);
+      nextMark += total / 7;
+    }
+    walked += len;
     left -= len;
+    tip = end;
   }
-  c.drawPath(path, halo);
-  c.drawPath(path, ink);
+  if (!sky) {
+    c.drawPath(path, _stroke(color.withValues(alpha: 0.3), w * 2.2));
+    c.drawPath(path, _stroke(color, w * 1.25));
+    return;
+  }
+  final (_, _, _, rose) = heavenTones(color);
+  const gold = Color(0xFFFFC95C);
+  final bounds = Offset.zero & size;
+  // aura: soft layered halos (no blur)
+  c.drawPath(path, _stroke(gold.withValues(alpha: 0.12), w * 4.2));
+  c.drawPath(path, _stroke(Color.lerp(color, gold, 0.4)!.withValues(alpha: 0.22), w * 2.7));
+  // the ribbon: trail colour → gold → rose across the picture
+  c.drawPath(
+      path,
+      _stroke(color, w * 1.6)
+        ..shader = Gradient.linear(bounds.topLeft, bounds.bottomRight, [color, Color.lerp(color, gold, 0.55)!, rose], const [0, 0.5, 1]));
+  // a bright core, like light running through it
+  c.drawPath(path, _stroke(const Color(0xFFFFFFFF).withValues(alpha: 0.55), w * 0.3));
+  for (final m in marks) {
+    _twinkle(c, m, w * 1.5, gold);
+  }
+  if (tip != null && fraction < 1) _twinkle(c, tip, w * 2.4, const Color(0xFFFFF1C4));
+  if (fraction >= 1) {
+    // finished: the painting is gilded
+    final rim = RRect.fromRectAndRadius(bounds.deflate(w * 0.5), Radius.circular(size.shortestSide * 0.09));
+    c.drawRRect(rim, _stroke(gold.withValues(alpha: 0.25), w * 2.4));
+    c.drawRRect(
+        rim,
+        _stroke(gold, w * 0.7)
+          ..shader = Gradient.linear(bounds.topLeft, bounds.bottomRight, const [Color(0xFFFFE9A6), Color(0xFFE0A93A), Color(0xFFFFF4C9), Color(0xFFD99A2B)], const [0, 0.35, 0.65, 1]));
+    for (final (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {
+      _twinkle(c, Offset(u * size.width + (u == 0 ? w * 2 : -w * 2), v * size.height + (v == 0 ? w * 2 : -w * 2)), w * 1.8, const Color(0xFFFFF1C4));
+    }
+  }
+  c.restore();
+}
+
+/// X-2: a slow band of light that passes over a painted painting every few
+/// seconds (one authored moment — Emil Kowalski / impeccable: rare, slow,
+/// eased); [phase] staggers neighbouring cards. Off under reduce effects /
+/// lowFx (the caller decides). One gradient rect, clipped — no blur.
+void paintingShine(Canvas c, RRect window, double t, {double phase = 0, double period = 5.5}) {
+  final k = ((t + phase) % period) / 1.4; // the sweep takes 1.4 s, then rests
+  if (k >= 1) return;
+  final e = 1 - math.pow(1 - k, 3).toDouble(); // ease-out
+  final r = window.outerRect;
+  final x = r.left - r.width * 0.6 + (r.width * 2.2) * e;
+  c.save();
+  c.clipRRect(window);
+  c.drawRect(
+      r,
+      Paint()
+        ..shader = Gradient.linear(Offset(x - r.width * 0.25, r.top), Offset(x + r.width * 0.25, r.bottom), [
+          const Color(0x00FFFFFF),
+          const Color(0xFFFFFFFF).withValues(alpha: 0.42 * (1 - k * 0.5)),
+          const Color(0x00FFFFFF),
+        ], const [0, 0.5, 1]));
+  c.restore();
 }

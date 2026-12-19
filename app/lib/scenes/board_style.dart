@@ -108,9 +108,9 @@ class BoardStyleScene extends MenuScreen {
       final String? state = on
           ? null
           : !w.built
-              ? 'Coming soon · opens at ${w.unlockStars} ★'
+              ? 'Coming soon · opens at ${w.unlockStars} stars'
               : !can
-                  ? 'Opens at ${w.unlockStars} ★ · you have ${game.progress.totalStars}'
+                  ? 'Opens at ${w.unlockStars} stars · you have ${game.progress.totalStars}'
                   : null;
       if (state != null) {
         final st = cachedText(state, Fonts.body(28, color: harmony.accentInk, weight: 900), maxWidth: 600);

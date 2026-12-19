@@ -343,7 +343,7 @@ class ChapterWelcome {
       final art = Rect.fromCircle(center: o, radius: rad * 0.66);
       c.save();
       c.clipPath(Path()..addOval(Rect.fromCircle(center: o, radius: rad)));
-      drawPainting(c, art, pts, f, th.skyLow, ghost: th.glow.withValues(alpha: 0.25), width: 0.05, still: f >= 1);
+      drawPainting(c, art, pts, f, th.skyLow, ghost: th.glow.withValues(alpha: 0.25), width: 0.05, still: f >= 1, sky: false);
       c.restore();
     }
     c.drawCircle(o, rad, Paint()
