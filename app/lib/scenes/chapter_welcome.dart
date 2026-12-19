@@ -18,7 +18,7 @@ import '../levels/chapters.dart';
 import '../levels/endless.dart';
 import '../levels/rng.dart';
 import '../ui/candy.dart' show cachedText, plainCopy;
-import '../ui/kit.dart' show drawPainting;
+import '../ui/kit.dart' show drawPainting, paintingShine;
 import '../ui/theme.dart';
 
 /// The eight motifs a chapter welcome can be built around.
@@ -333,23 +333,35 @@ class ChapterWelcome {
       final d = Offset(math.cos(a), math.sin(a));
       c.drawLine(o + d * 262, o + d * (262 + 46 * k), ray);
     }
-    // the window: a pale disc with the painting traced in light
+    // ===== X-3: HEAVENLY WELCOME WINDOW =====
+    // the window opens onto the painting's own heaven (the same look as the
+    // gallery, X-2): a golden aura of soft layered rings around it, the
+    // picture drawn in as a glowing ribbon, gilded once it is whole, and a
+    // gold ring that catches the light as it turns (no blur, layered only)
     final rad = 230 * (0.6 + 0.4 * k);
-    c.drawCircle(o, rad + 14, Paint()..color = th.glow.withValues(alpha: 0.35 * k));
-    c.drawCircle(o, rad, Paint()..color = const Color(0xFFFFF8EE).withValues(alpha: 0.94 * k));
+    for (var i = 14; i >= 1; i--) {
+      c.drawCircle(o, rad + 6 + i * 7, Paint()..color = const Color(0xFFFFE4A0).withValues(alpha: 0.028 * k));
+    }
+    c.drawCircle(o, rad + 14, Paint()..color = th.glow.withValues(alpha: 0.3 * k));
     final pts = painting;
+    final window = Rect.fromCircle(center: o, radius: rad);
     if (pts != null && k > 0) {
       final f = calm ? 1.0 : _ease(_win(t, 0.6, 1.8));
-      final art = Rect.fromCircle(center: o, radius: rad * 0.66);
-      c.save();
-      c.clipPath(Path()..addOval(Rect.fromCircle(center: o, radius: rad)));
-      drawPainting(c, art, pts, f, th.skyLow, ghost: th.glow.withValues(alpha: 0.25), width: 0.05, still: f >= 1, sky: false);
+      c.saveLayer(window.inflate(2), Paint()..color = Color.fromRGBO(255, 255, 255, k));
+      drawPainting(c, window, pts, f, th.skyLow, width: 0.045, still: f >= 1, pad: rad * 0.32, round: true);
+      if (f >= 1 && !calm) paintingShine(c, RRect.fromRectXY(window, rad, rad), t, phase: 3.6, period: 4.5);
       c.restore();
+    } else {
+      c.drawCircle(o, rad, Paint()..color = const Color(0xFFFFF8EE).withValues(alpha: 0.94 * k));
     }
+    final turn = calm ? 0.0 : t * 0.6;
     c.drawCircle(o, rad, Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..color = th.warm.withValues(alpha: k));
+      ..strokeWidth = 9
+      ..shader = Gradient.sweep(o, [
+        const Color(0xFFFFE9A6).withValues(alpha: k), th.warm.withValues(alpha: k), const Color(0xFFFFF7D6).withValues(alpha: k),
+        const Color(0xFFD9A03A).withValues(alpha: k), const Color(0xFFFFE9A6).withValues(alpha: k),
+      ], const [0, 0.25, 0.5, 0.75, 1], TileMode.clamp, turn, turn + math.pi * 2));
     // the chapter number on a medallion under the window
     final m = o + Offset(0, rad + 6);
     c.drawCircle(m, 58 * k, Paint()..color = th.skyMid);

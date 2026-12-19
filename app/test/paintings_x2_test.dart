@@ -36,6 +36,19 @@ void main() {
     }
   });
 
+  testWithGame<WiggleGame>('X-3: round heavenly windows draw (the chapter welcome), still and growing', WiggleGame.new, (game) async {
+    await game.ready();
+    for (final c in [0, 5, 13, 19, 400]) {
+      final pts = game.table.chapterPainting(c)!;
+      for (final f in [0.0, 0.3, 1.0]) {
+        final rec = PictureRecorder();
+        drawPainting(Canvas(rec), Rect.fromCircle(center: const Offset(540, 600), radius: 230), pts, f, kSkins.first.trail,
+            pad: 74, round: true, still: f >= 1);
+        rec.endRecording().dispose();
+      }
+    }
+  });
+
   test('heaven tones stay pastel and the ribbon ends warm on every skin', () {
     for (final s in kSkins) {
       final (top, mid, low, rose) = heavenTones(s.trail);

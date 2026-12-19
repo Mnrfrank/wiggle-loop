@@ -484,12 +484,12 @@ abstract final class Icons2 {
 /// bright core and gold twinkles along it; a finished painting is gilded.
 /// Layered strokes and gradients only (no blur), recorded once when still.
 void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction, Color color,
-    {Color ghost = Palette.ghost, double width = 0.045, bool still = true, bool sky = true, double pad = 0}) {
+    {Color ghost = Palette.ghost, double width = 0.045, bool still = true, bool sky = true, double pad = 0, bool round = false}) {
   final f = fraction.clamp(0.0, 1.0);
   c.save();
   c.translate(r.left, r.top);
   if (still) {
-    final key = (pts, r.width, r.height, f, color, ghost, width, sky, pad);
+    final key = (pts, r.width, r.height, f, color, ghost, width, sky, pad, round);
     var pic = _paintingPics[key];
     if (pic == null) {
       if (_paintingPics.length > 80) {
@@ -500,12 +500,12 @@ void drawPainting(Canvas c, Rect r, List<(double, double)?> pts, double fraction
         _paintingPics.clear();
       }
       final rec = PictureRecorder();
-      _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width, sky, pad);
+      _drawPainting(Canvas(rec), r.size, pts, f, color, ghost, width, sky, pad, round);
       pic = _paintingPics[key] = rec.endRecording();
     }
     c.drawPicture(pic);
   } else {
-    _drawPainting(c, r.size, pts, f, color, ghost, width, sky, pad);
+    _drawPainting(c, r.size, pts, f, color, ghost, width, sky, pad, round);
   }
   c.restore();
 }
@@ -617,7 +617,7 @@ void _twinkle(Canvas c, Offset p, double r, Color col) {
 final Map<Object, Picture> _paintingPics = {};
 final Map<Object, (List<(Offset, Offset)>, double)> _paintingSegs = {};
 
-void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width, bool sky, double pad) {
+void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double fraction, Color color, Color ghost, double width, bool sky, double pad, bool round) {
   if (_paintingSegs.length > 80) _paintingSegs.clear(); // E-9: bounded
   final (segs, total) = _paintingSegs.putIfAbsent((pts, size, pad), () {
     final map = pictureMapper(pts, 'fit');
@@ -646,7 +646,8 @@ void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double frac
       c.drawLine(a, b, g);
     }
   } else {
-    final clip = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(size.shortestSide * 0.09));
+    // X-3: [round] = a circular window (the chapter welcome)
+    final clip = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(round ? size.shortestSide / 2 : size.shortestSide * 0.09));
     c.save();
     c.clipRRect(clip);
     _heaven(c, size, color, fraction);
@@ -712,14 +713,16 @@ void _drawPainting(Canvas c, Size size, List<(double, double)?> pts, double frac
   if (tip != null && fraction < 1) _twinkle(c, tip, w * 2.4, const Color(0xFFFFF1C4));
   if (fraction >= 1) {
     // finished: the painting is gilded
-    final rim = RRect.fromRectAndRadius(bounds.deflate(w * 0.5), Radius.circular(size.shortestSide * 0.09));
+    final rim = RRect.fromRectAndRadius(bounds.deflate(w * 0.5), Radius.circular(round ? size.shortestSide / 2 : size.shortestSide * 0.09));
     c.drawRRect(rim, _stroke(gold.withValues(alpha: 0.25), w * 2.4));
     c.drawRRect(
         rim,
         _stroke(gold, w * 0.7)
           ..shader = Gradient.linear(bounds.topLeft, bounds.bottomRight, const [Color(0xFFFFE9A6), Color(0xFFE0A93A), Color(0xFFFFF4C9), Color(0xFFD99A2B)], const [0, 0.35, 0.65, 1]));
-    for (final (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {
-      _twinkle(c, Offset(u * size.width + (u == 0 ? w * 2 : -w * 2), v * size.height + (v == 0 ? w * 2 : -w * 2)), w * 1.8, const Color(0xFFFFF1C4));
+    for (final (u, v) in round
+        ? [(0.15, 0.15), (0.85, 0.15), (0.15, 0.85), (0.85, 0.85)]
+        : [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {
+      _twinkle(c, Offset(u * size.width + (u < 0.5 ? w * 2 : -w * 2), v * size.height + (v < 0.5 ? w * 2 : -w * 2)), w * 1.8, const Color(0xFFFFF1C4));
     }
   }
   c.restore();
