@@ -7,7 +7,6 @@
 import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wiggle_loop/game/wiggle_game.dart';
