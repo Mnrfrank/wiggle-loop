@@ -138,13 +138,44 @@ class SkinsScene extends MenuScreen {
   @override
   double get contentHeight => _height + 200; // room above the toast
 
-  // G-3: the board's look lives next to the snake's
-  @override
-  (String, void Function())? get headerAction => ('Board', game.showBoardStyle);
+  // X-1: no 'Board' key here any more (it opened the Worlds page, the owner:
+  // it doesn't belong on the snake's page; Worlds lives in Settings → Look)
 
   Rect _card(int i) {
     _height; // laid out once
     return _rects[i]!;
+  }
+
+  // ===== X-1: SKIN PICK MOTION =====
+  // Picking a skin is rare, so it may be expressive (Emil Kowalski's rule):
+  // the card pops on a damped spring, the snake hops and wiggles happily and
+  // stars burst from its head; a locked skin gives a small "not yet" shake.
+  int _popCard = -1, _shakeCard = -1;
+  double _popAt = -10, _shakeAt = -10;
+
+  bool get _calm => game.progress.reduceFx || game.lowFx;
+
+  /// The card's spring scale (1 at rest), [k] seconds after the pick.
+  static double popScale(double k) => k < 0 || k > 0.7 ? 1 : 1 + 0.06 * math.exp(-k * 7) * math.sin(k * 22 + 0.4) / math.sin(0.4) * math.min(1, k * 12);
+
+  /// The locked card's sideways shake (design px), [k] seconds after the tap.
+  static double shakeX(double k) => k < 0 || k > 0.45 ? 0 : 14 * math.exp(-k * 8) * math.sin(k * 48);
+
+  void _sparkles(Canvas canvas, Offset head, double k) {
+    if (k < 0 || k > 0.9 || _calm) return;
+    final sp = game.sprites;
+    for (var j = 0; j < 10; j++) {
+      final a = j / 10 * math.pi * 2 + 0.3;
+      final d = 30 + 150 * (1 - math.pow(1 - k / 0.9, 3));
+      final at = head + Offset(math.cos(a), math.sin(a) * 0.8) * d.toDouble();
+      final o = (1 - k / 0.9).clamp(0.0, 1.0);
+      final size = (j.isEven ? 46.0 : 30.0) * (0.6 + 0.4 * o);
+      if (sp != null && sp.has('star')) {
+        sp.draw(canvas, 'star', at, size, angle: k * 4 + j, opacity: o);
+      } else {
+        canvas.drawCircle(at, size * 0.3, Paint()..color = Palette.white.withValues(alpha: o));
+      }
+    }
   }
 
   @override
@@ -158,6 +189,20 @@ class SkinsScene extends MenuScreen {
       final s = kSkins[i], r = _card(i);
       if (!onScreen(r.top, r.bottom)) continue;
       final equipped = p.skin == s.id, owned = p.owns(s);
+      final kPop = i == _popCard ? t - _popAt : -1.0, kShake = i == _shakeCard ? t - _shakeAt : -1.0;
+      canvas.save();
+      final sc = _calm ? 1.0 : popScale(kPop);
+      canvas.translate(r.center.dx + (_calm ? 0 : shakeX(kShake)), r.center.dy);
+      canvas.scale(sc);
+      canvas.translate(-r.center.dx, -r.center.dy);
+      _paintCard(canvas, i, s, r, equipped, owned, kPop);
+      canvas.restore();
+    }
+  }
+
+  void _paintCard(Canvas canvas, int i, Skin s, Rect r, bool equipped, bool owned, double kPop) {
+    final p = game.progress;
+    {
       frostCard(canvas, r, radius: 40, alpha: equipped ? 0.92 : 0.74); // C-3: frosted; the worn skin wears a ring
       if (equipped) {
         canvas.drawRRect(RRect.fromRectAndRadius(r.deflate(3), const Radius.circular(37)), Paint()
@@ -166,7 +211,12 @@ class SkinsScene extends MenuScreen {
           ..color = harmony.next);
       }
       // E-8: the studio snake, tail → head (the head is the big one, with the eyes)
-      SnakeArt.preview(canvas, game, s, Offset(r.left + 70, r.top + 170), step: 34, t: t, opacity: owned ? 1 : 0.55);
+      // X-1: a just-picked snake hops (two shrinking bounces) and wiggles faster
+      final happy = kPop >= 0 && kPop < 1.0 && !_calm;
+      final hop = happy ? -46 * (math.sin(kPop * math.pi * 2.6).abs()) * math.exp(-kPop * 2.6) : 0.0;
+      final tail = Offset(r.left + 70, r.top + 170 + hop);
+      SnakeArt.preview(canvas, game, s, tail, step: 34, t: happy ? t + kPop * 1.6 : t, amp: happy ? 22 + 14 * (1 - kPop) : 22, opacity: owned ? 1 : 0.55);
+      _sparkles(canvas, tail + const Offset(9 * 34.0, 0), kPop);
       // E-13: the bar wears the snake's own colour (the owner: Pumpkin's purple
       // trail colour under an orange snake looked wrong); a skin still earned
       // with stars shows how far the player has come instead
@@ -231,10 +281,21 @@ class SkinsScene extends MenuScreen {
           _toast = '${s.name} is yours for good';
           _toastAt = t;
         }
+        if (pr.skin != s.id) {
+          _popCard = i; // X-1: the pick celebrates (only a real change)
+          _popAt = t;
+          game.audio.play(_calm ? 'sfx_sparkle0' : 'sfx_sparkle${2 + i % 2}');
+        }
         pr.skin = s.id;
         game.haptic(HapticFeedback.mediumImpact);
         game.saveProgress();
-      } else if (s.event != null) {
+        return;
+      }
+      if (!s.premium) {
+        _shakeCard = i; // X-1: not yet — a small shake beside the toast
+        _shakeAt = t;
+      }
+      if (s.event != null) {
         final e = eventById(s.event!);
         _toast = 'Finish the ${e.name} event to win ${s.name}';
         _toastAt = t;

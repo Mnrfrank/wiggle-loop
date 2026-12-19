@@ -172,7 +172,10 @@ class SpriteAtlas {
 
   final Paint _paint = Paint()..filterQuality = FilterQuality.medium;
 
-  bool has(String name) => frames.containsKey(name);
+  // X-1: resolve the world first — since U-1 the snake sheet holds only
+  // '<world>_snake_head/body', so a plain lookup always missed and every snake
+  // fell back to the old ball (grey squares: its shadow plate)
+  bool has(String name) => frames.containsKey(resolve(name));
 
   // ===== G-3b: THEMED BOARD OBJECTS =====
   /// U-1: the world's object set ('day', 'night', 'mono'...). Every lookup

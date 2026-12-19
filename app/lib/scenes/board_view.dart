@@ -1076,12 +1076,6 @@ class BoardView extends PositionComponent with HasGameReference<WiggleGame> {
         _snakeBatchFor(art).add('snake_body', c, rad * 2 / 0.84, angle: math.atan2(tan.dy, tan.dx), tint: bodyCol);
         continue;
       }
-      final sp = game.sprites;
-      if (sp != null) {
-        canvas.drawCircle(c.translate(0, rad * 0.3), rad * 0.95, shadeSoft);
-        _batchFor(sp).add('snake_ball', c, rad * 2 / 0.84, tint: bodyCol);
-        continue;
-      }
       canvas.drawCircle(c.translate(0, rad * 0.28), rad, shade);
       canvas.drawCircle(c, rad, body);
       canvas.drawCircle(c.translate(-rad * 0.25, -rad * 0.3), rad * 0.36, belly);
