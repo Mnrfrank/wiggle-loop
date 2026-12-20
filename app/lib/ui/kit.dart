@@ -750,3 +750,43 @@ void paintingShine(Canvas c, RRect window, double t, {double phase = 0, double p
         ], const [0, 0.5, 1]));
   c.restore();
 }
+
+// ===== X-4: LIVING PAINTINGS (gallery + map, like the welcome) =====
+
+/// X-4: how far a painting has traced itself in since it first came into
+/// view ([seen] holds the moment each [key] was first drawn). It eases from
+/// 0 to 1 over [dur] seconds after a short [delay], so the picture draws
+/// itself stroke by stroke like the chapter welcome. 1 when [calm].
+double paintingReveal(Map<int, double> seen, int key, double t, {bool calm = false, double delay = 0.15, double dur = 1.6}) {
+  if (calm) return 1;
+  final start = seen.putIfAbsent(key, () => t);
+  final k = ((t - start - delay) / dur).clamp(0.0, 1.0);
+  return 1 - math.pow(1 - k, 3).toDouble(); // ease-out, like the welcome
+}
+
+/// X-4: the welcome's gilded ring for a gallery / map window — a soft golden
+/// aura of fine layered rings outside it and a gold rim catching the light
+/// as it slowly turns (sweep gradient; still when [calm]). [glow] 0..1 fades
+/// it in (a painting with nothing painted keeps a plain rim). No blur.
+void goldenRim(Canvas c, RRect window, double t, {double glow = 1, bool calm = false, double width = 5, double phase = 0}) {
+  if (glow <= 0) return;
+  final o = window.center;
+  for (var i = 6; i >= 1; i--) {
+    c.drawRRect(window.inflate(2 + i * 3.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5
+      ..color = const Color(0xFFFFE4A0).withValues(alpha: 0.05 * glow));
+  }
+  final turn = calm ? 0.0 : (t + phase) * 0.6;
+  final a = glow;
+  c.drawRRect(window, Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..shader = Gradient.sweep(o, [
+      const Color(0xFFFFE9A6).withValues(alpha: a),
+      const Color(0xFFF2B84B).withValues(alpha: a),
+      const Color(0xFFFFF7D6).withValues(alpha: a),
+      const Color(0xFFD9A03A).withValues(alpha: a),
+      const Color(0xFFFFE9A6).withValues(alpha: a),
+    ], const [0, 0.25, 0.5, 0.75, 1], TileMode.clamp, turn, turn + math.pi * 2));
+}

@@ -63,4 +63,23 @@ void main() {
     final src = File('lib/scenes/board_style.dart').readAsStringSync();
     expect(RegExp(r"'[^'\n]*★[^'\n]*'").hasMatch(src), isFalse);
   });
+
+  // ===== X-4: LIVING PAINTINGS =====
+  test('X-4: a painting traces itself in once, eased, and calm skips it', () {
+    final seen = <int, double>{};
+    expect(paintingReveal(seen, 3, 10), 0); // first sight: starts now
+    final mid = paintingReveal(seen, 3, 10.9);
+    expect(mid, inExclusiveRange(0.5, 1)); // ease-out: past half by mid-way
+    expect(paintingReveal(seen, 3, 12), 1);
+    expect(paintingReveal(seen, 3, 99), 1); // stays drawn
+    expect(paintingReveal(<int, double>{}, 1, 0, calm: true), 1);
+    // the rim draws without error, still or turning
+    final rec = PictureRecorder();
+    final c = Canvas(rec);
+    final w = RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 300, 300), const Radius.circular(30));
+    goldenRim(c, w, 2.5, glow: 0.5);
+    goldenRim(c, w, 2.5, calm: true);
+    goldenRim(c, w, 2.5, glow: 0); // nothing painted: no rim
+    rec.endRecording().dispose();
+  });
 }
