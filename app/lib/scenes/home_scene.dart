@@ -149,6 +149,7 @@ class HomeScene extends Screen {
   CandyButton? _pressed;
   int? _btnPointer;
   double _t = 0;
+  final Map<int, double> _paintSeen = {}; // X-4: when each chapter painting first came into view
   int? _shakeNode;
   double _shakeAt = -10;
 
@@ -552,9 +553,15 @@ class HomeScene extends Screen {
     if (pts != null) {
       canvas.save();
       canvas.clipPath(Path()..addOval(thumb));
-      drawPainting(canvas, thumb, pts, done / kLevelsPerChapter, game.skin.trail, pad: 26); // X-2: a heaven in the round window
-      if (done > 0 && !game.progress.reduceFx && !game.lowFx) paintingShine(canvas, RRect.fromRectAndRadius(thumb, const Radius.circular(74)), _t, phase: c * 1.3);
+      // X-4: like the welcome — traced in the first time the card comes into
+      // view, then a gilded ring turns slowly round it (still when calm)
+      final calm = game.progress.reduceFx || game.lowFx;
+      final f = done / kLevelsPerChapter;
+      final rv = f > 0 ? paintingReveal(_paintSeen, c, _t, calm: calm, delay: 0.3) : 1.0;
+      drawPainting(canvas, thumb, pts, f * rv, game.skin.trail, pad: 26, still: rv >= 1); // X-2: a heaven in the round window
+      if (done > 0 && !calm) paintingShine(canvas, RRect.fromRectAndRadius(thumb, const Radius.circular(74)), _t, phase: c * 1.3);
       canvas.restore();
+      if (done > 0) goldenRim(canvas, RRect.fromRectAndRadius(thumb, const Radius.circular(74)), _t, glow: rv, calm: calm, width: 6, phase: c * 0.7);
     }
     final x = r.left + 210;
     // E-13: a stronger label (it was light grey on frost)

@@ -27,6 +27,7 @@ class GalleryScene extends MenuScreen {
 
   static const double _cw = 470, _ch = 560, _gap = 40;
   final Map<int, (TextPainter, TextPainter)> _labels = {};
+  final Map<int, double> _seen = {}; // X-4: when each painting first came into view
 
   // H-1: the 20 designed paintings, then the endless chapters' own up to
   // the one after the player's (the gallery grows as they climb)
@@ -53,10 +54,18 @@ class GalleryScene extends MenuScreen {
       final pts = game.table.chapterPainting(c);
       // X-2: the heaven fills the window, the picture sits inside it; a
       // finished painting gilds itself (the old separate gold frame is gone)
-      if (pts != null) drawPainting(canvas, art.deflate(6), pts, done / kLevelsPerChapter, game.skin.trail, pad: 30);
-      if (pts != null && done > 0 && !game.progress.reduceFx && !game.lowFx) {
-        paintingShine(canvas, RRect.fromRectAndRadius(art.deflate(6), Radius.circular((art.height - 12) * 0.09)), t, phase: c * 0.9);
+      // X-4: like the welcome — the painting traces itself in the first time
+      // its card comes into view (staggered down the page), then a gilded
+      // rim turns slowly round it under a soft golden aura
+      final calm = game.progress.reduceFx || game.lowFx;
+      final win = RRect.fromRectAndRadius(art.deflate(6), Radius.circular((art.height - 12) * 0.09));
+      if (pts != null) {
+        final f = done / kLevelsPerChapter;
+        final rv = f > 0 ? paintingReveal(_seen, c, t, calm: calm, delay: 0.15 + (c % 6) * 0.12) : 1.0;
+        drawPainting(canvas, art.deflate(6), pts, f * rv, game.skin.trail, pad: 30, still: rv >= 1);
+        if (done > 0) goldenRim(canvas, win, t, glow: rv, calm: calm, phase: c * 0.7);
       }
+      if (pts != null && done > 0 && !calm) paintingShine(canvas, win, t, phase: c * 0.9);
       if (!open) {
         canvas.drawRRect(RRect.fromRectAndRadius(art, const Radius.circular(28)), Paint()..color = Palette.white.withValues(alpha: 0.55));
         canvas.save();
