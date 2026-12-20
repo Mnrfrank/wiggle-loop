@@ -158,7 +158,8 @@ await tap(540, 1505); await wait(800); s = await st(); check('chapter celebratio
 await cmd('complete:12'); await cmd('home'); await wait(800);
 await homeTap(930, 1626); await wait(400); await shot('12-daily-card');
 await tap(540, 1345); await wait(1000); s = await st(); check('daily opens from the card', s.scene === 'game' && s.daily != null, JSON.stringify(s.daily));
-grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed');
+// X-4: a Sunday (Hard) daily's long route can outlast 60 s of real time headless
+grid = await gridOf(); await build(3, grid); s = await until(x => x.phase === 'escaped' || x.phase === 'failed', 150000);
 check('daily: real taps escape 3★', s.phase === 'escaped' && s.stars === 3, `${s.phase} ${s.stars}`); await wait(1500); await shot('13-daily-done');
 await bandTap(770, 1852); await wait(800); s = await st(); check('daily DONE -> home, card open', s.scene === 'home'); await shot('14-daily-after');
 await tap(920, 470); await wait(300);
