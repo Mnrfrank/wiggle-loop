@@ -65,6 +65,9 @@ Two versions of the app always exist, so a bad update can never leave us without
 ## Tool shelf (the owner, 2026-12-14)
 - Before reaching for a new tool, library or skill, check the owner's saved list first: "Open-source repos for games, video and agents" (https://claude.ai/artifact/Xm2e4gfxsEh8Yfi1VoYxwy; also `docs/later.md`) — game engines, 3D, audio (ZzFX, Tone.js), motion/video (Remotion, HyperFrames, Lottie), agent memory (claude-mem, EverOS) — and pick the best fit there; check its licence (some are non-commercial or AGPL) and keep packages minimal (Flutter app constraints).
 
+## Duet: Claude + Gemini (the owner, 2026-12-21)
+- Every task runs as a duet once the Gemini key works (`python3 tools/duet/gemini.py models` lists models): skill `.claude/skills/duet/SKILL.md`. Claude leads (repo, code, tests, gate, git); Gemini reads the same brief + CLAUDE.md rules and gives its expert part as text: a second plan (`--role plan`), design / game-feel critique of real screenshots (`design`), long multi-file audits (`audit`), a diff review before the gate (`review`), a second-take patch (`patch`). Claude checks every Gemini claim in the code before it lands, never sends secrets or the owner's details, and reports one result with a line on Gemini's part. Key: a Network secret for `generativelanguage.googleapis.com` in header `x-goog-api-key` (or env var `GEMINI_API_KEY`); model from `GEMINI_MODEL`, else the newest Gemini pro model the key lists. Without a working key: say so once, work solo.
+
 ## Working rules
 - ONE module per session. Never build ahead of the current module.
 - Section all code with banner comments: `// ===== MODULE 3: LIVE MODE =====`
