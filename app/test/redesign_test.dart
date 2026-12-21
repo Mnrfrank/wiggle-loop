@@ -160,10 +160,12 @@ void main() {
     await game.ready();
     home = game.scene as HomeScene;
     expect(home.labBannerOn, isTrue);
+    expect(home.labNewTagOn, isFalse, reason: 'Y-2: one Lab promo at a time — the banner, not the tag too');
     tap(home, kLabBannerClose.center.translate(0, -home.headerShift));
     expect(home.labBannerOn, isFalse, reason: '× hides the banner');
     expect(game.scene, isA<HomeScene>());
     expect(home.labIsNew, isTrue, reason: 'the NEW tag stays until Slide Lab is opened');
+    expect(home.labNewTagOn, isTrue, reason: 'with the banner gone the key carries the news');
   });
 
   testWithGame<WiggleGame>('stable build: no splash, no banner, three dock keys', WiggleGame.new, (game) async {
@@ -232,5 +234,17 @@ void labShots() {
     }
     await shot(game, 'r1_blast');
     expect(game.scene, isA<SlideScene>());
+  });
+
+  test('Y-2: the map fades out under the header keys / banner, not further', () {
+    for (final up in [0.0, 226.0]) {
+      final (s0, e0) = headerFade(up, banner: false);
+      expect(s0, greaterThanOrEqualTo(204 - up), reason: 'the map is gone behind the star chip / keys');
+      expect(e0, greaterThan(s0));
+      final (s1, e1) = headerFade(up, banner: true);
+      expect(s1, greaterThan(kLabBanner.top - up), reason: 'gone behind the banner');
+      expect(e1, greaterThan(kLabBanner.bottom - up), reason: 'faded only below the banner');
+      expect(e1 - (kLabBanner.bottom - up), lessThan(160), reason: 'never eats the map');
+    }
   });
 }
