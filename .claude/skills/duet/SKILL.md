@@ -9,9 +9,23 @@ Two models, one result. **Claude leads**: it is the only one with the repo,
 the tools, the tests and git. **Gemini** reads what Claude sends it and gives
 its expert part back as text. Nothing Gemini says lands unchecked.
 
-Client: `python3 tools/duet/gemini.py` (`models`, `ask --role R --file F --image I [--stdin] "task"`).
-Check first: `python3 tools/duet/gemini.py models` — if it fails, say so once
-and carry on solo.
+Client: `python3 tools/duet/gemini.py ask --role R --file F --image I [--stdin] "task"`.
+
+## Reaching Gemini (the owner's Gemini CLI comes first)
+
+1. **Claude Code on the owner's laptop** (where `gemini` is installed and
+   signed in): the client finds `gemini` on PATH and uses it (`--via cli`,
+   no key). Check: `gemini --version`.
+2. **A cloud session with the laptop attached** (Remote Control folder on
+   the laptop; `list_computer_folders` → `request_computer_folder`): build
+   the brief here with `--print-brief` (same flags), Write it to the laptop
+   folder (e.g. `.duet/brief.md`, `_host` = the laptop), then run there
+   `gemini -p "Do the TASK in the brief" < .duet/brief.md` (`_host`; add
+   `@path` to a screenshot written into that folder). Delete the brief after.
+3. **The REST API** (`--via api`): `GEMINI_API_KEY`, or a Network secret for
+   `generativelanguage.googleapis.com` in header `x-goog-api-key`.
+
+If none works, say so once and carry on solo.
 
 ## Who does what
 
