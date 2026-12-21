@@ -13,11 +13,15 @@ as text for Claude to check against the code and tests before anything lands.
       "Critique the home map. What would make it feel more alive?"
   git diff | python3 tools/duet/gemini.py ask --role review --stdin "Review this change"
 
-Key: GEMINI_API_KEY, or none at all in a Claude Code cloud session — the
-network proxy adds the key saved for generativelanguage.googleapis.com.
-Model: --model, else GEMINI_MODEL, else the newest 'pro' model the key lists.
+Two ways to reach Gemini (--via, default auto):
+  cli  the owner's Gemini CLI (`gemini`, signed in with their Google account,
+       no key): the brief goes in on stdin to `gemini -p`, screenshots as @paths.
+       auto picks it whenever `gemini` is on PATH (e.g. Claude Code on the laptop).
+  api  the REST API with GEMINI_API_KEY (or a Network secret the cloud proxy adds).
+Model: --model, else GEMINI_MODEL, else (api) the newest 'pro' model the key
+lists / (cli) the CLI's own default.
 """
-import argparse, base64, json, mimetypes, os, re, sys, urllib.error, urllib.request
+import argparse, base64, json, mimetypes, os, re, shutil, subprocess, sys, urllib.error, urllib.request
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 MAX_FILE = 400_000  # characters per file sent (Gemini's context is large, not endless)
@@ -75,7 +79,36 @@ def brief_rules():
     except OSError:
         return ""
 
+def brief_text(a):
+    # the whole brief as text (the CLI reads it on stdin)
+    out = [ROLES[a.role], "\nPROJECT RULES (from CLAUDE.md):\n" + brief_rules()]
+    for f in a.file or []:
+        out.append(f"\n===== FILE {f} =====\n" + open(f, encoding="utf-8", errors="replace").read()[:MAX_FILE])
+    if a.stdin:
+        out.append("\n===== STDIN =====\n" + sys.stdin.read()[:MAX_FILE])
+    out.append("\n===== TASK =====\n" + a.task)
+    return "\n".join(out)
+
+def ask_cli(a, exe):
+    # Gemini CLI: stdin is joined to the -p prompt; @path pulls a screenshot in
+    # (paths relative to the repo root, the CLI's workspace)
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+    imgs = " ".join("@" + os.path.relpath(os.path.abspath(i), root).replace(os.sep, "/") for i in a.image or [])
+    cmd = [exe, "-p", ("Look at " + imgs + ". " if imgs else "") + "Do the TASK in the brief above, in your role."]
+    model = a.model or os.environ.get("GEMINI_MODEL")
+    if model:
+        cmd += ["-m", model.split("/")[-1]]
+    r = subprocess.run(cmd, input=brief_text(a), capture_output=True, text=True, encoding="utf-8", cwd=root, timeout=900)
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit(f"Gemini CLI failed ({r.returncode}): {(r.stderr or r.stdout)[-800:]}")
+    print(f"[gemini cli{(' ' + model) if model else ''} · {a.role}]\n{r.stdout.strip()}")
+
 def ask(a):
+    exe = shutil.which("gemini") if a.via in ("auto", "cli") else None
+    if a.via == "cli" and not exe:
+        sys.exit("Gemini CLI not found on PATH (npm i -g @google/gemini-cli, then run `gemini` once to sign in)")
+    if exe:
+        return ask_cli(a, exe)
     parts = [{"text": "PROJECT RULES (from CLAUDE.md):\n" + brief_rules()}]
     for f in a.file or []:
         body = open(f, encoding="utf-8", errors="replace").read()
@@ -110,10 +143,14 @@ def main():
     q.add_argument("--stdin", action="store_true", help="also send stdin (e.g. git diff)")
     q.add_argument("--model")
     q.add_argument("--temperature", type=float, default=0.4)
+    q.add_argument("--via", choices=["auto", "cli", "api"], default="auto", help="the Gemini CLI or the REST API")
+    q.add_argument("--print-brief", action="store_true", help="only print the brief (to hand to a Gemini CLI elsewhere)")
     a = p.parse_args()
     if a.cmd == "models":
         for m in models():
             print(m["name"].split("/")[-1], "·", m.get("displayName", ""))
+    elif a.print_brief:
+        print(brief_text(a))
     else:
         ask(a)
 
