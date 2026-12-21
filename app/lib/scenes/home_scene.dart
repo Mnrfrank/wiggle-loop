@@ -50,6 +50,13 @@ const Rect kTwinSettings = Rect.fromLTWH(934, 100, 116, 108);
 
 /// R-1: the "NEW UPDATE · Slide Lab" banner under the header (beta).
 const Rect kLabBanner = Rect.fromLTWH(48, 236, 984, 132);
+
+/// Y-2 (duet critique): the strip where the MAP fades out under the header
+/// (design y, after the tall-phone rise [up]): nothing of the map above its top,
+/// all of it below its bottom — so no pebble peeks behind the title or is sliced
+/// by the banner's edge. The sky itself is never painted over.
+(double, double) headerFade(double up, {required bool banner}) =>
+    banner ? (kLabBanner.bottom - 10 - up, kLabBanner.bottom + 110 - up) : (228 - up, 310 - up);
 const Rect kLabBannerClose = Rect.fromLTWH(940, 256, 92, 92);
 // screen y where content y = scroll: E-13 keeps the lowest chapter card ~70 px clear of the dock
 const double kMapBottom = 1450;
@@ -130,6 +137,10 @@ class HomeScene extends Screen {
 
   /// The banner under the header shows something (a new world, or the Lab news).
   bool get bannerOn => newWorld != null || labBannerOn;
+
+  /// Y-2: ONE promo at a time — the Lab key's NEW tag waits while a banner (the
+  /// Lab's or a new world's) is on screen; it shows once the banner is ×-ed.
+  bool get labNewTagOn => labIsNew && !bannerOn;
   Rect get _banner => kLabBanner.translate(0, -_up);
   Rect get _bannerX => kLabBannerClose.translate(0, -_up);
   String? _bannerDown;
@@ -420,8 +431,11 @@ class HomeScene extends Screen {
   }
 
   void _tapMap(Offset p) {
+    final (fadeTop, fadeEnd) = headerFade(_up, banner: bannerOn);
+    if (p.dy < fadeTop) return; // Y-2: nothing of the map is shown up there
     for (final i in _visibleNodes()) {
       final o = Offset(nodeX(i), _screenY(nodeContentY(i)));
+      if (o.dy < (fadeTop + fadeEnd) / 2) continue; // Y-2: faded out under the header
       if ((p - o).distance < 80) {
         if (game.progress.isUnlocked(i)) {
           game.haptic(HapticFeedback.selectionClick);
@@ -466,22 +480,51 @@ class HomeScene extends Screen {
   }
 
   // ---- drawing ----------------------------------------------------------------------
-  void _paint(Canvas canvas) {
-    final v = game.visibleDesign;
-    canvas.save();
-    canvas.clipRect(Rect.fromLTRB(v.left, v.top, v.right, kDockTop + 30 + _down)); // E-13: nothing drawn deep under the dock
-    final nodes = _visibleNodes().toList(); // once per frame
+  /// The trail (built from [nodes], so its cached paths stay put), the chapter
+  /// cards between [y0] and [y1], and the [draw] pebbles.
+  void _mapLayer(Canvas canvas, List<int> nodes, List<int> draw, double y0, double y1) {
     _road(canvas, nodes);
     // H-1: only the chapter cards near the view
     final cTop = math.min(_lastShown ~/ kLevelsPerChapter, ((_scroll.offset + _mapBottom + 200 + _up) / kChapterSpan).floor() + 1);
     for (var c = math.max(0, ((_scroll.offset - 600) / kChapterSpan).floor()); c <= cTop; c++) {
       final y = _screenY(headerContentY(c));
-      if (y > v.top - 200 && y < 1760 + _down) _header(canvas, c, y);
+      if (y > y0 && y < y1) _header(canvas, c, y);
     }
-    for (final i in nodes) {
+    for (final i in draw) {
       _node(canvas, i);
     }
+  }
+
+  Paint? _fadePaint;
+  Rect? _fadeRect;
+
+  void _paint(Canvas canvas) {
+    final v = game.visibleDesign;
+    final nodes = _visibleNodes().toList(); // once per frame
+    final (fadeTop, fadeEnd) = headerFade(_up, banner: bannerOn);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(v.left, fadeEnd, v.right, kDockTop + 30 + _down)); // E-13: nothing drawn deep under the dock
+    _mapLayer(canvas, nodes, nodes, v.top - 200, 1760 + _down);
     canvas.restore();
+    // Y-2: the strip under the header fades the map out (a small layer, no blur;
+    // skipped when nothing of the map is near it)
+    final strip = Rect.fromLTRB(v.left, fadeTop, v.right, fadeEnd);
+    final near = [for (final i in nodes) if ((_screenY(nodeContentY(i)) - strip.center.dy).abs() < 200) i];
+    final c = ((_scroll.offset + _mapBottom - strip.center.dy) / kChapterSpan).floor();
+    final cardNear = [c - 1, c, c + 1].any((k) => k >= 0 && (_screenY(headerContentY(k)) - strip.center.dy).abs() < 300);
+    if (near.isNotEmpty || cardNear) {
+      if (_fadeRect != strip) {
+        _fadeRect = strip;
+        _fadePaint = Paint()
+          ..blendMode = BlendMode.dstOut
+          ..shader = Gradient.linear(strip.topCenter, strip.bottomCenter, const [Color(0xFF000000), Color(0x00000000)]);
+      }
+      canvas.saveLayer(strip, Paint());
+      canvas.clipRect(strip);
+      _mapLayer(canvas, nodes, near, fadeTop - 300, fadeEnd + 300);
+      canvas.drawRect(strip, _fadePaint!);
+      canvas.restore();
+    }
     _topBar(canvas);
     _bottomBar(canvas);
     canvas.save();
@@ -701,7 +744,7 @@ class HomeScene extends Screen {
     for (final b in _buttons) {
       if (_inHeader(b)) b.render(canvas);
     }
-    if (labIsNew) _newTag(canvas, _buttons.firstWhere((b) => b.id == 'labs').rect);
+    if (labNewTagOn) _newTag(canvas, _buttons.firstWhere((b) => b.id == 'labs').rect);
     if (newWorld != null) {
       _worldBanner(canvas, newWorld!);
     } else if (labBannerOn) {
@@ -735,17 +778,17 @@ class HomeScene extends Screen {
   void _labBanner(Canvas canvas) {
     final r = _banner.shift(Offset(0, _bannerDown == 'open' ? 5 : 0));
     frostCard(canvas, r, radius: 48, alpha: 0.86);
+    // Y-2: a calm glass key like the Lab key itself, the tag in the board's ink
+    // (was a fixed neon pink block + pink tag that outshone PLAY)
     final ic = Rect.fromLTWH(r.left + 22, r.top + 18, 96, 96);
-    final icr = RRect.fromRectAndRadius(ic, const Radius.circular(26));
-    canvas.drawRRect(icr.shift(const Offset(0, 6)), Paint()..color = const Color(0xFFA92A5C));
-    canvas.drawRRect(icr, Paint()..shader = Gradient.linear(ic.topLeft, ic.bottomRight, const [Color(0xFFFF9AC6), Color(0xFF8A5CF0)]));
+    glassRect(canvas, ic, radius: 26, lift: 6);
     canvas.save();
     canvas.translate(ic.center.dx, ic.center.dy);
-    Icons2.lab(canvas, 70, Palette.white);
+    Icons2.lab(canvas, 70, Glass.text);
     canvas.restore();
     final tag = cachedText('NEW UPDATE', Fonts.body(26, color: Palette.white, weight: 900));
     final tr = Rect.fromLTWH(r.left + 140, r.top + 18, tag.width + 28, 40);
-    canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = const Color(0xFFE0457B));
+    canvas.drawRRect(RRect.fromRectAndRadius(tr, const Radius.circular(20)), Paint()..color = harmony.ink);
     tag.paint(canvas, tr.center - Offset(tag.width / 2, tag.height / 2));
     final t = cachedText('Slide Lab', Fonts.display(44, color: harmony.ink));
     t.paint(canvas, Offset(tr.right + 16, tr.center.dy - t.height / 2));

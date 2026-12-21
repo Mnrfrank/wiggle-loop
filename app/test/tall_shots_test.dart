@@ -49,6 +49,7 @@ void main() {
     labsOverride = true;
     game.onGameResize(Vector2(1080, 2400));
     game.progress.modeChosen = true;
+    game.progress.seen.add('whatsnew.lab'); // the splash has its own shot (redesign_test); 'home' is the map
     final (up, down) = tallBands(game);
     expect(up, greaterThan(100));
     expect(down, greaterThan(100));
